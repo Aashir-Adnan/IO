@@ -42,6 +42,7 @@ class LocalBackend:
         self._model = config.backend.instruct_model
         self._keep_alive = config.backend.ollama_keep_alive
         self._num_thread = _resolve_threads(config.backend.num_thread)
+        self._agent_ctx = config.agent.num_ctx
 
     def _chat(self, system: str, user: str, *, json_mode: bool) -> str:
         body = {
@@ -52,6 +53,7 @@ class LocalBackend:
             ],
             "stream": False,
             "keep_alive": self._keep_alive,
+            "think": False,   # hybrid (Qwen3) models: no hidden reasoning pass
             "options": {"num_thread": self._num_thread, "temperature": 0},
         }
         if json_mode:
@@ -69,6 +71,33 @@ class LocalBackend:
             raise LocalBackendError(
                 f"ollama chat returned an unexpected body: {data!r}"
             ) from e
+
+    def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
+        """One round of the agent loop via Ollama native tool calling."""
+        from io_assistant.agent.wire import ollama_messages, ollama_tools, parse_ollama
+
+        body = {
+            "model": self._model,
+            "messages": ollama_messages(messages),
+            "stream": False,
+            "keep_alive": self._keep_alive,
+            "think": False,
+            "options": {"num_thread": self._num_thread, "temperature": 0,
+                        "num_ctx": self._agent_ctx},
+        }
+        if tools:
+            body["tools"] = ollama_tools(tools)
+        try:
+            with httpx.Client(timeout=300) as client:
+                resp = client.post(self._url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as e:
+            raise LocalBackendError(f"ollama chat failed: {e}") from e
+        message = data.get("message") if isinstance(data, dict) else None
+        if not isinstance(message, dict):
+            raise LocalBackendError(f"ollama chat returned an unexpected body: {data!r}")
+        return parse_ollama(message, {t.name for t in tools})
 
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         out = self._chat(

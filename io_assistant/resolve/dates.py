@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from dateutil.relativedelta import relativedelta
 
 __all__ = [
+    "local_now",
     "DateResult",
     "ground",
     "to_rrule",
@@ -63,6 +64,12 @@ def is_someday_phrase(text: str | None) -> bool:
     """True when a phrase expresses 'no particular date' ('someday',
     'eventually', 'no rush') rather than a concrete groundable time."""
     return bool(text and _SOMEDAY.search(text))
+
+
+def local_now() -> datetime:
+    """Aware 'now' in the machine's local zone. Use this — not UTC — as the
+    `now` a turn is grounded against, so "today" is the user's day."""
+    return datetime.now().astimezone()
 
 
 def start_of_day(d: datetime) -> datetime:

@@ -17,6 +17,7 @@ from io_assistant.persist.writer import PersistError, PersistResult, persist_sto
 from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
+from io_assistant.resolve.dates import local_now
 
 __all__ = ["HandleResult", "Orchestrator", "PendingComplete", "PendingStore"]
 
@@ -142,7 +143,7 @@ def _pick_candidate(reply: str, rows: list):
 
 def session_now(session) -> datetime:
     """Seam so a later test can freeze 'now' for a gated completion reply."""
-    return datetime.now(timezone.utc)
+    return local_now()
 
 
 def _status_card(record):
@@ -306,7 +307,7 @@ class Orchestrator:
             )
 
         if captured_at is None:
-            captured_at = datetime.now(timezone.utc)
+            captured_at = local_now()
         now = captured_at
 
         _emit("Understanding what you said")

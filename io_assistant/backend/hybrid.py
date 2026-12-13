@@ -11,6 +11,10 @@ class HybridBackend:
         self._local = local
         self._cloud = cloud
 
+    def agent_step(self, messages: list[dict], tools: list):
+        # multi-step tool use is quality-sensitive: cloud, like extract/plan
+        return self._cloud.agent_step(messages, tools)
+
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         return self._local.route(utterance, context=context)
 

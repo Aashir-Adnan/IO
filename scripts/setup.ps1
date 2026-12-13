@@ -15,7 +15,7 @@ $cfg = if (Test-Path config.toml) { Get-Content config.toml -Raw } else { "" }
 $needsOllama = ($cfg -notmatch '(?m)^\s*provider\s*=\s*"anthropic"') -or ($cfg -match '(?m)^\s*embedder\s*=\s*"ollama"')
 if ($needsOllama) {
     Write-Host "2/5  Pulling Ollama models..."
-    ollama pull llama3.2:3b
+    ollama pull qwen3:4b-instruct-2507-q4_K_M
     ollama pull nomic-embed-text
 } else {
     Write-Host "2/5  Skipping Ollama (Anthropic provider + built-in embedder)."

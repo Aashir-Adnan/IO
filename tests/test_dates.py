@@ -292,3 +292,30 @@ def test_is_someday_phrase():
     assert is_someday_phrase(None) is False
     assert is_someday_phrase("") is False
     assert is_someday_phrase("next friday") is False
+
+
+def test_local_now_is_aware_in_the_machine_timezone(monkeypatch):
+    # "today" must be the user's local day, not UTC's: at 10pm in Detroit UTC
+    # is already tomorrow, which filed "lunch today" under the next date.
+    import time
+    from datetime import timedelta
+    from io_assistant.resolve.dates import local_now
+
+    monkeypatch.setenv("TZ", "Etc/GMT+5")   # POSIX sign: UTC-5, no DST
+    time.tzset()
+    try:
+        now = local_now()
+        assert now.utcoffset() == timedelta(hours=-5)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_today_grounds_on_the_local_day_not_utc():
+    from datetime import datetime, timedelta, timezone
+    from io_assistant.resolve.dates import ground
+
+    est = timezone(timedelta(hours=-5))
+    evening = datetime(2026, 12, 12, 22, 0, tzinfo=est)   # 03:00 UTC on the 13th
+    r = ground("today", evening)
+    assert r.value.astimezone(est).date().isoformat() == "2026-12-12"

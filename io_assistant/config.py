@@ -10,7 +10,7 @@ class ConfigError(Exception):
     pass
 
 PROFILE_DEFAULTS = {
-    "light":   {"instruct_model": "llama3.2:3b",  "whisper_model": "base"},
+    "light":   {"instruct_model": "qwen3:4b-instruct-2507-q4_K_M", "whisper_model": "base"},
     "quality": {"instruct_model": "qwen2.5:7b",   "whisper_model": "small"},
 }
 
@@ -158,6 +158,18 @@ class SyncConfig(BaseModel):
     interval_s: float = 60.0
 
 
+class AgentConfig(BaseModel):
+    # The multi-step tool loop (system access). Opt-in. Reach is the same
+    # AccessGate as [files]; see the 2026-12-12 system-access spec.
+    enabled: bool = False
+    max_steps: int = 24          # tool-calling rounds before the run stops
+    max_wall_s: float = 300.0    # wall-clock budget for one run
+    num_ctx: int = 16384         # Ollama context for agent calls
+    tool_output_chars: int = 8000  # cap on one tool result sent to the model
+    read_line_limit: int = 400   # default/max lines per read_file call
+    max_matches: int = 100       # grep/glob result cap
+
+
 class Config(BaseModel):
     database_url: str
     embedding_dim: int
@@ -171,6 +183,7 @@ class Config(BaseModel):
     web: WebConfig = WebConfig()
     updates: UpdatesConfig = UpdatesConfig()
     sync: SyncConfig = SyncConfig()
+    agent: AgentConfig = AgentConfig()
 
     @property
     def owner_name(self) -> str:

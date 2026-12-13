@@ -25,7 +25,7 @@ def config() -> Config:
             provider="local", profile="light",
             anthropic_model="claude-haiku-4-5",
             ollama_url="http://localhost:11434", ollama_keep_alive="30s",
-            instruct_model="llama3.2:3b", embed_model="nomic-embed-text",
+            instruct_model="qwen3:4b-instruct-2507-q4_K_M", embed_model="nomic-embed-text",
             num_thread=0,
         ),
         resolver=ResolverConfig(
@@ -125,6 +125,16 @@ class FakeBackend:
 
     def set_plan(self, d: dict):
         self._plan = d
+
+    def set_agent_turns(self, turns):
+        """turns: AgentTurn list returned in order by agent_step."""
+        self._agent_turns = list(turns)
+
+    def agent_step(self, messages, tools):
+        from io_assistant.agent.types import AgentTurn
+        self.calls.append("agent_step")
+        turns = getattr(self, "_agent_turns", [])
+        return turns.pop(0) if turns else AgentTurn(text=self._answer, tool_calls=[])
 
     def set_decide(self, plan):
         """plan: a models_domain.Plan (enables combined-mode `decide`)."""

@@ -57,3 +57,11 @@ class Backend(Protocol):
         """Phrase an answer strictly from the supplied file material.
         `files` entries: {"path","title","summary","excerpts": [str]}."""
         ...
+
+    def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
+        """One round of the agent tool loop (io_assistant/agent/). `messages`
+        is the neutral transcript (see agent/types.py); `tools` the ToolSpecs
+        on offer (empty = must answer in text). Returns the model's text and
+        any proposed tool calls — which Python validates, authorizes and runs.
+        The model never executes anything itself."""
+        ...

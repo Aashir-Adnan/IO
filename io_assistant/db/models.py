@@ -525,9 +525,48 @@ class SyncState(Base):
     value: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
 
+class AgentRun(Base):
+    """One multi-step agent task (system access). An audit log, not memory:
+    never synced, never embedded."""
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    goal: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    grants: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    started_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
+    ended_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentStep(Base):
+    """One tool call inside an AgentRun: what was asked, whether it ran, and a
+    short digest of what came back."""
+    __tablename__ = "agent_steps"
+    __table_args__ = (Index("ix_agent_steps_run_seq", "run_id", "seq", unique=True),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool: Mapped[str] = mapped_column(Text, nullable=False)
+    args: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    result_digest: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    approved_by_user: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    pre_image_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 from .sync_hooks import install as _install_sync_hooks  # noqa: E402
 
-_install_sync_hooks(
-    (Utterance, Person, Place, Item, Occasion, Record, Collection, Conversation, Message),
-    SyncTombstone,
+# Life memory that syncs across devices. Agent runs, the file index and caches
+# deliberately stay off this list.
+SYNCED_CLASSES = (
+    Utterance, Person, Place, Item, Occasion, Record, Collection, Conversation, Message,
 )
+_install_sync_hooks(SYNCED_CLASSES, SyncTombstone)

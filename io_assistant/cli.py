@@ -240,6 +240,34 @@ def list_(name: str = typer.Argument(None)) -> None:
         engine.dispose()
 
 
+@app.command()
+def agent(goal: list[str]):
+    """Run a multi-step task over your files (read-only in this version)."""
+    config = load_config()
+    if not config.agent.enabled:
+        typer.echo("The agent is disabled. Set [agent].enabled = true in config.toml.")
+        raise typer.Exit(1)
+    from io_assistant.agent import build_agent
+    from io_assistant.backend.factory import build_backend
+
+    def show(step):
+        mark = "ok " if step.ok else "err"
+        arg = next(iter(step.args.values()), "") if step.args else ""
+        typer.echo(f"  [{mark}] {step.name} {arg}")
+
+    engine = make_engine(config.database_url)
+    try:
+        with make_session_factory(engine)() as s:
+            res = build_agent(config, s, build_backend(config), on_step=show).run(" ".join(goal))
+            s.commit()
+        typer.echo("")
+        typer.echo(res.answer)
+        if res.status != "done":
+            typer.echo(f"\n(stopped: {res.status} after {len(res.steps)} steps)")
+    finally:
+        engine.dispose()
+
+
 files_app = typer.Typer(help="register and search local files")
 app.add_typer(files_app, name="files")
 

@@ -603,9 +603,12 @@ def create_app(
 
         @app.delete("/files", response_model=FileForgetOut)
         def files_forget(body: FileForgetIn):
-            with factory() as s:
-                n = file_index.forget(s, gate.key(gate.resolve(body.path)))
-                s.commit()
+            root = gate.key(gate.resolve(body.path))
+            with iq.exclusive():
+                iq.discard_under(root, key=lambda p: gate.key(Path(p)))
+                with factory() as s:
+                    n = file_index.forget(s, root)
+                    s.commit()
             return FileForgetOut(forgotten=n)
 
         @app.post("/files/reindex", response_model=FileReindexOut)

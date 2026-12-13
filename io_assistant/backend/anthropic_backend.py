@@ -76,6 +76,20 @@ class AnthropicBackend:
         parts = [b.text for b in msg.content if getattr(b, "type", None) == "text"]
         return "".join(parts).strip()
 
+    def agent_step(self, messages: list[dict], tools: list):
+        """One round of the agent loop via Messages API tool use."""
+        from io_assistant.agent.wire import anthropic_messages, anthropic_tools, parse_anthropic
+
+        system, msgs = anthropic_messages(messages)
+        kw = {"model": self._model, "max_tokens": 2048, "system": system, "messages": msgs}
+        if tools:
+            kw["tools"] = anthropic_tools(tools)
+        try:
+            msg = self._client.messages.create(**kw)
+        except Exception as e:
+            raise AnthropicBackendError(str(e)) from e
+        return parse_anthropic(msg.content)
+
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         out = self._complete(
             "You are a precise classifier. Reply with one word.",

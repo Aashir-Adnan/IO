@@ -109,3 +109,11 @@ def test_local_extract_context_empty_when_none(config, monkeypatch):
 def test_local_acknowledge_returns_line(config, monkeypatch):
     _patch_chat(monkeypatch, "Logged your dinner with Nafay.")
     assert LocalBackend(config).acknowledge('event "dinner"; with Nafay') == "Logged your dinner with Nafay."
+
+
+def test_chat_disables_thinking(config, monkeypatch):
+    # Qwen3-style hybrid models reason before answering unless told not to;
+    # IO's calls are short JSON/phrase jobs, so thinking is pure latency.
+    fc = _patch_chat(monkeypatch, "QUERY")
+    LocalBackend(config).route("what did I do today")
+    assert fc.last["think"] is False

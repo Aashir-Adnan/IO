@@ -102,3 +102,28 @@ picked by `[backend] embedder = "auto" | "ollama" | "builtin"` (default `auto`):
 
 `dev.ps1` / `scripts/setup.ps1` only start/pull Ollama when `provider !=
 "anthropic"` or `embedder = "ollama"`.
+
+## Local model choice — benchmarked 2026-12-12 (RTX 3060 Laptop 6 GB, 8 threads)
+
+`light` = **`qwen3:4b-instruct-2507-q4_K_M`** (was llama3.2:3b); `quality` =
+`qwen2.5:7b-instruct`. Measured on IO's own fixtures through `LocalBackend`,
+Ollama 0.40, flash attention + q8_0 KV cache, `think: false`:
+
+| model | size / on GPU | tok/s | route 25 | extract 6 | route ms | extract ms | tool-call probe (16k ctx) |
+|---|---|---|---|---|---|---|---|
+| qwen3:4b-instruct-2507 q4_K_M | 2.9 GB / 100% (3.9 GB @16k, 100%) | 71–80 | 25/25 | 6/6 | ~40 | ~1400 | 4/5, ~350 ms |
+| qwen2.5:7b-instruct | 4.6 GB / 100% (5.5 GB @16k, 87%) | 46 | 25/25 | 6/6 | ~50 | ~3100 | 5/5, ~1100 ms |
+| qwen3:8b | 5.7 GB / 84% (6.7 GB @16k, 71%) | 23 | 25/25 | 6/6 | ~170 | ~4300 | 5/5, ~2500 ms |
+
+- 8B doesn't fit 6 GB: CPU spill makes it 3–6× slower and its phrase answer was
+  wrong. 7B fits at the default context but spills at the 16k an agent loop needs.
+- The 4B's one probe "miss" listed a folder before grepping it — reasonable.
+  It also invented `/home/user/...` for `~`: the agent prompt must state the
+  real home and Python expands `~` (see the system-access spec).
+- Qwen3 hybrid models must get `think: false` (LocalBackend sends it always),
+  or every JSON call pays for a hidden reasoning pass.
+- VRAM budget with voice: `whisper-stream` large-v3-turbo (~1.5 GB) + 4B @16k
+  (~3.9 GB) ≈ 5.4 GB — fits, barely. Whisper is CPU-only on this machine today
+  (`_pick_device` probes `torch`, absent; system CUDA 13 without cuDNN).
+- `questions_plan.json` holds parser fixtures, not model targets — don't score
+  model plans against it.

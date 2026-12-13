@@ -1,5 +1,34 @@
 # Current session
 
+## 2026-12-12 — Linux setup, fully-local Qwen backend, system-access spec (branch `main`)
+
+- Machine is now **Arch Linux** (RTX 3060 Laptop 6 GB, 8 threads, 23 GB RAM),
+  not Windows: `dev.ps1` doesn't run here. Installed docker (pacman, user in
+  `docker` group — re-login to pick it up; a temporary socket ACL covers this
+  session) and `ollama-cuda` (systemd unit, drop-in
+  `/etc/systemd/system/ollama.service.d/io.conf` sets MAX_LOADED_MODELS=1,
+  NUM_PARALLEL=1, FLASH_ATTENTION=1, KV_CACHE_TYPE=q8_0). `uv sync` done,
+  `.env` from example, Postgres up via `docker compose up -d db`, migrated to
+  0010. Tests need `IO_TEST_DATABASE_URL` exported (pytest doesn't read .env).
+- Fixed a real race: `DELETE /files` deadlocked with the background IndexQueue
+  (`files/queue.py` `exclusive()` + `discard_under()`; `tests/test_files_queue.py`).
+- `LocalBackend` sends `think: false` (Qwen3 hybrid models).
+- **Fully local, Qwen:** `provider = "local"`, light profile =
+  `qwen3:4b-instruct-2507-q4_K_M` (benchmark table in
+  `knowledge/model-backends.md`), embeddings via Ollama `nomic-embed-text`.
+  Piper voice downloaded. Whisper still CPU-only (no torch; CUDA 13, no cuDNN).
+- Fixed UTC-vs-local "today": orchestrator grounds turns on
+  `resolve.dates.local_now()` (was UTC → evening entries filed under tomorrow).
+- Suite: 693 pass (+ opt-in Ollama tests pass on the 4B, extraction 6/6).
+  Nothing committed.
+- **System access phase 1 (read-only agent loop): DONE, uncommitted.** Read
+  `knowledge/agent-loop.md`. `io agent "<goal>"` works on the local 4B
+  (1-5 s per task). Migration 0011 applied to `io`. Next: phase 2 (writes +
+  per-task grants + undo), then gated shell, then chat routing/UI.
+- Parallel sessions share `io_test`: a concurrent pytest elsewhere drops the
+  schema mid-run (saw 30 spurious failures once). Rerun when that happens.
+- A separate session is moving faster-whisper to the GPU (own worktree).
+
 ## 2026-10-23 — phone app: chat loop, sync, Drive, web answers done (branch `phone-app`)
 
 - Phone now has: chat loop, tasks, sync engine + Drive store + Google sign-in +

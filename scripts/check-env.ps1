@@ -13,8 +13,8 @@ Check "Docker daemon" { docker info }
 Check "Ollama reachable" {
     if ((Invoke-WebRequest http://localhost:11434/api/version -UseBasicParsing).StatusCode -ne 200) { throw "no 200" }
 }
-Check "model llama3.2:3b pulled" {
-    if (-not (ollama list | Select-String "llama3.2:3b")) { throw "not pulled" }
+Check "model qwen3:4b-instruct-2507-q4_K_M pulled" {
+    if (-not (ollama list | Select-String "qwen3:4b-instruct-2507-q4_K_M")) { throw "not pulled" }
 }
 Check "model nomic-embed-text pulled" {
     if (-not (ollama list | Select-String "nomic-embed-text")) { throw "not pulled" }
