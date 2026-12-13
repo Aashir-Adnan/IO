@@ -81,23 +81,71 @@ function mountUpdates(box, ctx) {
   ctx.api.update().then((u) => { ctx.setUpdate(u); paint(u); }).catch(() => paint(null));
 }
 
-// The single "other place" in the app: window prefs + folder management.
+// IO configuration: whitelisted config options (server-checked), saved to
+// config.local.toml; they apply the next time IO opens.
+function mountConfig(box, ctx) {
+  const paint = (body, note = "") => {
+    const groups = [];
+    for (const f of body.fields) {
+      let g = groups.find((x) => x.name === f.group);
+      if (!g) groups.push(g = { name: f.group, fields: [] });
+      g.fields.push(f);
+    }
+    const control = (f) => {
+      if (f.kind === "bool") {
+        return `<input type="checkbox" class="cfg-switch" data-key="${esc(f.key)}" ${f.value ? "checked" : ""} />`;
+      }
+      if (f.kind === "choice") {
+        return `<select class="cfg-select" data-key="${esc(f.key)}">${
+          f.choices.map((c) => `<option value="${esc(c)}" ${c === f.value ? "selected" : ""}>${esc(c)}</option>`).join("")
+        }</select>`;
+      }
+      return `<input type="text" class="cfg-text" data-key="${esc(f.key)}" value="${esc(f.value)}" spellcheck="false" />`;
+    };
+    box.innerHTML = `
+      ${body.restart_needed ? '<p class="cfg-banner">Saved. These changes apply the next time IO opens.</p>' : ""}
+      ${note ? `<p class="cfg-banner bad">${esc(note)}</p>` : ""}
+      ${groups.map((g) => `
+        <section class="settings-sec">
+          <div class="settings-sec-h">${esc(g.name)}</div>
+          ${g.fields.map((f) => `
+            <label class="cfg-row">
+              <span class="cfg-l">${esc(f.label)}${f.help ? `<small>${esc(f.help)}</small>` : ""}</span>
+              ${control(f)}
+            </label>`).join("")}
+        </section>`).join("")}`;
+    const save = async (key, value) => {
+      try { paint(await ctx.api.saveSettingsConfig({ [key]: value })); }
+      catch (err) { paint(body, err.detail || String(err.message || err)); }
+    };
+    box.querySelectorAll(".cfg-switch").forEach((i) => { i.onchange = () => save(i.dataset.key, i.checked); });
+    box.querySelectorAll(".cfg-select").forEach((i) => { i.onchange = () => save(i.dataset.key, i.value); });
+    box.querySelectorAll(".cfg-text").forEach((i) => {
+      i.onchange = () => save(i.dataset.key, i.value.trim());
+      i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); };
+    });
+  };
+  box.innerHTML = '<p class="settings-note">Loading…</p>';
+  ctx.api.settingsConfig().then((b) => paint(b))
+    .catch(() => { box.innerHTML = '<p class="settings-note">Couldn\'t load the configuration.</p>'; });
+}
+
+// Account panel (bottom-left button): settings + IO configuration.
 export function Settings(el, scrim, ctx) {
+  let tab = "settings";
   function render() {
     const s = ctx.store.get();
     el.innerHTML = `
       <header class="settings-head">
-        <h2>Settings</h2>
-        <button class="settings-close" aria-label="Close">${icon("check", { size: 16 })}</button>
+        <h2>Account</h2>
+        <button class="settings-close" aria-label="Close">${icon("x", { size: 16 })}</button>
       </header>
-      <div class="settings-body">
-        <section class="settings-sec">
-          <div class="settings-sec-h">Appearance</div>
-          <div class="theme-toggle" role="group" aria-label="Theme">
-            <button type="button" data-theme-set="dark">Dark</button>
-            <button type="button" data-theme-set="light">Light</button>
-          </div>
-        </section>
+      <div class="acct-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="settings" class="${tab === "settings" ? "on" : ""}">Settings</button>
+        <button type="button" role="tab" data-tab="config" class="${tab === "config" ? "on" : ""}">IO configuration</button>
+      </div>
+      <div class="settings-body settings-config" ${tab === "config" ? "" : "hidden"}></div>
+      <div class="settings-body" ${tab === "settings" ? "" : "hidden"}>
         <section class="settings-sec">
           <div class="settings-sec-h">Voice</div>
           <label class="settings-row">
@@ -125,22 +173,11 @@ export function Settings(el, scrim, ctx) {
       ctx.store.set({ autoSpeak: e.target.checked ? "always" : "never" });
     };
 
-    const curTheme = document.documentElement.getAttribute("data-theme") || "dark";
-    const tt = el.querySelector(".theme-toggle");
-    const paint = () => {
-      const t = document.documentElement.getAttribute("data-theme") || "dark";
-      tt.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.themeSet === t));
-    };
-    tt.querySelectorAll("button").forEach((b) => {
-      b.onclick = () => {
-        const t = b.dataset.themeSet;
-        document.documentElement.setAttribute("data-theme", t);
-        try { localStorage.setItem("io.theme", t); } catch { /* private mode */ }
-        paint();
-      };
-    });
-    if (curTheme) paint();
 
+    el.querySelectorAll("[data-tab]").forEach((b) => {
+      b.onclick = () => { tab = b.dataset.tab; render(); };
+    });
+    if (tab === "config") mountConfig(el.querySelector(".settings-config"), ctx);
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);

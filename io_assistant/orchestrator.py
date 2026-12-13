@@ -19,7 +19,7 @@ from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now
 
-__all__ = ["HandleResult", "Orchestrator", "PendingComplete", "PendingStore"]
+__all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -204,14 +204,33 @@ class PendingComplete:
 
 
 @dataclass
+class PendingAgent:
+    """An agent run paused on a folder grant. Holds the live loop and its own
+    session (audit rows) until the user answers in chat."""
+
+    loop: object
+    session: object
+
+
+@dataclass
 class HandleResult:
     intent: Intent
     stored: PersistResult | None
     message: str
-    pending: PendingStore | PendingComplete | None = None
+    pending: PendingStore | PendingComplete | PendingAgent | None = None
     cards: list = field(default_factory=list)
     intent_kind: str = "unknown"   # answer | ack | gate | unknown | error
     shape: str = "text"
+    # the file index couldn't satisfy this (folder not found / no hits):
+    # the agent may take it instead
+    miss: bool = False
+
+
+# the agent's tool steps, as chat progress (drives Nexus: reading = researching)
+from io_assistant.agent.tools import READ_TOOLS as _READ_SPECS  # noqa: E402
+
+_AGENT_READS = {t.name for t in _READ_SPECS}
+_YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", re.I)
 
 
 class Orchestrator:
@@ -289,6 +308,12 @@ class Orchestrator:
         pending: PendingStore | PendingComplete | None,
         history: str | None = None,
     ) -> HandleResult:
+        if isinstance(pending, PendingAgent):
+            # Reply to "allow changes in <folder>?" — resume the paused run.
+            approve = bool(_YES.match(text or ""))
+            _emit("Working on your computer", "approved" if approve else "declined")
+            return self._agent_outcome(pending.loop, pending.session,
+                                       pending.loop.resume(approve=approve))
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
@@ -348,6 +373,8 @@ class Orchestrator:
     def _dispatch_step(
         self, session, step: Step, *, text, source, captured_at, now, confirmed, history,
     ) -> HandleResult:
+        if step.kind == "unknown" and self._config.agent.enabled:
+            return self._agent_turn(text, history)
         if step.kind == "unknown":
             return HandleResult(
                 "unknown", None,
@@ -379,7 +406,10 @@ class Orchestrator:
                     intent_kind="unknown",
                 )
             _emit("Reading your files", step.question or text)
-            return self._file_turn(session, step.question or text, now, history)
+            res = self._file_turn(session, step.question or text, now, history)
+            if res.miss and self._config.agent.enabled:
+                return self._agent_turn(text, history)   # beyond the index: the agent
+            return res
 
         if step.kind == "action":
             _emit("Running", step.action or "")
@@ -881,8 +911,46 @@ class Orchestrator:
                                     context=history)
         return HandleResult(
             "file", None, answer.text, cards=[files_card(answer)],
-            intent_kind="files", shape=answer.shape,
+            intent_kind="files", shape=answer.shape, miss=not answer.hits,
         )
+
+    # ── phase 4: the agent loop, from chat ────────────────────────────────
+    def _agent_turn(self, text: str, history: str | None) -> HandleResult:
+        """Hand the message to the agent (tools over the user's files). It
+        runs in its OWN session: a paused run outlives this turn."""
+        from io_assistant.agent import build_agent
+
+        def on_step(step):
+            stage = ("Reading your files" if step.name in _AGENT_READS
+                     else "Changing your files")
+            _emit(stage, step.summary or step.name)
+
+        _emit("Working on your computer", text)
+        session = self._session_factory()
+        loop = build_agent(self._config, session, self._backend, on_step=on_step)
+        # context first, clearly marked; the user's message last (what the
+        # model acts on) — so small talk doesn't replay the previous task
+        goal = text if not history else (
+            f"Earlier conversation (context only; don't repeat or redo it):\n"
+            f"{history}\n\nThe user's message now: {text}")
+        return self._agent_outcome(loop, session, loop.run(goal))
+
+    def _agent_outcome(self, loop, session, res) -> HandleResult:
+        if res.status == "paused" and res.pending is not None:
+            session.commit()                     # audit so far; keep the session
+            p = res.pending
+            return HandleResult(
+                "agent", None,
+                f"I'd like to make changes in {p.folder} — first: {p.detail}.\n"
+                "Allow changes there for this task?",
+                pending=PendingAgent(loop=loop, session=session),
+                intent_kind="gate")
+        session.commit()
+        msg = res.answer or "Done."
+        if res.grants and res.run_id is not None:
+            msg += (f"\n\nI changed files in {', '.join(res.grants)}. "
+                    f"Undo it any time: `io agent-undo {res.run_id}`.")
+        return HandleResult("agent", None, msg, intent_kind="answer")
 
     def _file_open(self, session, cmd) -> HandleResult:
         from io_assistant.files.cards import gallery_card
@@ -911,7 +979,7 @@ class Orchestrator:
             else:
                 return HandleResult("file", None,
                                     "I couldn't find a folder called that.",
-                                    intent_kind="unknown")
+                                    intent_kind="unknown", miss=True)
         try:
             card = open_folder(session, target, gate=self._gate,
                                index=self._file_index, config=self._config.files,

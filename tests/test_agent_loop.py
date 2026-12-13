@@ -213,3 +213,34 @@ def test_a_plain_answer_is_not_nudged(home):
     be2 = ScriptedBackend([AgentTurn("Your lease renews on 2027-03-01.", [])])
     assert _loop(home, be2).run("lease?").answer == "Your lease renews on 2027-03-01."
     assert len(be2.seen) == 1
+
+
+# ── grounding: no file facts without having looked in THIS run ─────────────
+
+def test_file_claims_without_any_tool_call_get_a_look_first_nudge(home):
+    b = ScriptedBackend([
+        AgentTurn("There are 7 files: notes-2026.txt, photo.png", []),   # invented
+        AgentTurn("", [call("list_dir", path="~/Documents")]),
+        AgentTurn("There is 1 file: lease.md", []),
+    ])
+    res = _loop(home, b).run("how many files are in my Documents?")
+    assert res.answer == "There is 1 file: lease.md"
+    assert [s.name for s in res.steps] == ["list_dir"]
+    assert any("look" in (m.get("content") or "").lower()
+               for m in b.seen[-1] if m.get("role") == "user")
+
+
+def test_still_ungrounded_after_the_nudge_is_never_passed_on(home):
+    b = ScriptedBackend([
+        AgentTurn("There are 7 files: a.txt, b.png", []),
+        AgentTurn("Still 7 files: a.txt, b.png", []),
+    ])
+    res = _loop(home, b).run("how many files are in my Documents?")
+    assert "a.txt" not in res.answer
+    assert "couldn't check" in res.answer.lower()
+
+
+def test_small_talk_needs_no_tools(home):
+    b = ScriptedBackend([AgentTurn("Hi. What do you need?", [])])
+    res = _loop(home, b).run("hi")
+    assert res.answer == "Hi. What do you need?"

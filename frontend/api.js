@@ -100,6 +100,12 @@ export function Api(base = "") {
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },
     async syncSignIn() { return j(await fetch(`${b}/sync/signin`, { method: "POST" })); },
     async syncSignOut() { return j(await fetch(`${b}/sync/signout`, { method: "POST" })); },
+    async settingsConfig() { return j(await fetch(`${b}/settings/config`)); },
+    async saveSettingsConfig(changes) {
+      return j(await fetch(`${b}/settings/config`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(changes),
+      }));
+    },
     async update(refresh = false) { return j(await fetch(`${b}/update${refresh ? "?refresh=1" : ""}`)); },
     async applyUpdate() { return j(await fetch(`${b}/update/apply`, { method: "POST" })); },
 

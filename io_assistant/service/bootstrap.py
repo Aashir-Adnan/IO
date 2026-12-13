@@ -8,7 +8,7 @@ from pathlib import Path
 
 from io_assistant.config import Config
 
-__all__ = ["BootstrapError", "db_reachable", "ensure_database", "ensure_ollama",
+__all__ = ["BootstrapError", "db_reachable", "ensure_database", "ensure_models", "ensure_ollama",
            "ensure_searxng", "ollama_reachable", "project_root"]
 
 
@@ -143,3 +143,25 @@ def ensure_searxng(config: Config) -> None:
     subprocess.run(["docker", "compose", "-p", "io", "-f", str(compose),
                     "up", "-d", "searxng"],
                    check=True, capture_output=True, text=True, timeout=180)
+
+
+def ensure_models(config: Config) -> None:
+    """Launch readiness for the local model: Ollama up, then the instruct
+    model LOADED (with the options every call uses), so the first message is
+    answered at warm speed. A missing model is explained, not hidden."""
+    b = config.backend
+    if b.provider == "anthropic" and b.embedder != "ollama":
+        return
+    ensure_ollama(config)
+    if b.provider == "anthropic":
+        return
+    from io_assistant.backend.local import LocalBackend, LocalBackendError
+
+    try:
+        LocalBackend(config).warm()
+    except LocalBackendError as e:
+        if "404" in str(e) or "not found" in str(e).lower():
+            raise BootstrapError(
+                f"The model {b.instruct_model} isn't installed.\n"
+                f"Run: ollama pull {b.instruct_model}") from e
+        raise BootstrapError(f"Couldn't load the local model: {e}") from e

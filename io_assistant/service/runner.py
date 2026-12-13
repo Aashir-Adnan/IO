@@ -167,7 +167,7 @@ def open_tasks_window(app_url: str) -> bool:
     win = webview.create_window(
         "IO tasks", app_url.split("#")[0] + "#tasks", width=w, height=h, x=x, y=y,
         on_top=True, frameless=True, resizable=False, easy_drag=False,
-        background_color="#12131b", js_api=TasksApi(),
+        background_color="#000000", js_api=TasksApi(),
     )
 
     def _closed():
@@ -216,9 +216,9 @@ def error_dialog(message: str) -> None:
         webview.create_window(
             "IO — can't start", html=(
                 "<body style='font:15px system-ui;margin:0;padding:32px;"
-                "background:#161826;color:#e6e6ea'>"
+                "background:#000;color:#ece9f5'>"
                 "<h2 style='margin:0 0 12px'>IO can't start</h2>"
-                f"<p style='color:#b9b9c6;line-height:1.5'>{safe}</p></body>"),
+                f"<p style='color:#b4aec8;line-height:1.5'>{safe}</p></body>"),
             width=520, height=260)
         _start_webview()
     except Exception:

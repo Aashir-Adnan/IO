@@ -16,7 +16,6 @@ import json
 import re
 import platform
 import time
-from importlib import resources
 from pathlib import Path
 from typing import Callable
 
@@ -40,6 +39,18 @@ _ANNOUNCES = re.compile(r"\b(I'll|I will|I'm going to|I am going to|Let me|I nee
                         re.IGNORECASE)
 _ACT_NUDGE = ("You described a step but did not do it. If it still needs doing, call "
               "the tool now. If the task is finished, give your final answer.")
+# Grounding (deterministic): an answer naming files, a file count or a path,
+# from a run that has not called ONE tool, is invented (small models repeat
+# earlier answers from the conversation). One nudge to look; if it still
+# hasn't, the claim is never passed on.
+_FILE_CLAIM = re.compile(
+    r"\b[\w\-()]+\.[A-Za-z][A-Za-z0-9]{1,4}\b"        # name.ext
+    r"|\b\d+\s+(?:files?|folders?|items?|documents?)\b"   # "7 files"
+    r"|(?:^|\s)[~/][\w\-. ]*/",                         # ~/x/ or /home/x/
+    re.IGNORECASE)
+_LOOK_NUDGE = ("You have not looked at any files in this task, so you can't know that. "
+               "Use a tool to check first, then answer from what it returns.")
+_UNGROUNDED = "I couldn't check that just now. Ask me again and I'll look."
 _BUDGET_NUDGE = ("You have used your step budget. Do not call any more tools. "
                  "Answer now from what you found, and say what is still unknown.")
 
@@ -53,8 +64,14 @@ _WRITES_OFF = ("In this setup you can only read. If the user asks you to change,
                "or delete files, say you cannot and describe what you would do.")
 
 
+def _system_template() -> str:
+    from io_assistant.prompts import load_prompt
+
+    return load_prompt("agent_system.txt")      # carries IO's persona
+
+
 def _system_prompt(tools: FsTools, writes: bool) -> str:
-    tpl = resources.files("io_assistant.prompts").joinpath("agent_system.txt").read_text()
+    tpl = _system_template()
     return tpl.format(home=tools.home, os=f"{platform.system()} {platform.release()}",
                       roots=tools.roots_text(),
                       now=local_now().isoformat(timespec="minutes"),
@@ -109,6 +126,7 @@ class AgentLoop:
         self._queue: list[ToolCall] = []
         self._elapsed = 0.0
         self._nudged = False
+        self._look_nudged = False
         return self._drive()
 
     def resume(self, approve: bool) -> AgentResult:
@@ -159,6 +177,14 @@ class AgentLoop:
                     self._nudged = True
                     self._messages.append({"role": "user", "content": _ACT_NUDGE})
                     continue
+                if (not turn.tool_calls and not self._steps
+                        and _FILE_CLAIM.search(turn.text or "")):
+                    if not self._look_nudged:
+                        self._look_nudged = True
+                        self._messages.append({"role": "user", "content": _LOOK_NUDGE})
+                        continue
+                    status, answer = "done", _UNGROUNDED
+                    break
                 if not turn.tool_calls:
                     status, answer = "done", (turn.text or "").strip() or "(no answer)"
                     break

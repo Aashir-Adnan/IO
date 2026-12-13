@@ -2,8 +2,6 @@ import { Orb } from "../components/orb.js";
 import { WavRecorder } from "../vendor/recorder.js";
 
 export async function mount(root, ctx) {
-  const status = document.getElementById("status");
-  if (status) status.innerHTML = `<span class="mic-live">● MIC LIVE</span>`;
 
   root.innerHTML = `
     <section class="listening">

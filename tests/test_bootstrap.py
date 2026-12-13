@@ -87,3 +87,36 @@ def test_ollama_spawned_with_the_resource_budget(config, monkeypatch):
     assert spawned["args"][-1] == "serve"
     assert spawned["env"]["OLLAMA_MAX_LOADED_MODELS"] == "1"
     assert spawned["env"]["OLLAMA_NUM_PARALLEL"] == "1"
+
+
+def test_models_ready_warms_the_local_model(config, monkeypatch):
+    from io_assistant.service import bootstrap
+    config.backend.provider = "local"
+    monkeypatch.setattr(bootstrap, "ensure_ollama", lambda cfg, **k: None)
+    warmed = []
+    monkeypatch.setattr("io_assistant.backend.local.LocalBackend.warm",
+                        lambda self: warmed.append(self._model))
+    bootstrap.ensure_models(config)
+    assert warmed == [config.backend.instruct_model]
+
+
+def test_models_ready_explains_a_missing_model(config, monkeypatch):
+    from io_assistant.backend.local import LocalBackendError
+    from io_assistant.service import bootstrap
+    config.backend.provider = "local"
+    monkeypatch.setattr(bootstrap, "ensure_ollama", lambda cfg, **k: None)
+
+    def missing(self):
+        raise LocalBackendError("404 model not found")
+    monkeypatch.setattr("io_assistant.backend.local.LocalBackend.warm", missing)
+    with pytest.raises(bootstrap.BootstrapError, match="ollama pull"):
+        bootstrap.ensure_models(config)
+
+
+def test_models_ready_skips_cloud_only(config, monkeypatch):
+    from io_assistant.service import bootstrap
+    config.backend.provider = "anthropic"
+    config.backend.embedder = "builtin"
+    monkeypatch.setattr(bootstrap, "ensure_ollama",
+                        lambda cfg, **k: (_ for _ in ()).throw(AssertionError("no ollama")))
+    bootstrap.ensure_models(config)

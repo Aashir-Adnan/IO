@@ -27,13 +27,6 @@ const EXAMPLES = [
 ];
 
 export function mount(root, ctx) {
-  const status = document.getElementById("status");
-  if (status) {
-    status.innerHTML = `<span class="live">ON DEVICE</span><span>${
-      ctx.store.get().connection === "connected" ? "LOCAL · READY" : "LOCAL · ENCRYPTED"
-    }</span>`;
-  }
-
   root.innerHTML = `
     <section class="standby">
       <div class="standby-stage">
@@ -72,12 +65,9 @@ export function mount(root, ctx) {
       </div>
     </section>`;
 
-  // Nexus, the persona: centre stage on a pitch-black home (dark theme).
-  // In the light theme it glows over the pale ground instead (premultiplied).
-  const light = document.documentElement.dataset.theme === "light";
-  if (!light) document.documentElement.dataset.stage = "void";
+  // Nexus, the persona: centre stage on the pitch-black home.
   const orb = BlackHole(root.querySelector(".standby-orb"),
-    { variant: "nexus", mode: "standby", fill: true, transparent: light });
+    { variant: "nexus", mode: "standby", fill: true });
 
   const hEl = root.querySelector(".clk-h");
   const mEl = root.querySelector(".clk-m");
@@ -243,6 +233,5 @@ export function mount(root, ctx) {
     if (mic) { try { mic.stop(); } catch { /* ignore */ } }
     board.destroy();
     orb.destroy();
-    delete document.documentElement.dataset.stage;
   };
 }

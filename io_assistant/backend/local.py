@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime
-from importlib import resources
 
 import httpx
 
@@ -27,7 +26,9 @@ _INTENTS = {"STORE": "store", "QUERY": "query", "FILE": "file", "UNKNOWN": "unkn
 
 
 def _load_prompt(name: str) -> str:
-    return resources.files("io_assistant.prompts").joinpath(name).read_text()
+    from io_assistant.prompts import load_prompt
+
+    return load_prompt(name)   # voiced prompts carry the persona
 
 
 def _resolve_threads(n: int) -> int:
@@ -42,7 +43,37 @@ class LocalBackend:
         self._model = config.backend.instruct_model
         self._keep_alive = config.backend.ollama_keep_alive
         self._num_thread = _resolve_threads(config.backend.num_thread)
+        # ONE context size for every call: Ollama reloads the model whenever
+        # num_ctx changes, so planner and agent calls must agree (~4 s each).
         self._agent_ctx = config.agent.num_ctx
+
+    def _options(self) -> dict:
+        return {"num_thread": self._num_thread, "temperature": 0,
+                "num_ctx": self._agent_ctx}
+
+    def _post(self, body: dict, timeout: float = 120) -> dict:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.post(self._url, json=body)
+            resp.raise_for_status()
+            return resp.json()
+
+    def warm(self) -> None:
+        """Load the model now (launch), with the shared options, so the first
+        message doesn't pay the load. Released by keep_alive / release()."""
+        try:
+            self._post({"model": self._model, "messages": [], "stream": False,
+                        "keep_alive": self._keep_alive, "options": self._options()},
+                       timeout=180)
+        except httpx.HTTPError as e:
+            raise LocalBackendError(f"couldn't load {self._model}: {e}") from e
+
+    def release(self) -> None:
+        """Unload the model (IO closing): the GPU/RAM is free again at once."""
+        try:
+            self._post({"model": self._model, "messages": [], "stream": False,
+                        "keep_alive": 0}, timeout=10)
+        except httpx.HTTPError:
+            pass
 
     def _chat(self, system: str, user: str, *, json_mode: bool) -> str:
         body = {
@@ -54,7 +85,7 @@ class LocalBackend:
             "stream": False,
             "keep_alive": self._keep_alive,
             "think": False,   # hybrid (Qwen3) models: no hidden reasoning pass
-            "options": {"num_thread": self._num_thread, "temperature": 0},
+            "options": self._options(),
         }
         if json_mode:
             body["format"] = "json"
@@ -82,8 +113,7 @@ class LocalBackend:
             "stream": False,
             "keep_alive": self._keep_alive,
             "think": False,
-            "options": {"num_thread": self._num_thread, "temperature": 0,
-                        "num_ctx": self._agent_ctx},
+            "options": self._options(),
         }
         if tools:
             body["tools"] = ollama_tools(tools)

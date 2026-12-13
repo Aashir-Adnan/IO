@@ -93,7 +93,7 @@ def test_no_unread_mail_is_an_empty_list(config):
 
 def test_not_connected_makes_no_gmail_call(config):
     c, _ = conn(config, gmail=None, auth=FakeAuth(token=None))
-    assert c.important() == {"connected": False, "items": [], "error": None}
+    assert c.important() == {"connected": False, "items": [], "error": None, "configured": False}
 
 
 def test_api_failures_are_reported_not_raised(config):
@@ -110,7 +110,7 @@ def test_connect_uses_the_gmail_scope_and_its_own_keychain_account(config):
     assert c.status()["connected"] is False
     c.connect()
     c._thread.join(5)
-    assert c.status() == {"connected": True, "connecting": False, "error": None}
+    assert c.status() == {"connected": True, "connecting": False, "error": None, "configured": False}
     kw = next(k for name, k in fa.calls if name == "sign_in")
     assert kw["scopes"] == GMAIL_SCOPES and kw["account"] == GMAIL_ACCOUNT
     c.disconnect()
@@ -145,3 +145,21 @@ def test_endpoints(config):
         assert tc.get("/gmail/important").json()["items"][0]["subject"] == "Hi"
         assert tc.post("/gmail/disconnect").json() == {"ok": True}
         assert tc.get("/gmail").json()["connected"] is False
+
+
+def test_a_failed_connect_shows_on_the_widget_feed_too(config):
+    # the widget polls /gmail/important; a sign-in failure must not vanish
+    c, _ = conn(config, auth=FakeAuth(token=None, fail="window closed"))
+    c.connect()
+    c._thread.join(5)
+    body = c.important()
+    assert body["connected"] is False and "window closed" in body["error"]
+
+
+def test_status_says_whether_google_sign_in_is_set_up(config):
+    config.sync.client_id, config.sync.client_secret = "", ""
+    c, _ = conn(config, auth=FakeAuth(token=None))
+    assert c.status()["configured"] is False
+    assert c.important()["configured"] is False
+    config.sync.client_id, config.sync.client_secret = "id", "secret"
+    assert conn(config, auth=FakeAuth(token=None))[0].status()["configured"] is True

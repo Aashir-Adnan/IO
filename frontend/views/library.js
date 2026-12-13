@@ -51,7 +51,6 @@ export function mount(root, ctx) {
   const crumb = root.querySelector(".lib-crumb");
   const grid = root.querySelector(".lib-grid");
   const insp = root.querySelector(".lib-insp");
-  const status = document.getElementById("status");
 
   let open = ctx.store.get().gallery || null;   // gallery card: {folder_path, count, items}
   let filter = "all";
@@ -65,11 +64,6 @@ export function mount(root, ctx) {
   async function loadRoots() {
     try { roots = (await ctx.api.files()).roots || []; } catch { roots = []; }
     try { fstat = await ctx.api.filesStatus(); } catch { fstat = {}; }
-    if (status) {
-      status.innerHTML = `<span class="live">ON DEVICE</span><span>INDEXED ${
-        (fstat.indexed ?? 0).toLocaleString()
-      } FILE${fstat.indexed === 1 ? "" : "S"}${fstat.stale ? ` · ${fstat.stale} STALE` : ""}</span>`;
-    }
     renderNav();
   }
 

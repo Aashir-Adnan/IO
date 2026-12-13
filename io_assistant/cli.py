@@ -115,14 +115,15 @@ def run() -> None:
 
         def boot(report):
             from io_assistant.service.bootstrap import (
-                ensure_database, ensure_ollama, ensure_searxng)
+                ensure_database, ensure_models, ensure_searxng)
             from io_assistant.service.lifecycle import run_concurrently
 
             run_concurrently(
                 {"database": lambda: ensure_database(config),
-                 "models": lambda: ensure_ollama(config),
+                 # Ollama up AND the model loaded: the first message is warm
+                 "models": lambda: ensure_models(config),
                  "search": lambda: ensure_searxng(config)},
-                optional={"models", "search"},   # IO opens; they catch up
+                optional={"search"},   # web search may catch up later
                 report=report)
             report("service", "start")
             started["server"], started["thread"] = run_service(config, block=False)
@@ -133,9 +134,20 @@ def run() -> None:
         finally:
             server = started.get("server")
             if server is not None:
-                server.should_exit = True
-                # let the workers stop together (one shared 2 s deadline)
-                started["thread"].join(timeout=3)
+                from io_assistant.service.lifecycle import stop_concurrently
+
+                def stop_service():
+                    server.should_exit = True
+                    # workers stop together (one shared 2 s deadline)
+                    started["thread"].join(timeout=3)
+
+                def release_model():
+                    # IO is closing: free the GPU/RAM now, not after keep_alive
+                    if config.backend.provider != "anthropic":
+                        from io_assistant.backend.local import LocalBackend
+                        LocalBackend(config).release()
+
+                stop_concurrently([stop_service, release_model], timeout=3.5)
 
 
 @app.command()

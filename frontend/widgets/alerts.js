@@ -21,8 +21,14 @@ export function mountAlerts(el, ctx, { size = "M" }) {
 
   const paintMail = (g) => {
     if (!g.connected) {
+      if (g.configured === false) {
+        // no Google OAuth client yet: say so instead of a button that can't work
+        mail.innerHTML = `<p class="w-note">Gmail needs Google sign-in set up first: add <code>[sync] client_id</code> and <code>client_secret</code> to config.local.toml.</p>`;
+        return;
+      }
       mail.innerHTML = `<button class="w-link" type="button" data-act="connect">Connect Gmail</button>
-        <small class="w-note">Shows unread important mail: sender and subject only.</small>`;
+        <small class="w-note">Unread important mail: sender and subject only.</small>
+        ${g.error ? `<p class="w-note bad">${esc(g.error)}</p>` : ""}`;
       mail.querySelector('[data-act="connect"]').onclick = async () => {
         await ctx.api.gmailConnect().catch(() => {});
         const t = setInterval(async () => {

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from importlib import resources
 
 from io_assistant.config import Config
 from io_assistant.models_domain import ExtractionResult, Intent, AnswerShape, Plan
@@ -41,7 +40,9 @@ def _make_client():
 
 
 def _prompt(name: str) -> str:
-    return resources.files("io_assistant.prompts").joinpath(name).read_text()
+    from io_assistant.prompts import load_prompt
+
+    return load_prompt(name)   # voiced prompts carry the persona
 
 
 # The extraction schema and few-shot block are identical on every call, so they

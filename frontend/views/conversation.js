@@ -21,11 +21,6 @@ function esc(s) {
 }
 
 export async function mount(root, ctx) {
-  const status = document.getElementById("status");
-  if (status) {
-    status.innerHTML = `<span class="live">ON DEVICE</span><span id="convo-status">OLLAMA · IDLE</span>`;
-  }
-
   root.innerHTML = `
     <section class="convo">
       <aside class="convo-side">
@@ -302,6 +297,11 @@ function renderAssistant(thread, frame, ctx, after) {
         };
       });
       bar.querySelector("[data-no]").onclick = dismiss;
+    } else if (frame.intent === "agent") {
+      // the agent paused for a per-folder grant: answer it either way
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     } else {
       bar.innerHTML = `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };

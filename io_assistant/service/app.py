@@ -539,6 +539,35 @@ def create_app(
         app.state.sync.sign_out()
         return {"ok": True}
 
+    # ── IO configuration (Account panel): whitelisted keys → config.local.toml
+    from io_assistant.config import config_source
+    from io_assistant.service import settings_edit as se
+
+    app.state.settings_path = config_source().with_name("config.local.toml")
+
+    def _settings_body():
+        pending = se.pending_values(app.state.settings_path)
+        live = se.current_values(config)
+        vals = se.current_values(config, pending)
+        return {
+            "fields": [{"key": f.key, "label": f.label, "kind": f.kind, "group": f.group,
+                        "help": f.help, "choices": list(f.choices), "value": vals[f.key]}
+                       for f in se.EDITABLE],
+            "restart_needed": any(live[k] != v for k, v in pending.items()),
+        }
+
+    @app.get("/settings/config")
+    def settings_get():
+        return _settings_body()
+
+    @app.put("/settings/config")
+    def settings_put(changes: dict):
+        try:
+            se.apply_changes(app.state.settings_path, changes)
+        except se.SettingsError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return _settings_body()
+
     @app.get("/update")
     def update_status(refresh: bool = False):
         if not config.updates.enabled:

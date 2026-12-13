@@ -25,3 +25,16 @@
   URLs — `tests/test_frontend_assets.py` enforces it. `io run` opens the
   pywebview window; `io serve` is headless (the client for the Plan 4 voice
   loop). See `knowledge/desktop-app.md`.
+
+## UI look (user decision, 2026-12-13)
+One theme on every screen: pitch black (`#000`) with violet accents (the Nexus
+palette; tokens.css). No light theme, no theme switch. Fonts are bundled
+locally (SIL OFL, `frontend/vendor/fonts/*-OFL.txt`), never fetched:
+**Unbounded** (major — clock, titles, widget/section labels) and **Sora**
+(minor — body text). The top bar carries no status text. Settings live behind
+the **Account** button (bottom left) in a left-side panel with two tabs:
+Settings and IO configuration. The configuration tab edits a whitelist
+(`service/settings_edit.py: EDITABLE`) and writes the gitignored
+config.local.toml; database URL, service host/token, OAuth secrets and update
+repo are never UI-editable. Changes apply on the next launch. Widget rows grow
+to fit their content (`minmax(124px, auto)`); only the to-do list scrolls.

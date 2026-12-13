@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Intent = Literal["store", "query", "file", "unknown"]
+Intent = Literal["store", "query", "file", "agent", "unknown"]
 AnswerShape = Literal["text", "markdown", "diagram"]
 Domain = Literal[
     "social", "job", "home", "health", "finance", "learning", "errand", "other"

@@ -39,7 +39,7 @@ export function mountBoard(host, ctx) {
       if (!def) continue;
       const { w, h } = span(it.size);
       const card = document.createElement("div");
-      card.className = `wcard size-${it.size}`;
+      card.className = `wcard size-${it.size} w-${it.type}`;
       card.dataset.id = it.id;
       card.style.gridColumn = `${it.col + 1} / span ${w}`;
       card.style.gridRow = `${it.row + 1} / span ${h}`;

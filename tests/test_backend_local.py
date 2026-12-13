@@ -117,3 +117,39 @@ def test_chat_disables_thinking(config, monkeypatch):
     fc = _patch_chat(monkeypatch, "QUERY")
     LocalBackend(config).route("what did I do today")
     assert fc.last["think"] is False
+
+
+# ── one loaded model for every call (no reload between planner and agent) ──
+
+def test_planner_and_agent_calls_share_one_context(config, monkeypatch):
+    """Ollama reloads the model whenever num_ctx changes, so the planner's
+    calls and the agent's must ask for the same context."""
+    fc = _patch_chat(monkeypatch, "QUERY")
+    b = LocalBackend(config)
+    b.route("what did I do today")
+    planner_ctx = fc.last["options"].get("num_ctx")
+    assert planner_ctx == config.agent.num_ctx
+
+    class Resp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"role": "assistant", "content": "ok"}}
+    fc.post = lambda self, url, json: (setattr(fc, "last", json), Resp())[1]
+    b.agent_step([{"role": "user", "content": "hi"}], [])
+    assert fc.last["options"]["num_ctx"] == planner_ctx
+
+
+def test_warm_loads_the_model_with_the_shared_options(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, "")
+    LocalBackend(config).warm()
+    assert fc.last["model"] == config.backend.instruct_model
+    assert fc.last["messages"] == []                  # load only, no generation
+    assert fc.last["keep_alive"] == config.backend.ollama_keep_alive
+    assert fc.last["options"]["num_ctx"] == config.agent.num_ctx
+
+
+def test_release_unloads_the_model(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, "")
+    LocalBackend(config).release()
+    assert fc.last["model"] == config.backend.instruct_model
+    assert fc.last["keep_alive"] == 0

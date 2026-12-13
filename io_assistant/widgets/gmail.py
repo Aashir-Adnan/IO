@@ -45,9 +45,14 @@ class GmailConnector:
                                        scopes=GMAIL_SCOPES, account=GMAIL_ACCOUNT)
         return self._creds is not None
 
+    @property
+    def configured(self) -> bool:
+        """Google sign-in needs your own OAuth client ([sync] client_id/secret)."""
+        return bool(self._cfg.client_id and self._cfg.client_secret)
+
     def status(self) -> dict:
         return {"connected": self._connected(), "connecting": self.connecting,
-                "error": self.error}
+                "error": self.error, "configured": self.configured}
 
     def connect(self) -> dict:
         """Browser consent in the background; poll status()."""
@@ -81,7 +86,9 @@ class GmailConnector:
 
     def important(self, n: int = 6) -> dict:
         if not self._connected():
-            return {"connected": False, "items": [], "error": None}
+            # a failed sign-in stays visible on the widget until the next try
+            return {"connected": False, "items": [], "error": self.error,
+                    "configured": self.configured}
         try:
             msgs = self._service().users().messages()
             ids = msgs.list(userId="me", q=QUERY, maxResults=n).execute().get("messages", [])

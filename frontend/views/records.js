@@ -16,8 +16,6 @@ const whenText = (iso) => {
 };
 
 export function mount(root, ctx) {
-  const status = document.getElementById("status");
-  if (status) status.innerHTML = `<span class="live">ON DEVICE</span><span id="rec-count">MEMORY</span>`;
 
   root.innerHTML = `
     <section class="records">

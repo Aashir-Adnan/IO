@@ -7,9 +7,10 @@ decide = "auto"             # "auto" | "combined" | "split" — see docs/superpo
 profile = "light"           # "light" | "quality"
 anthropic_model = "claude-haiku-4-5"
 ollama_url = "http://localhost:11434"
-ollama_keep_alive = "30s"
+ollama_keep_alive = "15m"   # model stays warm while IO is in use; launch loads it, closing IO unloads it
 instruct_model = "qwen3:4b-instruct-2507-q4_K_M"   # overridden per-profile in load_config
 embed_model = "nomic-embed-text"
+embedder = "builtin"         # same nomic-embed-text v1.5 on the CPU (fastembed); keeps Ollama to one model, so memory search never evicts Qwen
 num_thread = 0              # 0 = auto (physical cores - 2)
 
 [service]

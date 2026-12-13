@@ -51,3 +51,29 @@ Not yet routed from chat (no `agent_task` capability) and no service endpoint
 ## Next phases
 3 gated shell (`run_command`, per-command approval = a second
 `PendingApproval.kind`), 4 chat routing + service endpoints + UI cards/diff.
+
+## Phase 4 — the agent in chat (2026-12-13)
+`Orchestrator._dispatch_step` routes deterministically: an `unknown` plan step,
+or a `file` step the file index can't satisfy (`HandleResult.miss`: folder not
+found / no hits), runs `_agent_turn` when `[agent].enabled`. The run has its own
+session; a folder grant pauses it as a chat gate (`intent="agent"`,
+`kind="gate"`, `PendingAgent` held in `app.state.pending` under the
+pending_token) and the reply resumes it ("yes"/"allow"… approves, anything
+else declines). The chat shows Allow / Don't allow; finished runs that changed
+files end with the `io agent-undo <run>` hint. Agent steps emit progress
+("Reading your files" = researching for Nexus). Tests:
+tests/test_orchestrator_agent.py. Not yet: an Undo button in chat, phase 3
+shell (system settings).
+
+## Persona + grounding (2026-12-13)
+IO's voice lives in ONE file, `io_assistant/prompts/persona.txt` (female,
+direct, concise; a few example exchanges — keep them free of file facts, the
+small model copies examples). `prompts.load_prompt` prepends it to the voiced
+prompts only (respond, acknowledge, file_answer, agent_system); route /
+extract / plan / decide stay neutral. Both backends and the agent load through
+it. Grounding is enforced in Python (`loop._FILE_CLAIM`): a final answer that
+names files / a file count / a path from a run with ZERO tool calls gets one
+"look first" nudge, then is replaced by an honest "couldn't check". The agent's
+goal puts recent conversation first, marked context-only, with the user's
+message last. Embedder is `builtin` (same nomic vectors on CPU, cosine 1.0 vs
+Ollama) so Ollama only ever holds the instruct model.

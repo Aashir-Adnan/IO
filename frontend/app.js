@@ -161,8 +161,12 @@ async function toggleFull() {
 }
 winFull.onclick = toggleFull;
 
-document.getElementById("gear").innerHTML = icon("gear", { size: 16 });
-document.getElementById("gear").onclick = () => settings.toggle();
+// Account (bottom left): settings + IO configuration in one panel.
+document.getElementById("account").onclick = () => settings.toggle();
+api.standby().then((d) => {
+  const n = String((d && d.greeting_name) || "").trim();
+  if (n && n !== "there") document.getElementById("account-av").textContent = n[0].toUpperCase();
+}).catch(() => { /* keeps "IO" */ });
 document.getElementById("memory").innerHTML = icon("brain", { size: 16 });
 document.getElementById("memory").onclick = () =>
   store.set({ view: store.get().view === "records" ? "standby" : "records" });
