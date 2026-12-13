@@ -332,7 +332,23 @@ a:hover { color: var(--color-accent-300); }
   display: flex; align-items: center; justify-content: center;
   gap: clamp(28px, 5vw, 64px);
 }
-.standby-orb { flex: none; display: grid; place-items: center; }
+/* Nexus (the persona) sits centre stage above the clock: a wide band, since
+   its disk is wide; the component adapts its own framing to any size. */
+.standby-stage { flex-direction: column; gap: clamp(8px, 2vh, 20px); }
+.standby-orb {
+  flex: none; position: relative;
+  height: clamp(96px, 27vh, 360px);
+  width: min(100%, calc(clamp(96px, 27vh, 360px) * 2.1));
+}
+.standby-clock { align-items: center; text-align: center; }
+/* under Nexus the clock is one line (HH MM), sized by window height */
+.standby-stage .standby-time {
+  flex-direction: row; gap: 0.18em;
+  font-size: clamp(40px, 8.5vh, 104px);
+}
+.standby-clockrow { justify-content: center; }
+/* the home goes pitch black behind Nexus (dark theme only; set by standby.js) */
+:root[data-stage="void"] { --ground: #000; --pearl: #000; --win-bg: #000; }
 .standby-clock {
   min-width: 0; display: flex; flex-direction: column; gap: 22px;
 }
@@ -436,7 +452,7 @@ a:hover { color: var(--color-accent-300); }
 .askbar-send { color: var(--link); }
 
 @media (max-width: 900px) {
-  .standby-stage { flex-direction: column; gap: 3vh; }
+  .standby-stage { gap: 3vh; }
   .standby-clock { align-items: center; text-align: center; }
   .standby-clockrow { justify-content: center; }
 }
@@ -550,12 +566,8 @@ a:hover { color: var(--color-accent-300); }
   flex: none; display: flex; align-items: center; gap: 12px;
   padding: 18px 26px 0;
 }
-.convo-head .ch-orb {
-  width: 26px; height: 26px; flex: none; border-radius: 50%;
-  background: var(--orb-core);
-  box-shadow: 0 0 14px 3px rgba(145, 132, 217, 0.3);
-  animation: io-breathe 5s ease-in-out infinite;
-}
+/* Nexus, small: mirrors the turn's state (thinking / researching / replying) */
+.convo-head .ch-orb { width: 72px; height: 32px; flex: none; position: relative; }
 .convo-head .ch-title { flex: 1; font: 400 14px/1.2 var(--font-body); color: var(--ink); }
 .convo-head .ch-meta { font: 400 9.5px/1 var(--font-mono); letter-spacing: 0.1em; color: var(--ink-3); }
 .thread {

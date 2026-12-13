@@ -168,6 +168,8 @@ class AgentConfig(BaseModel):
     tool_output_chars: int = 8000  # cap on one tool result sent to the model
     read_line_limit: int = 400   # default/max lines per read_file call
     max_matches: int = 100       # grep/glob result cap
+    writes: bool = True          # offer write tools (each folder still needs a per-run grant)
+    undo_keep_days: int = 7      # pre-images for undo are pruned after this
 
 
 class Config(BaseModel):

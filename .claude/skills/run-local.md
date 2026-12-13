@@ -1,5 +1,41 @@
 # Skill: run IO locally
 
+## Linux (the dev machine since 2026-12-12: Arch, Hyprland/Wayland)
+
+`./dev.sh` is `dev.ps1`'s counterpart: `up` (DB + Ollama check + migrate +
+window; closing the window stops the service and DB), `serve` (headless),
+`down [--wipe]`, `restart`, `status`, `logs`, `app`, `listen`, `doctor`,
+`test [args]` (exports `IO_TEST_DATABASE_URL`), `install` / `uninstall`.
+
+**Startup/shutdown are concurrent** (`io_assistant/service/lifecycle.py`).
+`io run` opens the window at once on a waiting screen (Nexus + the current
+step, `runner.waiting_html`); the DB container + migrations, Ollama
+(`bootstrap.ensure_ollama`, spawned with the light-profile env) and SearXNG
+(only if web is on) start in parallel behind it, then the service, then the
+window loads `/app/`. A DB failure is shown on that screen; Ollama/SearXNG
+failures are non-fatal. Shutdown signals every background worker at once
+against one 2 s deadline (`app.state.stoppers`, a single shutdown hook) — add
+new workers with `stoppers.append(worker.stop)`, never their own hook.
+Measured: window on screen ~1.2 s (was ~4.5 s cold), exit ~0.9 s after close
+(worst ~3 s), `./dev.sh down` ~0.25 s.
+
+`./dev.sh install` writes `~/.local/bin/io-desktop` (runs `uv run io run` from
+this checkout, log in `.io-dev/desktop.log`) and
+`~/.local/share/applications/io.desktop` ("IO" in the app launcher,
+`StartupWMClass=io`). Like IO.exe: starts the DB container if it's down,
+migrates, opens the window; a second launch surfaces the running one. No
+frozen bundle on Linux — the launcher runs the checkout, so updates
+("Update & restart" / git pull) apply directly.
+
+Window backend: pywebview's Qt (`pywebview[qt]` wheels, Linux-only marker in
+pyproject; no sudo, native Wayland). `runner._gui()` picks GTK only if system
+PyGObject is importable. `runner._prepare_qt()` must import QtWebEngine
+*before* creating the QApplication and keep a reference to it (both broke the
+window once; `tests/test_runner_linux.py`). Ollama is the systemd service;
+docker needs the user's `docker` group to be live (re-login after adding).
+
+## Windows
+
 Windows PowerShell 5.1 (no `pwsh`). Run from repo root. In a bash shell `uv` may
 need `export PATH="$HOME/.local/bin:$PATH"` first.
 

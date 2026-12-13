@@ -6,9 +6,15 @@ import { Composer } from "../components/composer.js";
 import { mountInspector } from "../components/inspector.js";
 import { HistoryList } from "../components/history.js";
 import { icon } from "../vendor/icons.js";
-import { thoughtLabel } from "../progress.js";
+import { thoughtLabel, personaMode } from "../progress.js";
+import { BlackHole } from "../components/blackhole.js";
 
 let session = { recalls: 0, writes: 0 };
+
+// Nexus in the conversation header mirrors the turn: thinking → researching
+// (web / memory / files) → replying (speaking) → standby.
+let persona = null;
+const setPersona = (m) => { if (persona) persona.setMode(m); };
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -45,6 +51,11 @@ export async function mount(root, ctx) {
     </section>`;
 
   root.querySelector(".convo-back").onclick = () => ctx.goto("standby");
+
+  persona?.destroy();
+  persona = BlackHole(root.querySelector(".ch-orb"),
+    { variant: "nexus", mode: "standby", fill: true, transparent: true });
+  root._cleanup = () => { persona?.destroy(); persona = null; };
 
   const titleEl = root.querySelector(".ch-title");
   const metaEl = root.querySelector(".ch-meta");
@@ -104,6 +115,7 @@ export async function mount(root, ctx) {
   ctx.onTurn = (frame) => renderAssistant(thread, frame, ctx, () => { setMeta(); history.refresh(); setTitle(); });
   ctx.onProgress = (f) => {
     addProgress(thread, f.stage, f.detail);
+    setPersona(personaMode(f.stage));
     ctx._composer && ctx._composer.setStatus(f.stage);
   };
   ctx.onAsk = (t) => sendTurn(ctx, t);
@@ -133,6 +145,7 @@ export function sendTurn(ctx, text, { confirmToken } = {}) {
   if (confirmToken) frame.confirm_token = confirmToken;
 
   const viaWs = ctx.ws && ctx.ws.send(frame);
+  setPersona("thinking");
   if (thread) startProgress(thread, viaWs);
   if (ctx._composer) {
     ctx._composer.setBusy(true);
@@ -141,7 +154,10 @@ export function sendTurn(ctx, text, { confirmToken } = {}) {
   if (!viaWs) {
     ctx.api.sendText({ text, conversationId: frame.conversation_id, confirmToken })
       .then((r) => (ctx.handleTurn || ctx.onTurn)({ ...r, type: "answer" }))
-      .catch(() => { clearProgress(thread); ctx._composer && ctx._composer.setBusy(false); renderError(thread); });
+      .catch(() => {
+        clearProgress(thread); ctx._composer && ctx._composer.setBusy(false); renderError(thread);
+        setPersona("standby");
+      });
   }
 }
 
@@ -213,6 +229,7 @@ function escHtml(s) {
 
 function renderAssistant(thread, frame, ctx, after) {
   if (frame.type === "error") {
+    setPersona("standby");
     clearProgress(thread);
     ctx._composer && ctx._composer.setBusy(false);
     renderError(thread, frame.message);
@@ -244,6 +261,7 @@ function renderAssistant(thread, frame, ctx, after) {
     minThinkMs: ctx.store.get().minThinkMs,
     onProgress: () => scroll(thread),
     onDone: () => {
+      setPersona("standby");
       b.body.innerHTML = renderMarkdown(frame.text);
       b.setStreaming(false);
       renderCards(b, frame, ctx);
@@ -252,6 +270,7 @@ function renderAssistant(thread, frame, ctx, after) {
       after && after();
     },
   };
+  setPersona("speaking");
   const cancel = revealText(b.body, frame.text, opts);
   ctx._cancelReveal = cancel;
   ctx.store.update((s) => ({

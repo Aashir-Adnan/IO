@@ -29,18 +29,29 @@ class AgentAudit:
         return run
 
     def step(self, run: m.AgentRun, *, tool: str, args: dict, ok: bool,
-             result: str, approved_by_user: bool | None = None) -> m.AgentStep:
+             result: str, approved_by_user: bool | None = None,
+             undo: dict | None = None) -> m.AgentStep:
         self._seq[run.id] = self._seq.get(run.id, 0) + 1
         st = m.AgentStep(run_id=run.id, seq=self._seq[run.id], tool=tool,
                          args=args if isinstance(args, dict) else {"_raw": str(args)},
                          ok=ok, result_digest=_digest(result),
-                         approved_by_user=approved_by_user)
+                         approved_by_user=approved_by_user, undo=undo,
+                         pre_image_path=(undo or {}).get("pre"))
         self._s.add(st)
         self._s.flush()
         return st
 
-    def finish(self, run: m.AgentRun, *, status: str, answer: str | None) -> None:
+    def set_status(self, run: m.AgentRun, status: str, *, grants: list[str] | None = None) -> None:
         run.status = status
+        if grants is not None:
+            run.grants = list(grants)
+        self._s.flush()
+
+    def finish(self, run: m.AgentRun, *, status: str, answer: str | None,
+               grants: list[str] | None = None) -> None:
+        run.status = status
+        if grants is not None:
+            run.grants = list(grants)
         run.answer = answer
         run.ended_at = local_now()
         self._s.flush()

@@ -1,4 +1,4 @@
-import { Orb } from "../components/orb.js";
+import { BlackHole } from "../components/blackhole.js";
 import { icon } from "../vendor/icons.js";
 import { createMic } from "../mic.js";
 import { mountBoard } from "../widgets/board.js";
@@ -72,7 +72,12 @@ export function mount(root, ctx) {
       </div>
     </section>`;
 
-  const orb = Orb(root.querySelector(".standby-orb"), { mode: "standby", size: 250 });
+  // Nexus, the persona: centre stage on a pitch-black home (dark theme).
+  // In the light theme it glows over the pale ground instead (premultiplied).
+  const light = document.documentElement.dataset.theme === "light";
+  if (!light) document.documentElement.dataset.stage = "void";
+  const orb = BlackHole(root.querySelector(".standby-orb"),
+    { variant: "nexus", mode: "standby", fill: true, transparent: light });
 
   const hEl = root.querySelector(".clk-h");
   const mEl = root.querySelector(".clk-m");
@@ -238,5 +243,6 @@ export function mount(root, ctx) {
     if (mic) { try { mic.stop(); } catch { /* ignore */ } }
     board.destroy();
     orb.destroy();
+    delete document.documentElement.dataset.stage;
   };
 }

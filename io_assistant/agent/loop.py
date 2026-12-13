@@ -2,20 +2,29 @@
 
 The model (via `backend.agent_step`) only proposes the next tool calls or a
 final answer. Everything else is deterministic here: argument validation and
-path authorization (FsTools), output caps, repeat detection, transcript
-compaction, the step and wall-clock budgets, and the audit log.
+path authorization (FsTools), write grants (TaskGrants), output caps, repeat
+detection, transcript compaction, the step and wall-clock budgets, and the
+audit log.
+
+A write outside the run's grants *pauses* the run: `run()` / `resume()` return
+status "paused" with a PendingApproval. The caller asks the user and calls
+`resume(approve)`. One AgentLoop instance is one run.
 """
 from __future__ import annotations
 
 import json
+import re
 import platform
 import time
 from importlib import resources
+from pathlib import Path
 from typing import Callable
 
-from io_assistant.agent.fs import FsTools
-from io_assistant.agent.tools import READ_TOOLS, ToolError, ToolSpec
-from io_assistant.agent.types import AgentResult, AgentTurn, StepRecord, ToolCall
+from io_assistant.agent.fs import FsTools, WriteOutcome
+from io_assistant.agent.grants import TaskGrants
+from io_assistant.agent.tools import READ_TOOLS, TOOLS_BY_NAME, WRITE_TOOLS, ToolError, ToolSpec
+from io_assistant.agent.types import (AgentResult, AgentTurn, PendingApproval, StepRecord,
+                                      ToolCall)
 from io_assistant.config import AgentConfig
 from io_assistant.resolve.dates import local_now
 
@@ -25,15 +34,40 @@ _CHARS_PER_TOKEN = 3        # conservative, so compaction kicks in early
 _CTX_FRACTION = 0.6         # leave room for the reply and tool specs
 _KEEP_RECENT_TOOL_MSGS = 2
 _MAX_REPEATS = 2
+# small models often end with "I'll edit the file now." and no call. One nudge
+# per run; a second announcement is taken as the final answer.
+_ANNOUNCES = re.compile(r"\b(I'll|I will|I'm going to|I am going to|Let me|I need to)\b",
+                        re.IGNORECASE)
+_ACT_NUDGE = ("You described a step but did not do it. If it still needs doing, call "
+              "the tool now. If the task is finished, give your final answer.")
 _BUDGET_NUDGE = ("You have used your step budget. Do not call any more tools. "
                  "Answer now from what you found, and say what is still unknown.")
 
 
-def _system_prompt(tools: FsTools) -> str:
+_WRITES_ON = ("You can also change files: write_file, edit_file, make_dir, move and "
+              "delete (delete moves to the trash). The first change in a folder asks "
+              "the user for permission; if they decline, do not try again there — say "
+              "what you would have done. Only change, move or delete files when the "
+              "user asked for it.")
+_WRITES_OFF = ("In this setup you can only read. If the user asks you to change, move "
+               "or delete files, say you cannot and describe what you would do.")
+
+
+def _system_prompt(tools: FsTools, writes: bool) -> str:
     tpl = resources.files("io_assistant.prompts").joinpath("agent_system.txt").read_text()
     return tpl.format(home=tools.home, os=f"{platform.system()} {platform.release()}",
                       roots=tools.roots_text(),
-                      now=local_now().isoformat(timespec="minutes"))
+                      now=local_now().isoformat(timespec="minutes"),
+                      write_rules=_WRITES_ON if writes else _WRITES_OFF)
+
+
+def _describe(c: ToolCall) -> str:
+    a = c.args
+    if c.name == "write_file":
+        return f"write_file {a.get('path')} ({len(str(a.get('content') or ''))} chars)"
+    if c.name == "move":
+        return f"move {a.get('src')} -> {a.get('dst')}"
+    return f"{c.name} {a.get('path')}"
 
 
 def _truncate(text: str, cap: int) -> str:
@@ -57,75 +91,146 @@ class AgentLoop:
         self._on_step = on_step
         self._clock = clock
         self._model = model
-        self._specs: list[ToolSpec] = list(READ_TOOLS)
+        self._specs: list[ToolSpec] = list(READ_TOOLS) + (list(WRITE_TOOLS) if config.writes else [])
+        self._offered = {s.name for s in self._specs}
+        self.grants = TaskGrants()
+        self._pending: PendingApproval | None = None
 
+    # --- public ----------------------------------------------------------
     def run(self, goal: str) -> AgentResult:
-        run = self._audit.start(goal, model=self._model) if self._audit else None
-        messages: list[dict] = [
-            {"role": "system", "content": _system_prompt(self._tools)},
+        self._run = self._audit.start(goal, model=self._model) if self._audit else None
+        self._tools.begin_run(self._run.id if self._run is not None else f"t{int(time.time())}")
+        self._messages: list[dict] = [
+            {"role": "system", "content": _system_prompt(self._tools, self._cfg.writes)},
             {"role": "user", "content": goal},
         ]
-        steps: list[StepRecord] = []
-        seen: dict[str, int] = {}
+        self._steps: list[StepRecord] = []
+        self._seen: dict[str, int] = {}
+        self._queue: list[ToolCall] = []
+        self._elapsed = 0.0
+        self._nudged = False
+        return self._drive()
+
+    def resume(self, approve: bool) -> AgentResult:
+        if self._pending is None:
+            raise RuntimeError("this run is not waiting for approval")
+        p, self._pending = self._pending, None
+        if approve:
+            self.grants.add(Path(p.folder))
+            self._approved_call = p.call.id
+        else:
+            self._queue.pop(0)
+            self._record(p.call, ok=False, approved=False,
+                         out=f"error: the user declined write access to {p.folder}. "
+                             "Do not try that again; continue without it or explain.")
+        return self._drive()
+
+    # --- the step loop -----------------------------------------------------
+    def _drive(self) -> AgentResult:
         t0 = self._clock()
         status, answer = "budget", ""
         try:
             while True:
-                if len(steps) >= self._cfg.max_steps or self._clock() - t0 > self._cfg.max_wall_s:
-                    answer = self._forced_answer(messages)
-                    status = "budget"
+                while self._queue:
+                    c = self._queue[0]
+                    if len(self._steps) >= self._cfg.max_steps:
+                        self._queue.pop(0)
+                        self._messages.append(self._tool_msg(c, "error: step budget reached"))
+                        continue
+                    folder = self._needs_grant(c)
+                    if folder is not None:
+                        self._elapsed += self._clock() - t0
+                        self._pending = PendingApproval(kind="grant", folder=str(folder),
+                                                        call=c, detail=_describe(c))
+                        if self._audit and self._run is not None:
+                            self._audit.set_status(self._run, "paused", grants=self.grants.as_list())
+                        return self._result("paused", "")
+                    self._queue.pop(0)
+                    self._execute(c)
+                if (len(self._steps) >= self._cfg.max_steps
+                        or self._elapsed + self._clock() - t0 > self._cfg.max_wall_s):
+                    status, answer = "budget", self._forced_answer()
                     break
-                self._compact(messages)
-                turn: AgentTurn = self._backend.agent_step(messages, self._specs)
-                messages.append({"role": "assistant", "content": turn.text or "",
-                                 "tool_calls": list(turn.tool_calls)})
+                self._compact(self._messages)
+                turn: AgentTurn = self._backend.agent_step(self._messages, self._specs)
+                self._messages.append({"role": "assistant", "content": turn.text or "",
+                                       "tool_calls": list(turn.tool_calls)})
+                if not turn.tool_calls and not self._nudged and _ANNOUNCES.search(turn.text or ""):
+                    self._nudged = True
+                    self._messages.append({"role": "user", "content": _ACT_NUDGE})
+                    continue
                 if not turn.tool_calls:
                     status, answer = "done", (turn.text or "").strip() or "(no answer)"
                     break
-                for c in turn.tool_calls:
-                    if len(steps) >= self._cfg.max_steps:
-                        messages.append(self._tool_msg(c, "error: step budget reached"))
-                        continue
-                    steps.append(self._execute(c, messages, seen, run))
+                self._queue = list(turn.tool_calls)
         except Exception as e:  # backend down / unparseable: end cleanly
             status, answer = "failed", f"I couldn't finish that: {e}"
-        if self._audit and run is not None:
-            self._audit.finish(run, status=status, answer=answer)
-        return AgentResult(status=status, answer=answer, steps=steps,
-                           run_id=run.id if run is not None else None)
+        if self._audit and self._run is not None:
+            self._audit.finish(self._run, status=status, answer=answer,
+                               grants=self.grants.as_list())
+        return self._result(status, answer)
+
+    def _result(self, status: str, answer: str) -> AgentResult:
+        return AgentResult(status=status, answer=answer, steps=list(self._steps),
+                           run_id=self._run.id if self._run is not None else None,
+                           pending=self._pending, grants=self.grants.as_list())
 
     # --- pieces ----------------------------------------------------------
-    def _execute(self, c: ToolCall, messages: list[dict], seen: dict[str, int], run) -> StepRecord:
+    def _needs_grant(self, c: ToolCall) -> Path | None:
+        spec = TOOLS_BY_NAME.get(c.name)
+        if spec is None or spec.kind != "write" or c.name not in self._offered:
+            return None
+        try:
+            folders = self._tools.write_folders(c.name, c.args)
+        except ToolError:
+            return None                      # a bad call: let it run and report the error
+        return next((f for f in folders if not self.grants.covers(f)), None)
+
+    def _execute(self, c: ToolCall) -> None:
         key = _call_key(c)
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] > _MAX_REPEATS:
+        self._seen[key] = self._seen.get(key, 0) + 1
+        undo = None
+        if c.name in TOOLS_BY_NAME and c.name not in self._offered:
+            ok, out = False, f"error: '{c.name}' is not available here"
+        elif self._seen[key] > _MAX_REPEATS:
             ok, out = False, ("error: you already made this exact call; its result is "
                               "above. Use it, or try something different.")
         else:
             try:
-                out, ok = self._tools.run(c.name, c.args), True
+                res, ok = self._tools.run(c.name, c.args), True
+                if isinstance(res, WriteOutcome):
+                    out, undo = res.text, res.undo
+                else:
+                    out = res
             except ToolError as e:
                 out, ok = f"error: {e}", False
             except Exception as e:  # a tool bug must not kill the run
                 out, ok = f"error: {type(e).__name__}: {e}", False
+        approved = True if getattr(self, "_approved_call", None) == c.id else None
+        self._approved_call = None
+        self._record(c, ok=ok, out=out, undo=undo, approved=approved)
+
+    def _record(self, c: ToolCall, *, ok: bool, out: str, undo: dict | None = None,
+                approved: bool | None = None) -> None:
         out = _truncate(out, self._cfg.tool_output_chars)
-        messages.append(self._tool_msg(c, out))
+        self._messages.append(self._tool_msg(c, out))
         rec = StepRecord(name=c.name, args=c.args, ok=ok,
                          summary=out.splitlines()[0][:160] if out else "")
-        if self._audit and run is not None:
-            self._audit.step(run, tool=c.name, args=c.args, ok=ok, result=out)
+        self._steps.append(rec)
+        if self._audit and self._run is not None:
+            self._audit.step(self._run, tool=c.name, args=c.args, ok=ok, result=out,
+                             approved_by_user=approved, undo=undo)
         if self._on_step:
             self._on_step(rec)
-        return rec
 
     @staticmethod
     def _tool_msg(c: ToolCall, content: str) -> dict:
         return {"role": "tool", "tool_call_id": c.id, "name": c.name, "content": content}
 
-    def _forced_answer(self, messages: list[dict]) -> str:
-        messages.append({"role": "user", "content": _BUDGET_NUDGE})
-        self._compact(messages)
-        turn = self._backend.agent_step(messages, [])
+    def _forced_answer(self) -> str:
+        self._messages.append({"role": "user", "content": _BUDGET_NUDGE})
+        self._compact(self._messages)
+        turn = self._backend.agent_step(self._messages, [])
         return (turn.text or "").strip() or "I ran out of steps before finishing."
 
     def _compact(self, messages: list[dict]) -> None:

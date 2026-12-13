@@ -55,9 +55,11 @@ max_file_bytes = 2000000
 
 [agent]
 # Multi-step tool loop: IO explores and reads files to answer a task
-# ("find my lease and tell me when it renews"). Read-only for now; it reaches
-# exactly what [files] allows (allowlist_roots + registered folders). With a
-# cloud [backend].provider, file text it reads is sent to api.anthropic.com.
+# ("find my lease and tell me when it renews", "add X to my todo"). It reaches
+# exactly what [files] allows (allowlist_roots + registered folders). Changes
+# ask once per folder per task; `io agent-undo <run>` reverses them; writes =
+# false keeps it read-only. With a cloud [backend].provider, file text it
+# reads is sent to api.anthropic.com.
 enabled = true
 max_steps = 24
 num_ctx = 16384

@@ -74,9 +74,9 @@ def test_system_prompt_states_real_home_and_roots(home):
     assert str(home / "Documents") in system["content"]
 
 
-def test_only_read_tools_are_offered_in_phase_one(home):
+def test_only_read_tools_are_offered_when_writes_are_off(home):
     be = ScriptedBackend([AgentTurn("ok", [])])
-    _loop(home, be).run("hi")
+    _loop(home, be, writes=False).run("hi")
     assert set(be.tool_names[0]) == {"list_dir", "glob", "grep", "read_file", "stat"}
 
 
@@ -194,3 +194,22 @@ def test_build_agent_reaches_registered_folders_and_audits(db, tmp_path, config)
     res = build_agent(cfg, db, be).run("what's the plan?")
     assert res.steps[0].ok is True and res.answer == "Ship phase 1."
     assert db.get(m.AgentRun, res.run_id).model == cfg.backend.instruct_model
+
+
+def test_an_announced_action_without_a_call_gets_one_nudge(home):
+    be = ScriptedBackend([
+        AgentTurn("I'll update the file to add the item.", []),
+        AgentTurn("", [call("read_file", path="~/Documents/lease.md")]),
+        AgentTurn("Let me do that next.", []),          # second time: accepted as final
+    ])
+    res = _loop(home, be).run("add an item")
+    assert [s.name for s in res.steps] == ["read_file"]
+    nudge = be.seen[1][-1]
+    assert nudge["role"] == "user" and "call the tool" in nudge["content"]
+    assert res.status == "done" and res.answer == "Let me do that next."
+
+
+def test_a_plain_answer_is_not_nudged(home):
+    be2 = ScriptedBackend([AgentTurn("Your lease renews on 2027-03-01.", [])])
+    assert _loop(home, be2).run("lease?").answer == "Your lease renews on 2027-03-01."
+    assert len(be2.seen) == 1

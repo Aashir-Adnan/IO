@@ -1,6 +1,9 @@
 # Design: system access — a gated, multi-step tool loop
 
-Status: phase 1 (read-only loop) implemented 2026-12-12; phases 2-4 pending. Supersedes the "agentic exploration loop" listed as
+Status: phase 1 (read-only loop) implemented 2026-12-12; phase 2 (writes,
+grants, undo — CLI surface) implemented 2026-12-13; phases 3-4 pending. Phase 2
+notes: undo journal lives in `agent_steps.undo` (migration 0012), cards moved
+to phase 4 with the service, `[agent].writes` turns write tools off. Supersedes the "agentic exploration loop" listed as
 deferred in `2026-09-08-io-phase-2-file-index-design.md` §13.
 
 ## The ask

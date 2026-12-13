@@ -29,7 +29,8 @@ to a non-local host is a bug.
 
 ## Running it
 
-`.\dev.ps1 up` starts everything (Docker Postgres + Ollama check + migrate + the
+On Linux use `./dev.sh` (same verbs; `./dev.sh install` adds an "IO" app-menu
+entry + `io-desktop`). On Windows, `.\dev.ps1 up` starts everything (Docker Postgres + Ollama check + migrate + the
 `io` FastAPI service) **and opens the desktop window** — closing the window
 shuts the stack down. `.\dev.ps1 serve` (or `up -NoWindow`) starts it headless
 for tests/background use; `.\dev.ps1 down` stops it; `.\dev.ps1 test [args]`

@@ -63,6 +63,18 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="io", version="0.1.0")
 
+    # Background workers register their stop() here; one shutdown hook stops
+    # them all at once against a shared deadline (lifecycle.stop_concurrently)
+    # instead of each joining its own 2 s timeout in turn.
+    stoppers: list = []
+    app.state.stoppers = stoppers
+
+    @app.on_event("shutdown")
+    def _stop_workers():
+        from io_assistant.service.lifecycle import stop_concurrently
+
+        stop_concurrently(stoppers, timeout=2.0)
+
     token = config.service.remote_token
 
     @app.middleware("http")
@@ -404,9 +416,7 @@ def create_app(
         tp.start()
         app.state.tracker_poller = tp
 
-        @app.on_event("shutdown")
-        def _stop_poller():
-            tp.stop()
+        stoppers.append(tp.stop)   # stopped together at shutdown
 
     from io_assistant.backend.backfill import EmbeddingBackfiller
 
@@ -419,9 +429,7 @@ def create_app(
         backfiller.start()
         app.state.backfiller = backfiller
 
-        @app.on_event("shutdown")
-        def _stop_backfiller():
-            backfiller.stop()
+        stoppers.append(backfiller.stop)   # stopped together at shutdown
 
     from io_assistant.updates.apply import UpdateChecker, spawn_update
 
@@ -433,9 +441,7 @@ def create_app(
     if engine is None and config.updates.enabled:
         updater.start()
 
-        @app.on_event("shutdown")
-        def _stop_updater():
-            updater.stop()
+        stoppers.append(updater.stop)   # stopped together at shutdown
 
     from io_assistant.widgets import store as widget_store
 
@@ -514,9 +520,7 @@ def create_app(
     if engine is None and config.sync.enabled:
         sync.start()
 
-        @app.on_event("shutdown")
-        def _stop_sync():
-            sync.stop()
+        stoppers.append(sync.stop)   # stopped together at shutdown
 
     @app.get("/sync")
     def sync_status():
@@ -578,9 +582,7 @@ def create_app(
         app.state.index_queue = iq
         orchestrator._index_queue = iq   # so _file_open defers indexing too
 
-        @app.on_event("shutdown")
-        def _stop_queue():
-            iq.stop()
+        stoppers.append(iq.stop)   # stopped together at shutdown
 
         @app.post("/files", response_model=FileRegisterOut)
         def files_register(body: FileRegisterIn):

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -11,7 +13,6 @@ import uvicorn
 
 from io_assistant._env import load_env_once
 from io_assistant.config import Config
-from io_assistant.service.app import create_app
 
 load_env_once()
 
@@ -38,6 +39,108 @@ class TasksApi:
                 w.destroy()
             except Exception:
                 pass
+
+
+_QT_APP = None
+
+
+def _has_module(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _gui() -> str | None:
+    """pywebview backend. Linux: GTK if PyGObject is importable, else Qt (the
+    pywebview[qt] wheels in pyproject). Elsewhere pywebview's default."""
+    if not sys.platform.startswith("linux"):
+        return None
+    if _has_module("gi"):
+        return "gtk"
+    return "qt" if _has_module("qtpy") else None
+
+
+def _start_webview(func=None) -> None:
+    """webview.start() with an explicit backend; on Linux+Qt the app id is
+    "io" so the window matches io.desktop (icon, taskbar, Hyprland rules).
+    `func` runs on a background thread once the GUI loop is up."""
+    import webview
+
+    gui = _gui()
+    if gui == "qt":
+        _prepare_qt()
+    args = (func,) if func else ()
+    webview.start(*args, gui=gui) if gui else webview.start(*args)
+
+
+# ── waiting screen ──────────────────────────────────────────────────────────
+# Shown the instant the window opens, while the database, the model server and
+# the service come up behind it. Nexus (thinking) is inlined from the frontend
+# so the screen needs nothing served — the service isn't up yet.
+_STEP_TEXT = {
+    "database": "Starting the database",
+    "models": "Waking the local model",
+    "search": "Starting web search",
+    "service": "Starting IO",
+}
+
+
+def waiting_html() -> str:
+    from io_assistant.service.bootstrap import project_root
+
+    try:
+        nexus = (project_root() / "frontend" / "components" / "blackhole.js").read_text()
+        nexus = nexus.replace("</script", "<\\/script")
+    except OSError:
+        nexus = ""
+    steps = json.dumps(_STEP_TEXT)
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>IO</title>
+<style>
+  html,body{{margin:0;height:100%;background:#000;color:#ece9f5;overflow:hidden;
+    font:300 14px/1.5 Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}}
+  #stage{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:18px}}
+  #nexus{{position:relative;width:min(86vw,720px);height:min(40vh,340px)}}
+  #msg{{letter-spacing:.14em;text-transform:uppercase;font-size:11px;color:#8a84a3}}
+  #err{{display:none;max-width:520px;text-align:center;color:#b4aec8;white-space:pre-wrap}}
+  body.failed #msg{{color:#f0a6b8}} body.failed #err{{display:block}}
+  #drag{{position:absolute;top:0;left:0;right:0;height:40px;-webkit-app-region:drag}}
+</style></head><body>
+<div id="drag" class="pywebview-drag-region"></div>
+<div id="stage"><div id="nexus"></div><div id="msg">Starting IO</div><div id="err"></div></div>
+<script type="module">
+{nexus}
+try {{ window.__nexus = BlackHole(document.getElementById("nexus"),
+  {{ variant: "nexus", mode: "thinking", fill: true }}); }} catch (e) {{}}
+const STEPS = {steps}, live = new Set();
+window.ioStep = (name, state) => {{
+  if (state === "start") live.add(name); else live.delete(name);
+  const cur = [...live].pop();
+  document.getElementById("msg").textContent = (cur && STEPS[cur]) || "Starting IO";
+}};
+window.ioFail = (text) => {{
+  document.body.classList.add("failed");
+  document.getElementById("msg").textContent = "IO can't start";
+  document.getElementById("err").textContent = text;
+  window.__nexus && window.__nexus.setMode("standby");
+}};
+</script></body></html>"""
+
+
+def _prepare_qt() -> None:
+    """Create the QApplication pywebview will reuse, named "io". WebEngine must
+    be imported before any QApplication exists, or Qt refuses to load it."""
+    try:
+        import qtpy.QtWebEngineWidgets  # noqa: F401  (order matters)
+        from qtpy.QtWidgets import QApplication
+
+        global _QT_APP              # keep it alive until pywebview picks it up
+        _QT_APP = QApplication.instance() or QApplication([sys.argv[0] or "io"])
+        _QT_APP.setApplicationName("IO")
+        _QT_APP.setDesktopFileName("io")
+    except Exception:
+        pass
 
 
 def open_tasks_window(app_url: str) -> bool:
@@ -117,12 +220,14 @@ def error_dialog(message: str) -> None:
                 "<h2 style='margin:0 0 12px'>IO can't start</h2>"
                 f"<p style='color:#b9b9c6;line-height:1.5'>{safe}</p></body>"),
             width=520, height=260)
-        webview.start()
+        _start_webview()
     except Exception:
         print(message)
 
 
 def run_service(config: Config, *, block: bool = True):
+    from io_assistant.service.app import create_app
+
     server = uvicorn.Server(
         uvicorn.Config(
             create_app(config),
@@ -175,7 +280,12 @@ def _save_geometry(window) -> None:
         pass
 
 
-def open_window(url: str, *, title: str = "IO", fullscreen: bool = True) -> None:
+def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
+                boot=None) -> None:
+    """Open the IO window at `url`. With `boot(report)`, the window opens at
+    once on the waiting screen; boot runs on a background thread (reporting
+    its steps to the screen) and the window moves to `url` when it returns.
+    A BootstrapError from boot is shown on the waiting screen."""
     try:
         import webview
     except Exception as e:  # pragma: no cover - platform dependent
@@ -240,11 +350,29 @@ def open_window(url: str, *, title: str = "IO", fullscreen: bool = True) -> None
         text_select=True,
         js_api=_Api(),
     )
+    first = dict(html=waiting_html()) if boot else dict(url=url)
     try:
-        window = webview.create_window(title, url, transparent=True, **kw)
+        window = webview.create_window(title, transparent=True, **first, **kw)
     except Exception:
         window = webview.create_window(
-            title, url, background_color="#0E0F17", **kw)
+            title, background_color="#000000", **first, **kw)
+
+    def _boot_then_load():
+        def report(name, state):
+            try:
+                window.evaluate_js(f"window.ioStep && window.ioStep({json.dumps(name)}, {json.dumps(state)})")
+            except Exception:
+                pass
+        try:
+            boot(report)
+        except Exception as e:  # noqa: BLE001 — shown to the user, window stays
+            msg = getattr(e, "message", None) or str(e) or e.__class__.__name__
+            try:
+                window.evaluate_js(f"window.ioFail && window.ioFail({json.dumps(msg)})")
+            except Exception:
+                print(msg)
+            return
+        window.load_url(url)
 
     def _apply_backdrop():  # pragma: no cover - Windows GUI
         """Win11 acrylic behind the (transparent) webview."""
@@ -277,5 +405,5 @@ def open_window(url: str, *, title: str = "IO", fullscreen: bool = True) -> None
 
     window.events.shown += _apply_backdrop
     window.events.closing += _on_closing
-    webview.start()
+    _start_webview(_boot_then_load if boot else None)
     _WINDOW = None

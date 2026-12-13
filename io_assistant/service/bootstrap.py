@@ -8,7 +8,8 @@ from pathlib import Path
 
 from io_assistant.config import Config
 
-__all__ = ["BootstrapError", "db_reachable", "ensure_database", "project_root"]
+__all__ = ["BootstrapError", "db_reachable", "ensure_database", "ensure_ollama",
+           "ensure_searxng", "ollama_reachable", "project_root"]
 
 
 class BootstrapError(Exception):
@@ -79,3 +80,66 @@ def ensure_database(config: Config, *, start_container: bool = True) -> None:
         else:
             raise BootstrapError("The database container did not become ready.")
     _alembic_upgrade(config)
+
+
+# ── dependencies started alongside the database (lifecycle.run_concurrently) ──
+
+def ollama_reachable(config: Config, timeout: float = 1.0) -> bool:
+    try:
+        import httpx
+
+        return httpx.get(config.backend.ollama_url.rstrip("/") + "/api/version",
+                         timeout=timeout).status_code == 200
+    except Exception:
+        return False
+
+
+def _ollama_is_system_service() -> bool:
+    """A systemd ollama.service is the user's to start (needs root): don't
+    spawn a second, unmanaged server beside it."""
+    try:
+        r = subprocess.run(["systemctl", "list-unit-files", "ollama.service"],
+                           capture_output=True, text=True, timeout=3)
+        return "ollama.service" in r.stdout
+    except Exception:
+        return False
+
+
+def ensure_ollama(config: Config, *, wait_s: float = 15) -> None:
+    """Make the local model server reachable when the backend needs it. Only
+    ever 127.0.0.1 (config.backend.ollama_url). Spawned with the light-profile
+    budget (rules/resource-budget.md). Failure is non-fatal: IO opens and the
+    model answers once Ollama is up."""
+    b = config.backend
+    if b.provider == "anthropic" and b.embedder != "ollama":
+        return
+    if ollama_reachable(config):
+        return
+    exe = shutil.which("ollama")
+    if exe is None or _ollama_is_system_service():
+        raise BootstrapError("Ollama isn't running (sudo systemctl start ollama).")
+    import os
+
+    env = dict(os.environ, OLLAMA_MAX_LOADED_MODELS="1", OLLAMA_NUM_PARALLEL="1")
+    subprocess.Popen([exe, "serve"], env=env, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        if ollama_reachable(config):
+            return
+        time.sleep(0.25)
+    raise BootstrapError("Ollama did not start.")
+
+
+def ensure_searxng(config: Config) -> None:
+    """IO's own SearXNG container, only when web answers are on."""
+    w = config.web
+    if not (w.enabled and w.provider == "searxng"):
+        return
+    if shutil.which("docker") is None:
+        raise BootstrapError("Docker isn't available for web search.")
+    compose = project_root() / "docker-compose.yml"
+    subprocess.run(["docker", "compose", "-p", "io", "-f", str(compose),
+                    "up", "-d", "searxng"],
+                   check=True, capture_output=True, text=True, timeout=180)

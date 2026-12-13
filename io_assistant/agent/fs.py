@@ -1,9 +1,11 @@
-"""Agent read tools. Deterministic Python; every path passes the AccessGate.
+"""Agent file tools. Deterministic Python; every path passes the AccessGate.
+Read tools live here; write tools are mixed in from `write.py`.
 
 Paths from the model are normalised here, not trusted: `~` expands to the real
 home, relative paths resolve against home, and `..` / symlinks are resolved
 before the gate sees them — so an escape lands outside the roots and is refused.
-IO's own checkout and data dir are never reachable, whatever the roots say.
+IO's own checkout and data dir, the undo stash, the trash, browser profiles and
+keyrings are never reachable, whatever the roots say.
 """
 from __future__ import annotations
 
@@ -15,10 +17,16 @@ from typing import Callable
 
 import io_assistant
 from io_assistant.agent.tools import TOOLS_BY_NAME, ToolError, validate_args
+from io_assistant.agent.write import WriteMixin, WriteOutcome
 from io_assistant.config import AgentConfig, FilesConfig
 from io_assistant.files.paths import AccessDenied, AccessGate
 
-__all__ = ["FsTools", "ToolError"]
+__all__ = ["FsTools", "ToolError", "WriteOutcome"]
+
+# under home: secrets and app state the agent never reads or writes
+_HARD_DENY_HOME = (".mozilla", ".config/google-chrome", ".config/chromium",
+                   ".config/BraveSoftware", ".local/share/keyrings", ".password-store",
+                   ".local/share/Trash", ".ssh", ".gnupg", ".aws")
 
 _DOC_SUFFIXES = {".pdf", ".docx", ".rtf"}
 _LINE_CHARS = 200
@@ -51,15 +59,20 @@ def _io_private_dirs() -> list[Path]:
     return out
 
 
-class FsTools:
+class FsTools(WriteMixin):
     def __init__(self, gate: AccessGate, files: FilesConfig, agent: AgentConfig, *,
-                 registered_keys: Callable[[], set[str]], home: Path | None = None):
+                 registered_keys: Callable[[], set[str]], home: Path | None = None,
+                 undo_root: Path | None = None):
         self._gate = gate
         self._files = files
         self._agent = agent
         self._registered = registered_keys
         self.home = (home or Path.home()).resolve()
-        self._private = _io_private_dirs()
+        self._undo_root = (undo_root or Path("~/.local/share/io/agent-undo").expanduser()).resolve()
+        self._private = _io_private_dirs() + [self._undo_root]
+        self._private += [self.home / d for d in _HARD_DENY_HOME]
+        self._seen: dict[str, str] = {}      # path -> sha256 when read_file saw it
+        self.begin_run("adhoc")
 
     # --- authorization ---------------------------------------------------
     def roots_text(self) -> str:
@@ -75,15 +88,25 @@ class FsTools:
             if not p.is_absolute():
                 p = self.home / p
         p = p.resolve(strict=False)
+        self._check(p)
+        return p
+
+    def _check(self, p: Path) -> None:
         for private in self._private:
             if p == private or private in p.parents:
-                raise ToolError(f"{p}: IO's own files are off-limits")
+                raise ToolError(f"{p}: off-limits (IO's own files, the trash, or secrets)")
         try:
             self._gate.assert_allowed(p, registered_keys=self._registered())
         except AccessDenied as e:
             raise ToolError(f"{p}: access denied ({e.reason}). "
                             f"Allowed locations: {self.roots_text()}") from None
-        return p
+
+    def reachable(self, p: Path) -> bool:
+        try:
+            self._check(p)
+            return True
+        except ToolError:
+            return False
 
     def _visible(self, p: Path) -> bool:
         if self._gate.is_excluded(p) or p.is_symlink():
@@ -93,7 +116,7 @@ class FsTools:
         return True
 
     # --- dispatch --------------------------------------------------------
-    def run(self, name: str, args: dict) -> str:
+    def run(self, name: str, args: dict) -> str | WriteOutcome:
         spec = TOOLS_BY_NAME.get(name)
         if spec is None:
             raise ToolError(f"unknown tool '{name}'. Tools: {', '.join(TOOLS_BY_NAME)}")
@@ -225,6 +248,7 @@ class FsTools:
         text = self._text_of(fp)
         if text is None:
             raise ToolError(f"{fp}: binary or unreadable file")
+        self._note_seen(fp)
         lines = text.splitlines()
         cap = self._agent.read_line_limit
         limit = max(1, min(limit or cap, cap))

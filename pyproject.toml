@@ -31,6 +31,7 @@ dependencies = [
     "google-api-python-client>=2.200.0",
     "google-auth-oauthlib>=1.4.1",
     "keyring>=25.7.0",
+    "pywebview[qt]>=5.0 ; sys_platform == 'linux'",
 ]
 
 [project.scripts]

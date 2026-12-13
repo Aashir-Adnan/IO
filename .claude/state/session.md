@@ -1,5 +1,21 @@
 # Current session
 
+## 2026-12-13 — system access phase 2: writes + grants + undo (branch `main`)
+
+- **DONE, uncommitted.** Read `knowledge/agent-loop.md`. Write tools
+  (`agent/write.py`), per-run folder grants (`agent/grants.py`), loop
+  pause/resume (`AgentLoop.resume`), undo (`agent/undo.py`), migration 0012
+  (applied to `io`), CLI `io agent` y/N prompts + `io agent-runs` +
+  `io agent-undo`. Suite 790+ pass; live write cases 15/15 over 3 runs on the 4B.
+- Next: phase 3 gated shell, then phase 4 chat routing + service + UI cards.
+- **Linux desktop launch: DONE, uncommitted.** `dev.sh` (dev.ps1 counterpart),
+  `./dev.sh install` → `io-desktop` + `io.desktop` app-menu entry; window via
+  pywebview Qt (`pywebview[qt]` linux-only dep). Installed and running on this
+  machine. The agent is still CLI-only (`io agent`); the window's chat can't
+  reach it until phase 4, and it can't change system settings (no shell;
+  `~/.config` isn't an allowed root).
+- Whisper-GPU work is still on `refs/heads/claude/eager-archimedes-46f92c`, unmerged.
+
 ## 2026-12-12 — Linux setup, fully-local Qwen backend, system-access spec (branch `main`)
 
 - Machine is now **Arch Linux** (RTX 3060 Laptop 6 GB, 8 threads, 23 GB RAM),

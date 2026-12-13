@@ -80,7 +80,12 @@ def serve() -> None:
 
 @app.command()
 def run() -> None:
-    """Open the desktop window, starting the service only if one isn't up."""
+    """Open the desktop window, starting the service only if one isn't up.
+
+    The window opens at once on a waiting screen; the database (container +
+    migrations), the local model server and web search come up concurrently
+    behind it, then the service starts and the window loads the app.
+    """
     import httpx
 
     from io_assistant.service.runner import open_window, run_service
@@ -93,34 +98,44 @@ def run() -> None:
         surface_running_instance(config)
         raise SystemExit(0)
 
-    from io_assistant.service.bootstrap import BootstrapError, ensure_database
-    try:
-        ensure_database(config)
-    except BootstrapError as e:
-        from io_assistant.service.runner import error_dialog
-
-        error_dialog(e.message)
-        raise SystemExit(1)
-
     with inst:
         base = f"http://{config.service.host}:{config.service.port}"
         url = f"{base}/app/"
+        fs = config.ui.fullscreen
 
         try:
             already = bool(httpx.get(f"{base}/health", timeout=1).json().get("ok"))
         except Exception:
             already = False
-
-        fs = config.ui.fullscreen
         if already:
             open_window(url, fullscreen=fs)
             return
 
-        server, _thread = run_service(config, block=False)
+        started = {}
+
+        def boot(report):
+            from io_assistant.service.bootstrap import (
+                ensure_database, ensure_ollama, ensure_searxng)
+            from io_assistant.service.lifecycle import run_concurrently
+
+            run_concurrently(
+                {"database": lambda: ensure_database(config),
+                 "models": lambda: ensure_ollama(config),
+                 "search": lambda: ensure_searxng(config)},
+                optional={"models", "search"},   # IO opens; they catch up
+                report=report)
+            report("service", "start")
+            started["server"], started["thread"] = run_service(config, block=False)
+            report("service", "done")
+
         try:
-            open_window(url, fullscreen=fs)
+            open_window(url, fullscreen=fs, boot=boot)
         finally:
-            server.should_exit = True
+            server = started.get("server")
+            if server is not None:
+                server.should_exit = True
+                # let the workers stop together (one shared 2 s deadline)
+                started["thread"].join(timeout=3)
 
 
 @app.command()
@@ -241,8 +256,9 @@ def list_(name: str = typer.Argument(None)) -> None:
 
 
 @app.command()
-def agent(goal: list[str]):
-    """Run a multi-step task over your files (read-only in this version)."""
+def agent(goal: list[str],
+          yes: bool = typer.Option(False, "--yes", help="approve every folder grant without asking")):
+    """Run a multi-step task over your files. Changes ask once per folder."""
     config = load_config()
     if not config.agent.enabled:
         typer.echo("The agent is disabled. Set [agent].enabled = true in config.toml.")
@@ -252,18 +268,79 @@ def agent(goal: list[str]):
 
     def show(step):
         mark = "ok " if step.ok else "err"
+        if step.ok and step.name in {"write_file", "edit_file", "make_dir", "move", "delete"}:
+            typer.echo(f"  [{mark}] {step.summary}")
+            return
         arg = next(iter(step.args.values()), "") if step.args else ""
         typer.echo(f"  [{mark}] {step.name} {arg}")
 
     engine = make_engine(config.database_url)
     try:
         with make_session_factory(engine)() as s:
-            res = build_agent(config, s, build_backend(config), on_step=show).run(" ".join(goal))
+            loop = build_agent(config, s, build_backend(config), on_step=show)
+            res = loop.run(" ".join(goal))
+            while res.status == "paused":
+                p = res.pending
+                typer.echo(f"\n  IO wants to change files in {p.folder}")
+                typer.echo(f"  first: {p.detail}")
+                ok = yes or typer.confirm("  Allow changes there for this task?", default=False)
+                res = loop.resume(approve=ok)
             s.commit()
         typer.echo("")
         typer.echo(res.answer)
         if res.status != "done":
             typer.echo(f"\n(stopped: {res.status} after {len(res.steps)} steps)")
+        if res.grants and res.run_id is not None:
+            typer.echo(f"\n(undo these changes with: io agent-undo {res.run_id})")
+    finally:
+        engine.dispose()
+
+
+@app.command("agent-runs")
+def agent_runs(limit: int = typer.Option(10, help="how many recent runs")):
+    """List recent agent runs (newest first)."""
+    from sqlalchemy import func, select
+
+    from io_assistant.db import models as m
+    config = load_config()
+    engine = make_engine(config.database_url)
+    try:
+        with make_session_factory(engine)() as s:
+            writes = (select(m.AgentStep.run_id, func.count().label("n"))
+                      .where(m.AgentStep.undo.is_not(None)).group_by(m.AgentStep.run_id)
+                      .subquery())
+            rows = s.execute(
+                select(m.AgentRun, func.coalesce(writes.c.n, 0))
+                .outerjoin(writes, writes.c.run_id == m.AgentRun.id)
+                .order_by(m.AgentRun.id.desc()).limit(limit)).all()
+            for run, n in rows:
+                when = run.started_at.astimezone().strftime("%Y-%m-%d %H:%M")
+                tag = " (undone)" if run.undone_at else (f" ({n} changes)" if n else "")
+                typer.echo(f"{run.id:>5}  {when}  {run.status:<7} {run.goal[:60]}{tag}")
+    finally:
+        engine.dispose()
+
+
+@app.command("agent-undo")
+def agent_undo(run_id: int):
+    """Reverse the file changes an agent run made (newest first)."""
+    from io_assistant.agent.undo import UndoError, undo_run
+    config = load_config()
+    engine = make_engine(config.database_url)
+    try:
+        with make_session_factory(engine)() as s:
+            try:
+                rep = undo_run(s, run_id)
+            except UndoError as e:
+                typer.echo(str(e))
+                raise typer.Exit(1)
+            s.commit()
+        for line in rep.done:
+            typer.echo(f"  {line}")
+        for line in rep.conflicts:
+            typer.echo(f"  skipped: {line}")
+        if not rep.done and not rep.conflicts:
+            typer.echo("That run changed no files.")
     finally:
         engine.dispose()
 

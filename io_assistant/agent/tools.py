@@ -11,7 +11,7 @@ from typing import Literal
 
 __all__ = [
     "Param", "ToolSpec", "ToolError", "ToolArgError",
-    "READ_TOOLS", "TOOLS_BY_NAME", "validate_args",
+    "READ_TOOLS", "WRITE_TOOLS", "ALL_TOOLS", "TOOLS_BY_NAME", "validate_args",
 ]
 
 
@@ -28,6 +28,7 @@ class Param:
     type: Literal["string", "integer"]
     description: str
     required: bool = True
+    allow_empty: bool = False     # "" is a real value (file content, replacement text)
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,41 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
         "read", {"path": Param("string", "file or folder path")}),
 )
 
-TOOLS_BY_NAME: dict[str, ToolSpec] = {s.name: s for s in READ_TOOLS}
+WRITE_TOOLS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        "write_file", "Create a file, or replace a whole file's text. To replace an "
+                      "existing file you must read_file it first. Prefer edit_file "
+                      "for small changes.",
+        "write", {
+            "path": Param("string", "file path"),
+            "content": Param("string", "the complete new text of the file", allow_empty=True),
+        }),
+    ToolSpec(
+        "edit_file", "Replace one exact piece of text in a file you have read with "
+                     "read_file. 'old' must appear exactly once; copy it without the "
+                     "line numbers read_file shows.",
+        "write", {
+            "path": Param("string", "file path"),
+            "old": Param("string", "the exact text to replace"),
+            "new": Param("string", "the replacement text ('' deletes it)", allow_empty=True),
+        }),
+    ToolSpec(
+        "make_dir", "Create a folder (and any missing parent folders).",
+        "write", {"path": Param("string", "folder path")}),
+    ToolSpec(
+        "move", "Move or rename a file or folder. Never overwrites: dst must not exist. "
+                "To rename, keep the same folder and change only the name.",
+        "write", {
+            "src": Param("string", "existing file or folder"),
+            "dst": Param("string", "new full path, including the folder and the name"),
+        }),
+    ToolSpec(
+        "delete", "Move a file or folder to the trash (the user can restore it).",
+        "write", {"path": Param("string", "file or folder path")}),
+)
+
+ALL_TOOLS: tuple[ToolSpec, ...] = READ_TOOLS + WRITE_TOOLS
+TOOLS_BY_NAME: dict[str, ToolSpec] = {s.name: s for s in ALL_TOOLS}
 
 
 def validate_args(spec: ToolSpec, args: dict | None) -> dict:
@@ -93,7 +128,7 @@ def validate_args(spec: ToolSpec, args: dict | None) -> dict:
         raise ToolArgError(f"{spec.name}: arguments must be an object")
     out: dict = {}
     for name, p in spec.params.items():
-        if name not in args or args[name] is None or args[name] == "":
+        if name not in args or args[name] is None or (args[name] == "" and not p.allow_empty):
             if p.required:
                 raise ToolArgError(f"{spec.name}: missing required argument '{name}'")
             continue
