@@ -454,8 +454,20 @@ export function BlackHole(host, { variant = "nexus", size = 300, mode = "standby
   el.dataset.variant = variant;
   el.style.cssText = fill ? "position:absolute;inset:0;" :
     `width:${size}px;height:${size}px;position:relative;`;
+  // Transparent mode: alpha follows brightness, so only the disk adds light
+  // and there is no dark rectangle. That makes the shadow see-through too, so
+  // an opaque "event horizon" disc sits under the canvas, sized to the
+  // rendered shadow (width-framed nexus; adapt() zooms it at small sizes).
+  // Whatever passes behind Nexus then vanishes into a hole, not at an edge.
+  const horizon = transparent && cfg.frame ? document.createElement("div") : null;
+  if (horizon) {
+    horizon.className = "bh-horizon";
+    horizon.style.cssText = "position:absolute;left:50%;top:50%;width:21%;aspect-ratio:1.55;translate:-50% -50%;" +
+      "border-radius:50%;background:radial-gradient(closest-side,#000 70%,rgba(0,0,0,.85) 82%,transparent);pointer-events:none;";
+    el.appendChild(horizon);
+  }
   const canvas = document.createElement("canvas");
-  canvas.style.cssText = "width:100%;height:100%;display:block;";
+  canvas.style.cssText = "width:100%;height:100%;display:block;position:relative;";
   el.appendChild(canvas);
   host.appendChild(el);
 
@@ -486,6 +498,7 @@ export function BlackHole(host, { variant = "nexus", size = 300, mode = "standby
     look.detail = smooth(60, 360, m);
     look.zoom = 1 + ((cfg.zoomSmall || 1) - 1) * (1 - smooth(40, 220, m));
     look.scale = Math.min(1, Math.max(cfg.scale, cfg.scale * 600 / Math.max(m, 1)));
+    if (horizon) horizon.style.width = `${(21 * look.zoom).toFixed(1)}%`;
   }
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);

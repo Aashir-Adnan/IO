@@ -1,0 +1,41 @@
+/* Breath — ambient. One glow per state (opacity crossfade between layers),
+   each breathing by scale + opacity on the compositor. */
+.io[data-theme=breath] { --b-sine: cubic-bezier(.37, 0, .63, 1); }
+.io[data-theme=breath] .aura i { position: absolute; left: 50%; top: 50%; width: 62%; aspect-ratio: 2.2; translate: -50% -50%; border-radius: 50%;
+  opacity: 0; transition: opacity 1.2s var(--b-sine); mix-blend-mode: screen; }
+.io[data-theme=breath] .aura i::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  animation: b-breathe var(--b-rate, 6s) var(--b-sine) infinite; }
+.io[data-theme=breath] .aura .a1::before { background: radial-gradient(closest-side, rgba(124, 58, 237, .30), transparent); }
+.io[data-theme=breath] .aura .a2::before { background: radial-gradient(closest-side, rgba(217, 70, 239, .30), transparent); }
+.io[data-theme=breath] .aura .a3::before { background: radial-gradient(closest-side, rgba(70, 120, 255, .32), transparent); }
+@keyframes b-breathe { 0%, 100% { transform: scale(.94); opacity: .55; } 50% { transform: scale(1.08); opacity: 1; } }
+
+.io[data-theme=breath][data-mode=standby]     .aura .a1 { opacity: 1; --b-rate: 6s; }
+.io[data-theme=breath][data-mode=listening]   .aura .a2 { opacity: 1; scale: calc(.85 + var(--level, .3) * .4); transition: opacity 1.2s var(--b-sine), scale .2s ease-out; }
+.io[data-theme=breath][data-mode=listening]   .aura .a2::before { animation: none; }
+.io[data-theme=breath][data-mode=thinking]    .aura .a1 { opacity: 1; --b-rate: 2.8s; }
+.io[data-theme=breath][data-mode=researching] .aura .a3 { opacity: 1; --b-rate: 2s; }
+.io[data-theme=breath][data-mode=speaking]    .aura .a2 { opacity: .9; --b-rate: 3.6s; }
+.io[data-theme=breath][data-mode=speaking]    .aura .a1 { opacity: .5; --b-rate: 3.6s; }
+.io[data-theme=breath] #nexus[data-size=sm] .aura i { width: 90%; }
+
+/* the surround dims while IO is busy */
+.io[data-theme=breath] :is(.home-clock, .widgets, .askbar, .rail, .files, .records) { transition: opacity 1.2s var(--b-sine); }
+.io[data-theme=breath]:not([data-mode=standby]) :is(.home-clock, .widgets) { opacity: .5; }
+.io[data-theme=breath] .status { transition: color 1s var(--b-sine); }
+.io[data-theme=breath]:not([data-mode=standby]) .status { color: var(--ink); }
+
+/* thinking: a single dot breathing */
+.io[data-theme=breath] .think i { width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent-300);
+  box-shadow: 0 0 10px 2px rgba(167, 139, 250, .5); animation: b-breathe 1.6s var(--b-sine) infinite; }
+
+/* micro: glow, not movement */
+.io[data-theme=breath] :is(.mic, .send, .chip, .acct, .close) { transition: box-shadow .5s var(--b-sine), opacity .3s; }
+.io[data-theme=breath] :is(.mic, .send, .chip, .acct, .close):hover { box-shadow: 0 0 0 1px var(--color-accent-800), 0 0 18px rgba(167, 139, 250, .25); }
+.io[data-theme=breath] :is(.mic, .send, .chip, .acct, .close):active { opacity: .75; }
+.io[data-theme=breath] .tg i { transition: transform .4s var(--b-sine), background-color .6s var(--b-sine); }
+.io[data-theme=breath] .tg { transition: background-color .6s var(--b-sine); }
+
+.io[data-theme=breath][data-reduced] .aura i::before, .io[data-theme=breath][data-reduced] .think i { animation: none; }
+.io[data-theme=breath][data-reduced] .aura .a2 { scale: none; }
+.io[data-theme=breath][data-reduced] .tg i { transition: none; }

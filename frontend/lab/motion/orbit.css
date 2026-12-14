@@ -1,0 +1,69 @@
+/* Orbit — gravitational. Rings lie in Nexus's disk plane (tilted ellipse);
+   a satellite dot rides each one. Everything rotates by transform only. */
+.io[data-theme=orbit] {
+  --o-back: cubic-bezier(.34, 1.56, .64, 1);   /* back-out: micro-interaction overshoot */
+}
+/* ring = square wrapper squashed into the disk plane; ::before is the
+   ring, ::after a full-size rotating layer carrying the satellite */
+.io[data-theme=orbit] .aura i {
+  position: absolute; left: 50%; top: 50%; width: 64%; aspect-ratio: 1;
+  transform: translate(-50%, -50%) rotate(-5deg) scaleY(.26);
+  opacity: 0; transition: opacity .6s ease, scale .6s var(--o-back);
+}
+.io[data-theme=orbit] .aura i::before, .io[data-theme=orbit] .aura i::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+}
+.io[data-theme=orbit] .aura i::before { box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .22); }
+.io[data-theme=orbit] .aura i::after {
+  background: radial-gradient(circle at 50% 3px, #efe9ff 0 3px, rgba(196, 181, 253, .5) 4px, transparent 9px);
+  animation: o-spin var(--o-period, 24s) linear infinite;
+}
+.io[data-theme=orbit] .aura .a2 { width: 80%; --o-period: 36s; }
+.io[data-theme=orbit] .aura .a2::after { animation-direction: reverse; }
+.io[data-theme=orbit] .aura .a3 { width: 96%; --o-period: 50s; }
+@keyframes o-spin { to { transform: rotate(360deg); } }
+
+/* state → orbits */
+.io[data-theme=orbit][data-mode=standby]     .aura .a1 { opacity: .55; }
+.io[data-theme=orbit][data-mode=listening]   .aura i { opacity: .8; scale: calc(.82 + var(--level, .3) * .45); transition: opacity .4s, scale .12s linear; }
+.io[data-theme=orbit][data-mode=listening]   .aura .a2 { scale: calc(.86 + var(--level, .3) * .3); }
+.io[data-theme=orbit][data-mode=listening]   .aura .a3 { opacity: 0; }
+.io[data-theme=orbit][data-mode=thinking]    .aura .a1, .io[data-theme=orbit][data-mode=thinking] .aura .a2 { opacity: .9; --o-period: 3.2s; }
+.io[data-theme=orbit][data-mode=thinking]    .aura .a2 { --o-period: 4.4s; }
+.io[data-theme=orbit][data-mode=researching] .aura i { opacity: .9; --o-period: 1.9s; }
+.io[data-theme=orbit][data-mode=researching] .aura .a2 { --o-period: 2.6s; transform: translate(-50%, -50%) rotate(8deg) scaleY(.34); }
+.io[data-theme=orbit][data-mode=researching] .aura .a3 { --o-period: 3.4s; transform: translate(-50%, -50%) rotate(-14deg) scaleY(.2); }
+.io[data-theme=orbit][data-mode=speaking]    .aura .a1, .io[data-theme=orbit][data-mode=speaking] .aura .a2 { opacity: .8; --o-period: 9s; }
+.io[data-theme=orbit] #nexus[data-size=sm] .aura { display: none; }
+.io[data-theme=orbit] .orbit-wave {
+  position: absolute; left: 50%; top: 50%; width: 60%; aspect-ratio: 3.4; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(196, 181, 253, .6), 0 0 24px rgba(167, 139, 250, .25);
+}
+
+/* the UI around Nexus leans toward it while it listens / works */
+.io[data-theme=orbit] .home-clock, .io[data-theme=orbit] .widgets { transition: transform .7s var(--o-back), opacity .5s ease; }
+.io[data-theme=orbit][data-mode=listening] .home-clock { transform: translateX(-14px); opacity: .55; }
+.io[data-theme=orbit][data-mode=listening] .widgets,
+.io[data-theme=orbit][data-mode=thinking] .widgets,
+.io[data-theme=orbit][data-mode=researching] .widgets { transform: translateY(-6px) scale(.985); opacity: .5; }
+
+/* thinking: three satellites around a point */
+.io[data-theme=orbit] .think { position: relative; width: 16px; height: 16px; animation: o-spin 1.4s linear infinite; }
+.io[data-theme=orbit] .think i { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
+  background: var(--color-accent-300); }
+.io[data-theme=orbit] .think i:nth-child(1) { transform: translateY(-7px); }
+.io[data-theme=orbit] .think i:nth-child(2) { transform: rotate(120deg) translateY(-7px); opacity: .7; }
+.io[data-theme=orbit] .think i:nth-child(3) { transform: rotate(240deg) translateY(-7px); opacity: .45; }
+.io[data-theme=orbit][data-mode=researching] .think { animation-duration: .8s; }
+
+/* micro-interactions: press sinks, release overshoots */
+.io[data-theme=orbit] :is(.mic, .send, .chip, .acct, .close) { transition: transform .32s var(--o-back), background-color .2s; }
+.io[data-theme=orbit] :is(.mic, .send, .chip, .acct, .close):active { transform: scale(.93); transition-duration: .08s; }
+.io[data-theme=orbit] .tg i { transition: transform .34s var(--o-back), background-color .2s; }
+.io[data-theme=orbit] .tg { transition: background-color .25s; }
+
+/* reduced: no orbiting, no leaning; state stays readable */
+.io[data-theme=orbit][data-reduced] .aura i::after,
+.io[data-theme=orbit][data-reduced] .think { animation: none; }
+.io[data-theme=orbit][data-reduced] :is(.home-clock, .widgets) { transform: none !important; }
+.io[data-theme=orbit][data-reduced] * { transition-property: opacity, background-color, color !important; }

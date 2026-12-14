@@ -11,6 +11,7 @@ import { mount as mountTasks } from "./views/tasks.js";
 import { mount as mountGalaxy } from "./views/galaxy.js";
 import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
+import { leaveView, enterView } from "./motion.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -111,17 +112,20 @@ function handleTurn(frame) {
 }
 ctx.handleTurn = handleTurn;
 
-let viewAnimTimer = null;
+// View changes use the Kinetic-type motion (motion.js): the old view's rows
+// lift out, then the new view mounts; Nexus fades in its own place and the
+// rows rise after it. Reduced motion → short fades (motion.js decides).
+let routeSeq = 0;
 function route() {
   const view = document.getElementById("view");
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const seq = ++routeSeq;
 
   const mount = () => {
+    if (seq !== routeSeq) return;          // a newer navigation won
     if (typeof view._cleanup === "function") {
       try { view._cleanup(); } catch { /* ignore */ }
     }
     view._cleanup = null;
-    view.classList.remove("leaving");
     view.innerHTML = "";
     const status = document.getElementById("status");
     if (status) status.innerHTML = "";
@@ -129,16 +133,11 @@ function route() {
     const name = store.get().view;
     (VIEWS[name] || VIEWS.standby)(view, ctx);
     document.getElementById("win").dataset.view = name;
-    if (!reduce) {
-      view.classList.add("entering");
-      clearTimeout(viewAnimTimer);
-      viewAnimTimer = setTimeout(() => view.classList.remove("entering"), 720);
-    }
+    enterView(view);
   };
 
-  if (reduce || !view.firstElementChild) { mount(); return; }
-  view.classList.add("leaving");
-  setTimeout(mount, 120);
+  if (!view.firstElementChild) { mount(); return; }
+  leaveView(view).then(mount, mount);
 }
 
 let lastView = store.get().view;
