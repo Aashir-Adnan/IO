@@ -1,5 +1,12 @@
 # Completed (newest first)
 
+## 2026-12-13 — Deterministic first, round 1
+Branch `claude/upbeat-ptolemy-03b1bc`. Templated store acks + small talk,
+direct folder listing, keyword query intents (tasks / agenda / birthdays /
+last seen / count). Queries 1.7–3.3 s → ~0.02 s, folder listing 7.9 s →
+0.04 s, greetings 0.35 s → 0.01 s; fixed wrong count/birthday/ack replies.
+Table in `docs/superpowers/specs/2026-12-13-deterministic-first-audit.md`.
+
 ## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
 Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).
 - **Agent phase 2:** writes, per-run folder grants, pause/resume, undo

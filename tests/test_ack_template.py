@@ -71,3 +71,14 @@ def test_event_ack_names_people_not_in_the_title(db, config, fake_backend, monke
                                  people=["Nafay"], confidence=0.9)]))
     res = o.handle("had dinner with Nafay yesterday", captured_at=NOW)
     assert res.message == "Noted: dinner with Nafay, yesterday."
+
+
+@requires_db
+def test_list_ack_humanizes_a_slug_name(db, config, fake_backend, monkeypatch):
+    o = _orch(db, config, fake_backend, monkeypatch, ExtractionResult(records=[
+        ExtractedRecord(kind="grocery_item", title="eggs", status="open",
+                        collection=ExtractedCollection(name="shopping_list",
+                                                       checkable=True),
+                        confidence=0.9)]))
+    assert o.handle("add eggs to my shopping list",
+                    captured_at=NOW).message == "Added eggs to your shopping list."

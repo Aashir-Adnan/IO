@@ -1,5 +1,10 @@
 # Backlog (highest priority on top)
 
+- **Deterministic first, round 2** (audit
+  `docs/superpowers/specs/2026-12-13-deterministic-first-audit.md` "Left / next"):
+  store-intent precheck to skip route; "add X to my Y list" extraction
+  template; more query intents (overdue, "what's on my <list>"); remove the
+  now-unused desktop `acknowledge` call/prompt once the phone port follows.
 - **Agent phase 3 — gated shell** (system settings like volume are out of reach
   until then; IO says so in one line). Spec in `knowledge/agent-loop.md`.
 - **IO configuration: "Restart now"** button — changes apply only on next launch.

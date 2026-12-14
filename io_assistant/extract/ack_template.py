@@ -12,6 +12,7 @@ occasion saved without a record):
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 
 from sqlalchemy import select
@@ -53,7 +54,7 @@ def _record_clause(session, rec, now: datetime) -> str:
     coll = session.execute(
         select(m.Collection).where(m.Collection.kind_slug == rec.kind)).scalar_one_or_none()
     if coll is not None:
-        name = coll.name.strip()
+        name = re.sub(r"[_-]+", " ", coll.name).strip()
         if not name.lower().endswith(("list", "s")):
             name += " list"
         return f"Added {title} to your {name}."

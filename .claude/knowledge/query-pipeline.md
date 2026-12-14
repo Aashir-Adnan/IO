@@ -1,5 +1,30 @@
 # Query pipeline (hybrid structured + RAG)
 
+## Deterministic fast paths (2026-12-13, rule: llm-boundaries "Deterministic first")
+
+`Orchestrator._handle_in_session` runs these BEFORE the planner; each returns
+None to fall through. Tests assert `fake_backend.calls == []`.
+1. `smalltalk.smalltalk_reply` — whole-message hi / thanks / how are you / bye /
+   who are you → fixed replies in IO's voice (≤6 words, anchored regex).
+2. `_COMPLETE_*` completion precheck, then the web precheck (unchanged).
+3. `files/listing.py` — "what's in my <folder>" / "list the files in <path>":
+   folder = path → allowed root by name → `resolve_folder`; listed through
+   the agent's `FsTools` reach rules; templated markdown. Unresolved → falls
+   through (the agent still takes it).
+4. `query/intents.py` — `match_query_intent` (anchored regex over the whole
+   message, ≤12 words) → `answer_intent` (direct SQL + templates):
+   `tasks` (open, due before window end incl. overdue; no window = all open),
+   `count_tasks`, `agenda` (dated records + occasions in window + overdue),
+   `birthdays` (next anniversary ≤30 days, occasions + birthday records),
+   `last_seen` (latest past record linked to the person; resolver lookup).
+   Windows: today/tomorrow/this week (next 7 days)/this weekend/this month.
+   Logs the utterance `resolved_intent="query"` and builds the usual cards.
+Store acks are `extract/ack_template.ack_text` (no `backend.acknowledge`).
+Measurements: `docs/superpowers/specs/2026-12-13-deterministic-first-audit.md`;
+bench: `scripts/bench_utterances.py` (run against a throwaway DB, not `io`).
+
+## Model path
+
 **Implemented (Plan 2, 2026-09-08).** Runs when Route returns `QUERY`.
 
 Modules in `io_assistant/query/`:

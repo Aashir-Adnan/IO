@@ -83,9 +83,44 @@ Tests for each: FakeBackend `calls` must not contain the skipped call
 (`route`, `plan`, `acknowledge`, `agent_step`), real `io_test` DB, plus a
 fall-through test where the model is still called.
 
-## Status
+## Result (implemented 2026-12-13)
 
-Only this audit is done. Nothing implemented yet; after-measurement pending.
-Re-running: bench service = `io serve` with a copy of `config.toml` pointing at
-`io_bench` / port 8766 (run from that copy's folder), then
-`python3 bench.py 8766 out.json`; recreate `io_bench` between runs.
+Commits `dc1a5d3` (ack + small-talk templates), `bde44c9` (folder listing),
+`b3cabfc` (query intents), plus a follow-up (slug list names in acks, docs).
+
+Same 15 messages, same fresh `io_bench`, same warm model, same bench script:
+
+| # | message | before | after | model calls before → after | reply after |
+|---|---|---|---|---|---|
+| 1 | hi | 0.35 s | 0.01 s | 2 → 0 | Hi. What do you need? |
+| 2 | thanks! | 0.37 s | 0.01 s | 2 → 0 | You're welcome. |
+| 3 | how are you? | 0.44 s | 0.01 s | 2 → 0 | Good, thanks. What do you need? |
+| 4 | Remind me to call the dentist tomorrow | 3.94 s | 3.15 s | 3 → 2 | Got it: call the dentist, due tomorrow. |
+| 5 | I had lunch with Ali at Monal today | 2.35 s | 1.99 s | 3 → 2 | Noted: lunch with Ali at Monal, today. |
+| 6 | Add milk to my shopping list | 2.32 s | 1.91 s | 3 → 2 | Added milk to your shopping list. |
+| 7 | Ali's birthday is on December 20 | 1.83 s | 2.02 s | 3 → 2 | Noted: Ali's birthday, Sun 20 Dec. |
+| 8 | what do I need to do today? | 2.83 s | 0.02 s | 3 → 0 | Nothing for today. (nothing due today/overdue) |
+| 9 | what's on this week? | 3.26 s | 0.02 s | 3 → 0 | lunch with Ali, today / call the dentist, due tomorrow |
+| 10 | when did I last see Ali? | 2.31 s | 0.02 s | 3 → 0 | You last saw Ali today: lunch with Ali. |
+| 11 | any birthdays coming up? | 2.09 s | 0.01 s | 3 → 0 | Ali's birthday, Sun 20 Dec (was "No birthdays coming up.") |
+| 12 | how many tasks do I have? | 1.71 s | 0.01 s | 3 → 0 | You have 2 open tasks. (was "There are 0 tasks.") |
+| 13 | what did I do with Sara last month? | 1.97 s | 1.88 s | 2 → 2 | unchanged (model path) |
+| 14 | what's in my Downloads folder? | 7.89 s | 0.04 s | 4+ → 0 | templated listing |
+| 15 | mark the dentist thing done | 0.02 s | 0.05 s | 0 → 0 | unchanged |
+
+Store #7 is within run-to-run noise (extract length varies); stores keep route
++ extract. The wrong answers in #7 (ack), #11 and #12 are fixed.
+
+## Left / next
+
+- **Store routing**: stores still pay a route call (~0.2 s) before extract. A
+  "remind me to / add X to my Y list / I need to" precheck could skip it.
+- **List-add extraction template** ("add X to my Y list") would skip extract
+  too (~1.5 s) — needs care to reuse the learned collection slug.
+- **Combined decide mode** (anthropic/hybrid/quality): the prechecks run
+  before decide too, so they help there as well; not measured here.
+- `backend.acknowledge` and `prompts/acknowledge.txt` are now unused on the
+  desktop (the phone app still has its own copy); remove once the phone port
+  moves to templates too.
+- More intents worth adding when usage shows them: "what's overdue",
+  "what's on my <list>", "where did I go last weekend".
