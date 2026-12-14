@@ -42,3 +42,10 @@ class HybridBackend:
     def answer_from_files(self, question: str, files: list[dict], shape: str,
                           *, context: str | None = None) -> str:
         return self._cloud.answer_from_files(question, files, shape, context=context)
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        return self._cloud.compose_mail(instruction, to_name=to_name, reply_to=reply_to)
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        return self._cloud.summarize_mail(question, messages)

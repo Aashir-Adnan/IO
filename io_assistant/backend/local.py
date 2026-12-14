@@ -242,3 +242,18 @@ class LocalBackend:
             ),
             json_mode=False,
         ).strip()
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        from io_assistant.mail.model import compose_prompt, parse_composed
+
+        return parse_composed(self._chat(
+            "You write short emails for the user. Output JSON only.",
+            compose_prompt(_load_prompt, instruction, to_name, reply_to), json_mode=True))
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        from io_assistant.mail.model import summary_prompt
+
+        return self._chat("You answer strictly from the provided emails.",
+                          summary_prompt(_load_prompt, question, messages),
+                          json_mode=False).strip()

@@ -213,6 +213,9 @@ class PendingAgent:
     session: object
 
 
+from io_assistant.mail.turn import PendingMail  # noqa: E402
+
+
 @dataclass
 class HandleResult:
     intent: Intent
@@ -245,6 +248,8 @@ class Orchestrator:
 
         self._files = self._file_index = self._indexer = self._gate = None
         self._index_queue = None   # set by the service so _file_open defers indexing
+        self.mail = None           # GmailConnector, set by the service (chat mail)
+        self._mail_turn = None
         if config.files.enabled:
             from io_assistant.files.paths import AccessGate
             from io_assistant.files.store import FileIndex
@@ -315,6 +320,11 @@ class Orchestrator:
             _emit("Working on your computer", "approved" if approve else "declined")
             return self._agent_outcome(pending.loop, pending.session,
                                        pending.loop.resume(approve=approve))
+        if isinstance(pending, PendingMail):
+            # Allow / Don't allow on a send, archive or mark-read — no model call.
+            approve = bool(_YES.match(text or ""))
+            _emit("Gmail", "approved" if approve else "declined")
+            return self._mail_result(self._mail().resolve(pending, approve))
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
@@ -345,6 +355,12 @@ class Orchestrator:
                                       source=source, captured_at=captured_at)
             if done is not None:
                 return done
+
+        if self.mail is not None and not confirmed:
+            res = self._mail_precheck(session, text, now,
+                                      source=source, captured_at=captured_at)
+            if res is not None:
+                return res
 
         web_kind = self._web_precheck(text)
         if web_kind == "track" and not confirmed:
@@ -968,6 +984,36 @@ class Orchestrator:
             return None
         _emit("Reading your files", phrase)
         return HandleResult("file", None, reply, intent_kind="answer", shape="markdown")
+
+    # ── Gmail: deterministic first (mail/intent.py, mail/turn.py) ─────────
+    def _mail(self):
+        if self._mail_turn is None:
+            from io_assistant.mail.turn import MailTurn
+
+            self._mail_turn = MailTurn(self.mail, self._backend)
+        return self._mail_turn
+
+    def _mail_precheck(self, session, text, now, *, source, captured_at):
+        """Patterns + the people table, no model. None → route as usual."""
+        from io_assistant.mail.intent import parse
+
+        people = [(p.canonical_name, p.aliases or [])
+                  for p in session.query(m.Person.canonical_name, m.Person.aliases)]
+        intent = parse(text, now.date(), people)
+        if intent is None:
+            return None
+        if intent.that and not self._mail().last_ids:
+            return None          # "archive that" with no mail listed: not about mail
+        _emit("Checking Gmail", intent.action)
+        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query", marker="mail"))
+        session.flush()
+        return self._mail_result(self._mail().handle(intent, text))
+
+    @staticmethod
+    def _mail_result(r) -> HandleResult:
+        return HandleResult("mail", None, r.message, pending=r.pending,
+                            intent_kind=r.kind, shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────
     def _agent_turn(self, text: str, history: str | None) -> HandleResult:

@@ -1,9 +1,12 @@
-"""Unread important/starred Gmail for the Important widget: sender + subject only.
+"""The Gmail connection: sign-in state, the Important widget feed, and the
+`GmailClient` chat uses.
 
-Read-only (`gmail.readonly`), message *metadata* only (From/Subject/Date via
-`format=metadata`), never a body. A separate "Connect Gmail" sign-in with its own
-keychain entry, so the Drive sync grant is never widened. The service calls
-Google; the browser never does. See rules/local-first.md, case 10."""
+Scope `gmail.modify` (read, drafts, send, labels; never permanent delete). The
+widget reads metadata only (sender + subject). A separate "Connect Gmail"
+sign-in with its own keychain entry, so the Drive sync grant is never widened.
+A token granted fewer scopes (the old read-only grant, or an unticked box) keeps
+the widget working but reports `needs_reconsent` and refuses chat mail. The
+service calls Google; the browser never does. See rules/local-first.md, case 10."""
 from __future__ import annotations
 
 import threading
@@ -11,9 +14,22 @@ from email.utils import parseaddr
 
 from io_assistant.config import Config
 
-GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
+GMAIL_SCOPES = [MODIFY_SCOPE]
 GMAIL_ACCOUNT = "google-gmail-refresh-token"
-QUERY = "is:unread (is:important OR is:starred)"
+QUERY = "is:unread (is:starred OR (is:important category:primary))"
+FETCH = 25            # over-fetch, then drop bulk / automated / job mail (mail_filter.py)
+_WIDGET_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Id",
+                   "Precedence", "Auto-Submitted"]
+
+
+class MailUnavailable(Exception):
+    """reason: not_set_up | not_connected | reconnect"""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _sender(raw: str) -> str:
@@ -39,11 +55,18 @@ class GmailConnector:
             self._auth = auth
         return self._auth
 
+    def _granted(self) -> list[str]:
+        g = self._a.granted_scopes(account=GMAIL_ACCOUNT)
+        return list(g) if g is not None else [READONLY_SCOPE]   # pre-tracking token
+
     def _connected(self) -> bool:
         if self._creds is None:
             self._creds = self._a.load(self._cfg.client_id, self._cfg.client_secret,
-                                       scopes=GMAIL_SCOPES, account=GMAIL_ACCOUNT)
+                                       scopes=self._granted(), account=GMAIL_ACCOUNT)
         return self._creds is not None
+
+    def needs_reconsent(self) -> bool:
+        return self._connected() and MODIFY_SCOPE not in self._granted()
 
     @property
     def configured(self) -> bool:
@@ -51,8 +74,10 @@ class GmailConnector:
         return bool(self._cfg.client_id and self._cfg.client_secret)
 
     def status(self) -> dict:
-        return {"connected": self._connected(), "connecting": self.connecting,
-                "error": self.error, "configured": self.configured}
+        connected = self._connected()
+        return {"connected": connected, "connecting": self.connecting,
+                "error": self.error, "configured": self.configured,
+                "needs_reconsent": connected and MODIFY_SCOPE not in self._granted()}
 
     def connect(self) -> dict:
         """Browser consent in the background; poll status()."""
@@ -64,6 +89,9 @@ class GmailConnector:
             try:
                 self._creds = self._a.sign_in(self._cfg.client_id, self._cfg.client_secret,
                                               scopes=GMAIL_SCOPES, account=GMAIL_ACCOUNT)
+                if MODIFY_SCOPE not in self._granted():
+                    self.error = ("Google didn't grant mail access. Connect again and tick "
+                                  "\"Read, compose and send emails\".")
             except Exception as e:  # noqa: BLE001
                 self.error = str(e) or type(e).__name__
             finally:
@@ -77,6 +105,18 @@ class GmailConnector:
         self._a.clear(account=GMAIL_ACCOUNT)
         self._creds, self.error = None, None
 
+    def client(self):
+        """A GmailClient for chat, or MailUnavailable(reason)."""
+        if not self.configured:
+            raise MailUnavailable("not_set_up")
+        if not self._connected():
+            raise MailUnavailable("not_connected")
+        if MODIFY_SCOPE not in self._granted():
+            raise MailUnavailable("reconnect")
+        from io_assistant.mail.client import GmailClient
+
+        return GmailClient(self._service())
+
     def _service(self):
         if self._service_factory is not None:
             return self._service_factory(self._creds)
@@ -88,18 +128,26 @@ class GmailConnector:
         if not self._connected():
             # a failed sign-in stays visible on the widget until the next try
             return {"connected": False, "items": [], "error": self.error,
-                    "configured": self.configured}
+                    "configured": self.configured, "needs_reconsent": False}
         try:
             msgs = self._service().users().messages()
-            ids = msgs.list(userId="me", q=QUERY, maxResults=n).execute().get("messages", [])
+            from io_assistant.widgets.mail_filter import noise_reason
+
+            ids = msgs.list(userId="me", q=QUERY, maxResults=FETCH).execute().get("messages", [])
             items = []
             for ref in ids:
+                if len(items) >= n:
+                    break
                 m = msgs.get(userId="me", id=ref["id"], format="metadata",
-                             metadataHeaders=["From", "Subject", "Date"]).execute()
+                             metadataHeaders=_WIDGET_HEADERS).execute()
                 h = {x["name"].lower(): x["value"] for x in m.get("payload", {}).get("headers", [])}
+                if noise_reason(h, starred="STARRED" in (m.get("labelIds") or [])):
+                    continue
                 items.append({"id": m["id"], "from": _sender(h.get("from", "")),
                               "subject": h.get("subject") or "(no subject)",
                               "when_ms": int(m.get("internalDate", 0))})
-            return {"connected": True, "items": items, "error": None}
+            return {"connected": True, "items": items, "error": None,
+                    "needs_reconsent": self.needs_reconsent()}
         except Exception as e:  # noqa: BLE001 — quota, revoked token, network
-            return {"connected": True, "items": [], "error": str(e) or type(e).__name__}
+            return {"connected": True, "items": [], "error": str(e) or type(e).__name__,
+                    "needs_reconsent": self.needs_reconsent()}
