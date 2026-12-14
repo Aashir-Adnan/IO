@@ -230,7 +230,11 @@ function renderAssistant(thread, frame, ctx, after) {
     renderError(thread, frame.message);
     return;
   }
-  ctx.store.set({ conversationId: frame.conversation_id });
+  ctx.store.set({
+    conversationId: frame.conversation_id,
+    // the header shows THIS conversation's title (its first message)
+    conversationTitle: frame.conversation_title || ctx.store.get().conversationTitle,
+  });
   if (frame.intent === "query") session.recalls++;
   if (frame.kind === "ack") session.writes++;
 

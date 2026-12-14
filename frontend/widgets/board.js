@@ -2,6 +2,7 @@ import { icon } from "../vendor/icons.js";
 import { COLS, span, place, move, resize, remove, normalize } from "./layout.js";
 import { WIDGETS, TYPES, newId, defaultLayout } from "./index.js";
 import { debounce, esc } from "./util.js";
+import { autoScroll } from "./autoscroll.js";
 
 // The home-screen widget board: a snap grid of premade widgets. Edit mode lets
 // the user drag cards between cells, resize (S/M/L), remove, and add widgets.
@@ -66,14 +67,18 @@ export function mountBoard(host, ctx) {
         card.addEventListener("dragend", () => card.classList.remove("dragging"));
       }
       grid.appendChild(card);
-      const mount = def.mount(card.querySelector(".wcard-b"), ctx, {
+      const body = card.querySelector(".wcard-b");
+      const mount = def.mount(body, ctx, {
         size: it.size, id: it.id,
+        // a widget may add its own small header button (e.g. "manage")
+        tools: editing ? null : tools,
         settings: {
           get: () => settings[it.id] || {},
           set: (v) => { settings[it.id] = v; save(); },
         },
       });
       if (typeof mount === "function") cleanups.push(mount);
+      if (!editing) cleanups.push(autoScroll(body));   // overflow creeps by, then resets
     }
   };
 

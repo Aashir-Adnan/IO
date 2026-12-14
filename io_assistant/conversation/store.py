@@ -27,8 +27,23 @@ class ConversationStore:
                 .limit(1)
             ).scalar_one_or_none()
 
-    def ensure_active(self) -> int:
-        return self.active_id() or self.create()
+    def ensure_active(self, idle_min: float | None = None) -> int:
+        """The latest conversation, or a new one. With `idle_min`, a latest
+        conversation untouched for longer than that is left in history and a
+        fresh one starts (so every message doesn't pile into one thread)."""
+        cid = self.active_id()
+        if cid is not None and idle_min is not None:
+            with self._sf() as s:
+                last = s.get(m.Conversation, cid).last_at
+                age = s.execute(select(func.now() - last)).scalar_one()
+            if age.total_seconds() > idle_min * 60:
+                cid = None
+        return cid or self.create()
+
+    def title(self, conv_id: int) -> str | None:
+        with self._sf() as s:
+            conv = s.get(m.Conversation, conv_id)
+            return conv.title if conv is not None else None
 
     def append(
         self, conv_id, role, text, *, kind=None, intent=None,

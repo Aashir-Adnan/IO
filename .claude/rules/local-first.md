@@ -85,3 +85,8 @@ The `LocalBackend` + `Embedder` socket guard (`tests/test_e2e_store.py`) still
 enforces that the *local* provider path opens no foreign sockets. The Soniox
 STT path is browser-side and provider-gated, so it does not affect that guard —
 but it MUST stay behind the `stt_provider` + key check.
+
+**Assets are vendored.** Fonts, icons and scripts live under `frontend/vendor/`
+and are served by IO itself. A developer downloads a new asset once, commits it
+with its licence (e.g. `vendor/fonts/*-OFL.txt`), and the app never fetches it
+at runtime.

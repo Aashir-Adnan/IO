@@ -1,5 +1,26 @@
 # Completed (newest first)
 
+## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
+Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).
+- **Agent phase 2:** writes, per-run folder grants, pause/resume, undo
+  (`io agent-undo`), migration 0012.
+- **Phase 4 chat routing:** unknown and file-miss turns go to the agent; write
+  gates show as Allow / Don't allow in the conversation.
+- **Linux launcher** (`dev.sh`, `io-desktop`, app-menu entry).
+- **Launch:** window first on a waiting screen, boot steps concurrent, instruct
+  model warmed, released on close (~0.75 s exit). Built-in CPU embedder so memory
+  search never evicts the chat model.
+- **Nexus** persona animation (WebGL2 black hole, ~5% iGPU), centre of home and
+  the conversation header, colour/speed per state.
+- **Persona:** `prompts/persona.txt` (female, direct, concise); agent grounding
+  check stops invented file answers.
+- **UI:** black + violet everywhere, Unbounded + Sora vendored, no top-bar
+  status, Account panel (Settings + IO configuration → `config.local.toml`).
+- **Widgets:** minimal content, fixed tiles with slow auto-scroll, time-zone
+  manage mode; Gmail reports missing setup/errors instead of failing silently.
+- **Conversations:** 30-min idle cutoff, header shows the current conversation's
+  title (it was stuck on the first-ever message).
+
 ## 2026-10-23 — Phone app: chat loop, sync, Drive, web answers
 Branch `phone-app` (PR #2). Chat loop (Anthropic decide/plan/phrase/ack,
 orchestrator with pending-gate replay), tasks screen, Dart sync engine

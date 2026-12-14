@@ -1,5 +1,17 @@
 # Backlog (highest priority on top)
 
+- **Agent phase 3 — gated shell** (system settings like volume are out of reach
+  until then; IO says so in one line). Spec in `knowledge/agent-loop.md`.
+- **IO configuration: "Restart now"** button — changes apply only on next launch.
+- **Gmail on this machine** needs the user's Google Cloud OAuth desktop client in
+  `config.local.toml` (`[sync] client_id/client_secret`) + Gmail API enabled.
+- **`test_standby_panel` is time-of-day dependent** (fails in the evening); pin
+  the clock in the test.
+- **Light theme removed 2026-12-13** — `data-theme` is always "dark"; old
+  `[data-theme="light"]` rules may linger in app.css; delete when touched.
+- **Waiting screen fonts** — the inline launch page can't load the vendored
+  fonts (it's `html=`, not served); uses system sans until `/app/` loads.
+
 - **Tasks & Collections follow-ups** (feature implemented 2026-09-10/11,
   branch `io-window-glass`, 501 pass — see `.claude/knowledge/
   tasks-and-collections.md` and the full ledger `.superpowers/sdd/

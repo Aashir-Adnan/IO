@@ -1193,7 +1193,7 @@ a:hover { color: var(--color-accent-300); }
 .wb.empty { display: none; }
 .wb-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: minmax(var(--wb-cell), auto); gap: 12px;
+  grid-auto-rows: var(--wb-cell); gap: 12px;
 }
 .wcard {
   min-width: 0; min-height: 0; display: flex; flex-direction: column;
@@ -1203,9 +1203,9 @@ a:hover { color: var(--color-accent-300); }
 .wcard-h { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; margin-bottom: 4px; }
 .wcard-t { font: 500 9px/1 var(--font-heading); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
 .wcard-tools { display: flex; align-items: center; gap: 6px; }
-.wcard-b { flex: 1; min-height: 0; }
-/* long lists (to-do) scroll inside the card instead of stretching the board */
-.wcard.w-todo .wcard-b { overflow: auto; max-height: 260px; }
+/* fixed tile sizes; content taller than its card auto-scrolls (autoscroll.js) */
+.wcard-b { flex: 1; min-height: 0; overflow: auto; transition: opacity .3s ease; }
+.wcard-b.as-reset { opacity: 0; transition: none; }
 .wcard-act, .wcard-x {
   width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-3);
 }
@@ -1253,20 +1253,19 @@ a:hover { color: var(--color-accent-300); }
 .wx-temp { font: 300 34px/1 var(--font-heading); color: var(--ink); letter-spacing: -.02em; }
 .wx-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; font: 400 12px/1.2 var(--font-body); color: var(--ink-2); }
 .wx-meta b { font-weight: 500; color: var(--ink); font-size: 13px; }
-.weather.size-S .wx-meta span { display: none; }
+.wx-meta span { color: var(--ink-3); font-size: 11.5px; }
 .wx-place { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font: 400 10.5px/1 var(--font-mono); letter-spacing: .06em; color: var(--ink-3); }
 .wx-days { display: flex; gap: 8px; margin-top: 8px; }
 .wx-day { flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 10px; background: var(--fill); font: 400 11px/1.2 var(--font-body); color: var(--ink-2); }
 .wx-day b { color: var(--ink); font-weight: 500; }
 
-.tz-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
-.tz-city { flex: 1; min-width: 0; display: flex; flex-direction: column; font: 400 13px/1.2 var(--font-body); color: var(--ink); }
+.tz-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.tz-city { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/1.2 var(--font-body); color: var(--ink-2); }
 .tz-city small { font: 400 10px/1.3 var(--font-mono); letter-spacing: .04em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tz-time { flex: none; font: 300 18px/1 var(--font-heading); font-variant-numeric: tabular-nums; color: var(--ink); }
-.tz-x { opacity: 0; width: 18px; height: 18px; display: grid; place-items: center; color: var(--ink-3); border-radius: 5px; }
-.tz-row:hover .tz-x { opacity: 1; }
+.tz-x { flex: none; width: 20px; height: 20px; display: grid; place-items: center; color: var(--ink-3); border-radius: 6px; }
+.tz-x:hover { color: var(--rec); background: var(--fill); }
 .tz-add { margin-top: 8px; }
-.tz.size-S .tz-add, .tz.size-S .tz-row:nth-child(n+3) { display: none; }
 
 .al-row { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
 .al-ic { flex: none; margin-top: 1px; color: var(--ink-3); display: grid; }
@@ -1353,3 +1352,4 @@ a:hover { color: var(--color-accent-300); }
 .al-mail small.w-note { display: block; margin-top: 3px; }
 /* views with a left rail keep its bottom clear for the Account button */
 .convo-side { padding-bottom: 62px; }
+.al-own + .al-mail:not(:empty) { margin-top: 6px; }

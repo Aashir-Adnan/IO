@@ -1,10 +1,11 @@
+import { icon } from "../vendor/icons.js";
 import { esc, debounce } from "./util.js";
 
 const day = (iso) => new Date(iso + "T12:00:00").toLocaleDateString([], { weekday: "short" });
 
 // Weather for one chosen city (Open-Meteo, fetched by the service). The place
 // lives in this widget's settings; until one is chosen it shows a city search.
-export function mountWeather(el, ctx, { size = "S", settings }) {
+export function mountWeather(el, ctx, { size = "S", settings, tools }) {
   let alive = true, timer = null;
   el.innerHTML = `<div class="weather size-${size}"></div>`;
   const root = el.firstElementChild;
@@ -46,12 +47,9 @@ export function mountWeather(el, ctx, { size = "S", settings }) {
       root.innerHTML = `
         <div class="wx-now">
           <div class="wx-temp">${w.temp_c}°</div>
-          <div class="wx-meta"><b>${esc(w.label)}</b><span>Feels ${w.feels_c}° · H ${w.hi_c}° L ${w.lo_c}°</span></div>
+          <div class="wx-meta"><b>${esc(w.label)}</b><span>${esc(place.name || place.label)}</span></div>
         </div>
-        <div class="wx-place"><span>${esc(place.name || place.label)}</span>
-          <button class="w-link" type="button" data-act="change">Change</button></div>
         ${days}`;
-      root.querySelector('[data-act="change"]').onclick = () => { settings.set({}); start(); };
     } catch (e) {
       if (!alive) return;
       root.innerHTML = `<p class="w-note">${esc(e.detail || "Couldn't load the weather.")}</p>
@@ -59,6 +57,15 @@ export function mountWeather(el, ctx, { size = "S", settings }) {
       root.querySelector('[data-act="retry"]').onclick = () => show(place);
     }
   };
+
+  // header button: pick another city
+  if (tools) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "wcard-act"; b.title = "Change city"; b.setAttribute("aria-label", "Change city");
+    b.innerHTML = icon("magnifyingGlass", { size: 14 });
+    b.onclick = () => { settings.set({}); start(); };
+    tools.prepend(b);
+  }
 
   function start() {
     clearInterval(timer);

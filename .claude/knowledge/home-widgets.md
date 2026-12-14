@@ -44,3 +44,22 @@ Opened from the To-do card's header button via `window.pywebview.api.open_tasks(
 `TasksApi.close()` closes it. **The native window's always-on-top/position was not
 verified live** (only the `#tasks` view in a browser and the logic against a fake
 `webview` module).
+
+## Minimal widgets + auto-scroll (user decision, 2026-12-13)
+- **Show the minimum that is useful.** Time zones = city + time only (no weekday,
+  no offset). Weather = temperature, condition, city (M adds the day strip).
+  Important = IO alerts, then one short Gmail line. Explanations go in `title`
+  tooltips, not in the card.
+- **Fixed tile sizes** (`--wb-cell: 124px`, `grid-auto-rows` fixed). Content
+  taller than its card is never clipped: `widgets/autoscroll.js` holds 3 s at the
+  top, creeps down at 14 px/s, holds 2.2 s, fades back to the top, repeats.
+  Paused under the pointer or while focus is inside the card; off under
+  `prefers-reduced-motion`. The timing is the pure `step()` (node-tested,
+  `tests/test_frontend_autoscroll.py`); one shared 50 ms ticker drives all cards.
+- **Header tools.** `mount(el, ctx, {size, id, settings, tools})` — `tools` is the
+  card header's button slot (null in edit mode). Widgets put their own manage
+  button there: Time zones `+` (manage: remove rows, add a city by name —
+  "tokyo" resolves to `Asia/Tokyo`), Weather magnifier (change city).
+- Gmail: `GET /gmail` and `/gmail/important` carry `configured` (an OAuth client
+  is set in `[sync]`) and keep the last sign-in `error` until the next try, so a
+  failed Connect is never silent.

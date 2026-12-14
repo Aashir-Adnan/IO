@@ -24,3 +24,25 @@ def test_conversation_lifecycle(db):
     assert convs[0]["id"] == cid
     assert convs[0]["title"] == "what work do I have today?"
     assert convs[0]["message_count"] == 3
+
+
+@requires_db
+def test_an_idle_conversation_is_not_resumed(db):
+    # without a conversation id, IO continues only a recent conversation; an
+    # old one stays in history and a new message starts a fresh one
+    import datetime as dt
+    from io_assistant.db import models as m
+
+    store = ConversationStore(lambda: db)
+    old = store.ensure_active()
+    store.append(old, "user", "What are my tasks today?")
+    assert store.ensure_active(idle_min=30) == old           # still fresh
+    db.get(m.Conversation, old).last_at = (
+        dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2))
+    db.commit()
+    new = store.ensure_active(idle_min=30)
+    assert new != old
+    assert store.title(new) is None
+    store.append(new, "user", "hi")
+    assert store.title(new) == "hi"
+    assert store.title(old) == "What are my tasks today?"

@@ -5,32 +5,51 @@ import { isValidZone, zoneInfo } from "./tz.js";
 const local = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const defaults = () => [...new Set([local(), "UTC", "America/New_York", "Europe/London"])];
 
-// World clocks: local time, weekday and UTC offset for a list of IANA zones.
-// Computed in the browser; no network.
-export function mountTimezones(el, ctx, { size = "S", settings }) {
+// World clocks: just city + time. The header's pencil opens "manage": remove
+// rows and add a city (IANA zone). Computed in the browser; no network.
+export function mountTimezones(el, ctx, { settings, tools }) {
+  let managing = false;
   const zones = () => (settings.get().zones && settings.get().zones.length ? settings.get().zones : defaults());
   const listId = "tz-list-" + Math.random().toString(36).slice(2, 7);
-  el.innerHTML = `<div class="tz size-${size}"><div class="tz-rows"></div>
-    <form class="tz-add"><input class="w-input" list="${listId}" placeholder="Add a city, e.g. Asia/Tokyo" autocomplete="off" />
+  el.innerHTML = `<div class="tz"><div class="tz-rows"></div>
+    <form class="tz-add" hidden><input class="w-input" list="${listId}" placeholder="Add a city, e.g. Tokyo" autocomplete="off" />
     <datalist id="${listId}"></datalist></form></div>`;
-  const rows = el.querySelector(".tz-rows"), form = el.querySelector(".tz-add");
+  const root = el.firstElementChild, rows = el.querySelector(".tz-rows"), form = el.querySelector(".tz-add");
   const input = form.querySelector("input");
-  try {
-    form.querySelector("datalist").innerHTML =
-      Intl.supportedValuesOf("timeZone").map((z) => `<option value="${esc(z)}"></option>`).join("");
-  } catch { /* older engine: free text only */ }
+  let all = [];
+  try { all = Intl.supportedValuesOf("timeZone"); } catch { /* older engine: free text only */ }
+  form.querySelector("datalist").innerHTML = all.map((z) => `<option value="${esc(z)}"></option>`).join("");
+
+  // "tokyo" -> "Asia/Tokyo"; a full zone name passes through
+  const resolve = (q) => {
+    const t = q.trim().replace(/ /g, "_");
+    if (isValidZone(t) && t.includes("/")) return t;
+    const hit = all.find((z) => z.split("/").pop().toLowerCase() === t.toLowerCase());
+    return hit || (isValidZone(t) ? t : null);
+  };
 
   const paint = () => {
     const now = new Date();
+    root.classList.toggle("managing", managing);
     rows.innerHTML = zones().map((z) => {
       const i = zoneInfo(z, now);
       return `<div class="tz-row" data-zone="${esc(z)}">
-        <span class="tz-city">${esc(i.city)}<small>${esc(i.day)} · ${esc(i.offset)}</small></span>
+        <span class="tz-city">${esc(i.city)}</span>
         <span class="tz-time">${esc(i.time)}</span>
-        <button class="tz-x" type="button" aria-label="Remove ${esc(i.city)}">${icon("x", { size: 12 })}</button>
+        ${managing ? `<button class="tz-x" type="button" aria-label="Remove ${esc(i.city)}">${icon("x", { size: 12 })}</button>` : ""}
       </div>`;
     }).join("");
+    form.hidden = !managing;
   };
+
+  if (tools) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "wcard-act"; b.title = "Manage cities"; b.setAttribute("aria-label", "Manage cities");
+    const face = () => { b.innerHTML = icon(managing ? "check" : "plus", { size: 14 }); };
+    b.onclick = () => { managing = !managing; face(); paint(); if (managing) setTimeout(() => input.focus(), 30); };
+    face();
+    tools.prepend(b);
+  }
   rows.addEventListener("click", (e) => {
     const b = e.target.closest(".tz-x");
     if (!b) return;
@@ -40,8 +59,8 @@ export function mountTimezones(el, ctx, { size = "S", settings }) {
   });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const z = input.value.trim().replace(/ /g, "_");
-    if (!isValidZone(z) || zones().includes(z)) { input.classList.add("bad"); return; }
+    const z = resolve(input.value);
+    if (!z || zones().includes(z)) { input.classList.add("bad"); return; }
     input.classList.remove("bad");
     settings.set({ ...settings.get(), zones: [...zones(), z] });
     input.value = "";

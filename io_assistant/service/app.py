@@ -108,7 +108,8 @@ def create_app(
         if body.confirm_token:
             pending = app.state.pending.pop(body.confirm_token, None)
 
-        conv_id = body.conversation_id or store.ensure_active()
+        # no id: continue only a conversation active in the last 30 min
+        conv_id = body.conversation_id or store.ensure_active(idle_min=30)
         # A gated store replays its own text; a gated completion needs the
         # reply the user just typed ("the first one").
         text_arg = body.text or getattr(pending, "text", "")
@@ -151,6 +152,7 @@ def create_app(
             cards=[c.model_dump(mode="json") for c in result.cards],
             pending_token=token,
             conversation_id=conv_id,
+            conversation_title=store.title(conv_id),
             message_id=msg_id,
         )
 

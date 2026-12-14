@@ -234,7 +234,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   } catch { /* keep defaults */ }
   try {
     const convs = await api.conversations();
-    if (convs[0]) store.set({ conversationId: convs[0].id, conversationTitle: convs[0].title || null });
+    // continue the last conversation only if it was active in the last 30
+    // min (the service applies the same rule); otherwise start fresh
+    const c = convs[0];
+    if (c && Date.now() - Date.parse(c.last_at) < 30 * 60 * 1000) {
+      store.set({ conversationId: c.id, conversationTitle: c.title || null });
+    }
   } catch { /* fresh */ }
   route();
   document.getElementById("update-pill").onclick = () => settings.open();

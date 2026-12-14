@@ -127,3 +127,13 @@ Ollama 0.40, flash attention + q8_0 KV cache, `think: false`:
   (`_pick_device` probes `torch`, absent; system CUDA 13 without cuDNN).
 - `questions_plan.json` holds parser fixtures, not model targets — don't score
   model plans against it.
+
+## This machine's setup (2026-12-13)
+`config.toml` sets `embedder = "builtin"`: fastembed nomic-embed-text v1.5 on the
+CPU (27 ms/text, cosine 1.0 vs Ollama's vectors, so stored embeddings are
+unchanged). Ollama then only ever holds the instruct model — before, every
+memory query evicted Qwen (embed 2.7 s + chat reload 4.4 s). The instruct model
+is warmed at launch and released on close (`rules/resource-budget.md`). Every
+local call uses the agent `num_ctx`, so chat and agent never force a reload.
+IO's voice: `prompts/persona.txt`, prepended to voiced prompts only (see
+`agent-loop.md`).

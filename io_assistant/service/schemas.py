@@ -54,6 +54,7 @@ class TurnResponse(BaseModel):
     cards: list[dict] = Field(default_factory=list)
     pending_token: str | None = None
     conversation_id: int
+    conversation_title: str | None = None
     message_id: int
     audio_b64: str | None = None
 

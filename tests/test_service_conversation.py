@@ -49,3 +49,38 @@ def test_new_conversation_and_list(config, fake_backend, db):
         c.post("/utterance", json={"text": "hello there", "conversation_id": new})
         convs = c.get("/conversations").json()
     assert any(cv["id"] == new and cv["title"] == "hello there" for cv in convs)
+
+
+@requires_db
+def test_reply_carries_its_conversation_title(config, fake_backend, db, monkeypatch):
+    _stub(monkeypatch)
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    app = create_app(config, orchestrator=o, engine=db.get_bind(),
+                     conversations=ConversationStore(lambda: db))
+    fake_backend.set_intent("query")
+    fake_backend.set_plan({"subqueries": [], "answer_shape": "text"})
+    with TestClient(app) as c:
+        new = c.post("/conversation").json()["conversation_id"]
+        r = c.post("/utterance", json={"text": "hi", "conversation_id": new}).json()
+        assert r["conversation_title"] == "hi"
+        r2 = c.post("/utterance", json={"text": "and more", "conversation_id": new}).json()
+        assert r2["conversation_title"] == "hi"
+
+
+@requires_db
+def test_no_id_after_a_long_gap_starts_a_new_conversation(config, fake_backend, db, monkeypatch):
+    import datetime as dt
+    _stub(monkeypatch)
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    app = create_app(config, orchestrator=o, engine=db.get_bind(),
+                     conversations=ConversationStore(lambda: db))
+    fake_backend.set_intent("query")
+    fake_backend.set_plan({"subqueries": [], "answer_shape": "text"})
+    with TestClient(app) as c:
+        a = c.post("/utterance", json={"text": "What are my tasks today?"}).json()
+        db.get(m.Conversation, a["conversation_id"]).last_at = (
+            dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=3))
+        db.commit()
+        b = c.post("/utterance", json={"text": "hi"}).json()
+    assert b["conversation_id"] != a["conversation_id"]
+    assert b["conversation_title"] == "hi"

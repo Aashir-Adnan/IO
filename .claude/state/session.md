@@ -1,8 +1,26 @@
 # Current session
 
+## 2026-12-13 (evening) — agent in chat, launch, persona, UI (branch `feat/agent-writes-nexus-fast-start`)
+
+- Committed: `ced12d4` (phase 2 writes/undo, Linux launcher, Nexus, concurrent
+  startup) and `c84e822` (agent-ready launch, phase 4 chat routing, persona,
+  black/violet UI, Account panel, Gmail errors). Not pushed.
+- **In the working tree, not committed:** conversation idle cutoff + titles
+  (`ensure_active(idle_min=30)`, `TurnResponse.conversation_title`), minimal
+  widgets + auto-scroll (`widgets/autoscroll.js`), time-zone manage mode, header
+  `tools` slot, `.claude` updates (this entry, `skills/add-widget.md`).
+- Suite: all pass (861); `test_standby_panel` is time-of-day flaky and can fail
+  in the evening.
+- Read first for UI work: `knowledge/conventions.md` (UI look),
+  `knowledge/home-widgets.md`, `knowledge/desktop-app.md` (last section),
+  `skills/add-widget.md`. Agent work: `knowledge/agent-loop.md`.
+- Gmail can't connect on this machine until `[sync] client_id/client_secret`
+  are set in `config.local.toml` (user's own Google Cloud OAuth client).
+- Whisper-GPU work is still on `refs/heads/claude/eager-archimedes-46f92c`, unmerged.
+
 ## 2026-12-13 — system access phase 2: writes + grants + undo (branch `main`)
 
-- **DONE, uncommitted.** Read `knowledge/agent-loop.md`. Write tools
+- **DONE, committed in `ced12d4`.** Read `knowledge/agent-loop.md`. Write tools
   (`agent/write.py`), per-run folder grants (`agent/grants.py`), loop
   pause/resume (`AgentLoop.resume`), undo (`agent/undo.py`), migration 0012
   (applied to `io`), CLI `io agent` y/N prompts + `io agent-runs` +

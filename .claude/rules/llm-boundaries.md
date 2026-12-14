@@ -15,3 +15,10 @@ grant or approval in Python before it executes. No agent tool touches IO's
 database, registers paths, or changes config; IO's own checkout and data dir
 are unreachable. Budgets, truncation, repeat detection and the audit log are
 deterministic.
+
+**Persona and grounding.** IO's voice (`prompts/persona.txt`) is phrasing only and
+is prepended to the voiced prompts (respond, acknowledge, file_answer,
+agent_system), never to route / extract / plan / decide. Grounding is enforced
+in Python: an agent answer that names files, a file count or a path from a run
+with no tool call gets one "look first" nudge, then is replaced with an honest
+"couldn't check" (`agent/loop.py` `_FILE_CLAIM`).

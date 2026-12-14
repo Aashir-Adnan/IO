@@ -329,3 +329,26 @@ Migrations apply on the next launch. `[updates] branch = ""` = the current
 branch; a branch with no remote counterpart reports no update.
 UI: topbar `#update-pill`, Settings → Updates (`frontend/updates.js` holds the
 wording; two-tap "Update & restart"). `io update --check | --localize`.
+
+## Launch, look and Account panel (2026-12-13)
+- **Launch:** `io run` opens the window at once on an inline waiting screen
+  (Nexus + step list, `runner.waiting_html`), boots database / models / search
+  concurrently (`service/lifecycle.py`), then loads `/app/`. Close stops the
+  workers against one shared deadline and unloads the model. See `run-local.md`.
+- **One look everywhere:** black + violet, Unbounded (major) + Sora (minor),
+  bundled; no light theme, no top-bar status text. Rules in `conventions.md`.
+  Nexus (`components/blackhole.js`, variant `nexus`) is the persona: centre of
+  home, and the conversation header; its colour/speed follow the turn state
+  (`progress.personaMode`).
+- **Account button** (bottom left, `#account`) opens the left-side panel
+  (`components/settings.js`): tab *Settings* (voice, account & sync, updates,
+  folders) and tab *IO configuration* (`GET/PUT /settings/config`,
+  `service/settings_edit.py`: whitelisted keys only, written to the gitignored
+  `config.local.toml`, applied on next launch). Views with a left rail reserve
+  62 px at its bottom for the button.
+- **Conversations:** a message with no conversation id continues the latest
+  conversation only if it was active in the last 30 min
+  (`ConversationStore.ensure_active(idle_min=30)`); the app does the same at
+  launch. Every `TurnResponse` carries `conversation_title` (its first user
+  message) and the header shows it — before this, every message piled into one
+  thread whose title never changed.
