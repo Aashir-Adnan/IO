@@ -1,5 +1,23 @@
 # Backlog (highest priority on top)
 
+- **Release installers follow-ups** (2026-12-13, `knowledge/packaging.md`):
+  - **Embedded Postgres** — `[database] engine = "docker"|"embedded"|"external"`;
+    `embedded` = `pixeltable-pgserver` wheel (Postgres 16 + pgvector for
+    Linux/Windows/macOS via `uv sync`), cluster in `~/.local/share/io/pgdata`;
+    installers default to it and drop the Docker step. Migration: dump from the
+    container, restore once. Blocked here only by the session's permission
+    policy on adding the package — the user must allow it.
+  - **Windows end-to-end on a real machine** — wizard, `setup-deps.ps1`,
+    shortcuts, `/SILENT /RELAUNCH` update, uninstall. CI only compiles it.
+  - **Code signing** (Authenticode for the setup exe; GPG-sign `SHA256SUMS`).
+  - **macOS** `.dmg` (after embedded Postgres; needs signing + notarization).
+  - **AUR `PKGBUILD`** — cheap for Arch users.
+  - **No LICENSE file** — the owner should pick one; README says so.
+  - Pre-release installs can't update (`releases/latest` skips rcs → 404 shown
+    as "Couldn't check"); fine for rc testers, revisit if a beta channel is wanted.
+  - Home screen agenda overlaps the widget grid at a 1440×900 window (seen
+    while taking README screenshots; 1440×1000 is fine).
+
 - **Agent phase 3 — gated shell** (system settings like volume are out of reach
   until then; IO says so in one line). Spec in `knowledge/agent-loop.md`.
 - **IO configuration: "Restart now"** button — changes apply only on next launch.

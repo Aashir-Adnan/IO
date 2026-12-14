@@ -42,6 +42,16 @@ non-local host — is a bug.
    identifiers in the request, `GIT_TERMINAL_PROMPT=0`. It never applies
    anything on its own: an update runs only when the user clicks "Update &
    restart". `[updates] enabled = false` opens no socket.
+   **Installed builds** (an `install.json` beside the source, see
+   `knowledge/packaging.md`) have no checkout; instead they `GET` the release
+   manifest `latest.json` (`[updates] manifest_url`, default from
+   `install.json`: `github.com/<owner>/<repo>/releases/latest/download/...`,
+   redirected to GitHub's asset host), same schedule, same switch. A plain GET:
+   no API, no token, no cookies, no IO identifiers. Only on "Update & restart"
+   does it download that release's installer and verify its SHA-256 against the
+   manifest before running it. The installers themselves download Python,
+   packages, Docker/Ollama and models at install time — each named with its
+   source and size, third-party software only after a yes.
 
 8. **Google Drive (memory sync)** — `[sync].enabled` (default **false**) and signed
    in: `accounts.google.com` / `oauth2.googleapis.com` for sign-in, and

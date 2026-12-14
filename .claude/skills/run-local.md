@@ -83,9 +83,8 @@ The steps it runs:
 # 1. uv (if missing)
 irm https://astral.sh/uv/install.ps1 | iex        # then add $HOME\.local\bin to PATH
 
-# 2. Ollama models
-ollama pull llama3.2:3b
-ollama pull nomic-embed-text
+# 2. Ollama model (the embedder is built in: fastembed, no Ollama model)
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 
 # 3. PostgreSQL 16 + pgvector via Docker (databases io and io_test, user/pw io/io, :5432)
 docker compose up -d

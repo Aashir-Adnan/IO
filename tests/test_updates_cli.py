@@ -33,3 +33,15 @@ def test_update_localize_calls_split_local(config, monkeypatch):
     monkeypatch.setattr(lz, "split_local", lambda repo: {"backend": {"provider": "x"}})
     r = CliRunner().invoke(cli.app, ["update", "--localize"])
     assert r.exit_code == 0 and "config.local.toml" in r.output
+
+
+def test_update_check_on_an_installed_build_uses_releases(config, monkeypatch):
+    import io_assistant.updates.release as rel
+    info = rel.InstallInfo(kind="release", version="0.1.0", platform="linux-x86_64",
+                           manifest_url="m")
+    monkeypatch.setattr(cli, "load_config", lambda: config)
+    monkeypatch.setattr(rel, "read_install", lambda root: info)
+    monkeypatch.setattr(rel, "check_release", lambda i, url="": UpdateStatus(
+        kind="release", available=True, version="0.1.0", latest="0.2.0"))
+    r = CliRunner().invoke(cli.app, ["update", "--check"])
+    assert r.exit_code == 0 and "0.2.0" in r.output and "0.1.0" in r.output

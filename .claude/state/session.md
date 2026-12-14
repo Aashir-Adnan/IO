@@ -1,5 +1,19 @@
 # Current session
 
+## 2026-12-13 (night) — README + release installers (branch `claude/readme-and-installers-03cb42`)
+
+- Read `knowledge/packaging.md` + `skills/cut-release.md`. Design:
+  `docs/superpowers/specs/2026-12-13-release-installers-design.md`.
+- Built: Linux `.run`/`.tar.gz` wizard, Windows Inno Setup + `setup-deps.ps1`,
+  `.github/workflows/release.yml`, release-based updates
+  (`io_assistant/updates/release.py`), README rewrite with screenshots
+  (`docs/design/screenshots/`), local-first case 7 extended.
+- Linux verified locally end to end (install, launch, update rc1→rc2, uninstall).
+  Windows: not runnable here; CI compiles it once a branch/tag is pushed.
+- **Nothing pushed or tagged** — needs the user's yes (then `v0.1.0-rc1`).
+- Embedded Postgres (`pixeltable-pgserver`) evaluation was blocked by the
+  session permission policy; it's the top packaging backlog item.
+
 ## 2026-12-13 (evening) — agent in chat, launch, persona, UI (branch `feat/agent-writes-nexus-fast-start`)
 
 - Committed: `ced12d4` (phase 2 writes/undo, Linux launcher, Nexus, concurrent

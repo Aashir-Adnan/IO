@@ -159,6 +159,9 @@ Vendored static ES modules, no build step, **no CDN** (local-first —
 
 ## Packaging (Phase 2B)
 
+> **Release installers (2026-12-13) supersede this for distribution** — see
+> `knowledge/packaging.md`. The PyInstaller exe below is a dev-only build.
+
 - `scripts/make_icon.py` — `assets/io-logo.png` → `assets/io.ico`
   (16/32/48/64/128/256) + `assets/io-512.png`; both generated files are
   git-ignored. `make_icon(src, ico_out, png_out)`.

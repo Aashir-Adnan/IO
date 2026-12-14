@@ -73,3 +73,33 @@ def test_apply_spawns_updater_then_exits(config):
         r = c.post("/update/apply")
     assert r.status_code == 200 and r.json() == {"ok": True}
     assert spawned == [(Path("/repo"), "dev")] and exited == [1]
+
+
+def test_apply_release_install_downloads_then_exits(config):
+    st = UpdateStatus(kind="release", available=True, version="0.1.0", latest="0.2.0",
+                      asset={"name": "IO.run", "url": "u", "sha256": "x"})
+    c, app, spawned, exited = _client(config, st)
+    applied = []
+    app.state.apply_release = lambda u: applied.append(u)
+    with c:
+        body = c.get("/update").json()
+        assert body["kind"] == "release" and body["latest"] == "0.2.0"
+        r = c.post("/update/apply")
+    assert r.status_code == 200 and applied == [app.state.updater]
+    assert spawned == [] and exited == [1]
+
+
+def test_apply_release_failure_keeps_io_running(config):
+    from io_assistant.updates.release import ReleaseError
+
+    st = UpdateStatus(kind="release", available=True, latest="0.2.0", asset={"name": "x"})
+    c, app, _, exited = _client(config, st)
+
+    def boom(u):
+        raise ReleaseError("checksum mismatch for IO.run")
+
+    app.state.apply_release = boom
+    with c:
+        r = c.post("/update/apply")
+    assert r.status_code == 502 and "checksum" in r.json()["detail"]
+    assert exited == []
