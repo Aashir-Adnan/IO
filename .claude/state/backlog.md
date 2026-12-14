@@ -234,12 +234,14 @@
   "credential never stored by IO").
 
 ## Apply the chosen motion theme (lab done 2026-12-13, branch claude/motion-theme-demos-78ef03)
-- User leans Orbit + Kinetic type (2026-12-13). Recommendation in `docs/design/motion/README.md`:
-  Orbit for views/panels/lists, Kinetic for the status word, titles and clock weight.
+- **Decision (user, 2026-12-13): Kinetic type.** Requirements: Nexus never overlaps text,
+  and each view has its own distinct Nexus place (hero on home; one 120×48 header slot on
+  conversation/library/memory). The lab enforces both; see `docs/design/motion/README.md`.
 - Nexus app-wide: `BlackHole(..., {transparent: true})` + an event-horizon disc under the
   canvas (`frontend/lab/motion/stage.css` `#nexus .horizon`), so content falls into a hole
   instead of vanishing at a rectangle edge.
-- Files: lift `frontend/lab/motion/kit.js` + `orbit.js/.css` + `kinetic.js/.css`; replace
+- Files: lift `frontend/lab/motion/kit.js` + `kinetic.js/.css` (and the `.nexus-slot` /
+  `#nexus .horizon` rules from `stage.css`); replace
   `#view.leaving/.entering` in `frontend/app.css`; panel open/close in
   `components/settings.js`; state changes from `progress.personaMode` (deterministic turn
   stages only, never the model); Nexus hosts in `views/` (home + conversation header).

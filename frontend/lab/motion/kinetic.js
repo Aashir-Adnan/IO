@@ -42,7 +42,7 @@ export default {
   thinking: [..."thinking"].map((c, i) => `<b style="--i:${i}">${c}</b>`).join(""),
   spec: [
     ["Easing", "expo-out cubic-bezier(.16,1,.3,1); weight 820 → rest on letters"],
-    ["View", "old rows lift out 200 ms; new rows rise 22 px, 460 ms by tier; the title cascades letter by letter, 14 ms apart"],
+    ["View", "old rows lift out (200 ms); Nexus flies over the empty screen (480 ms); new rows rise 22 px as it lands, by tier; the title cascades letter by letter, 14 ms apart. Nexus never crosses text"],
     ["State", "status word re-cascades; waves (weight 300 ↔ 800) while thinking or searching; weight follows voice level while listening; clock weight 200 / 300 / 500 by state"],
     ["Panel", "slides in 360 ms; heading cascades; rows rise"],
     ["List", "rows rise 22 px, 30 ms stagger"],
@@ -50,6 +50,8 @@ export default {
     ["Reduced", "no letter motion; weights change instantly; 150 ms fades"],
   ],
 
+  // Nexus never crosses text: old rows lift out first, Nexus flies over an
+  // empty screen, and the new rows rise only once it has landed.
   async view(ctx, to) {
     const from = ctx.viewEl(ctx.view);
     await stagger(tiers(from).all, [{ transform: "none", opacity: 1 }, { transform: "translateY(-14px)", opacity: 0 }],
@@ -57,10 +59,12 @@ export default {
     ctx.swap(to);
     const next = ctx.viewEl(to);
     const { t1, t2, t3, t4 } = tiers(next);
+    const LAND = 330;   // Nexus is fully home (expo-out, 480 ms) before any text appears
     await Promise.all([
       ctx.flyNexus({ duration: 480, easing: OUT }),
-      rise(t1, { step: 0 }), rise(t2, { delay: 60, step: 0 }), rise(t3, { delay: 120, step: 0 }), rise(t4, { delay: 160, step: 30 }),
-      cascadeTitle(next, 80),
+      rise(t1, { delay: LAND, step: 0 }), rise(t2, { delay: LAND + 50, step: 0 }),
+      rise(t3, { delay: LAND + 100, step: 0 }), rise(t4, { delay: LAND + 130, step: 30 }),
+      cascadeTitle(next, LAND + 60),
     ]);
   },
 

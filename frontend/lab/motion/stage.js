@@ -61,7 +61,12 @@ function setBox(b) {
   Object.assign(layer.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
   layer.dataset.size = b.w > 260 ? "lg" : "sm";
 }
-function placeNexus() { const b = slotBox(); if (b) { settle(layer); layer.style.transform = ""; setBox(b); } }
+// A view with no .nexus-slot hides Nexus rather than leaving it over content.
+function placeNexus() {
+  const b = slotBox();
+  layer.style.visibility = b ? "" : "hidden";
+  if (b) { settle(layer); layer.style.transform = ""; setBox(b); }
+}
 
 // Fly Nexus from its current box to the current view's slot. During the
 // flight the canvas renders at the LARGER of the two boxes and is scaled by

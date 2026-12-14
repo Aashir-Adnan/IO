@@ -124,7 +124,33 @@ fast, deterministic replies feeling instant:
 - Instrument and Kinetic are the best at making speed *visible*: snappy
   220 ms changes, and a decode or cascade that finishes as the text lands.
 
-## Recommendation
+## Decision (user, 2026-12-13): Kinetic type
+
+The user compared Orbit and Kinetic side by side (`frontend/lab/compare.html`)
+and chose **Kinetic type**, with two requirements, both now met in the lab:
+
+1. **Nexus never overlaps text.** Every view has its own Nexus place
+   (`.nexus-slot`): home is the hero, left of the clock with the status word
+   under it; conversation, library and memory share one compact size
+   (120×48) at the start of their header row, beside the title. A view without a
+   slot hides Nexus instead of leaving it over content. On a view change the
+   old rows lift out first, Nexus flies over an empty screen (480 ms
+   expo-out), and the new rows rise only after it lands (330 ms in).
+2. **Placements are distinct.** No text box intersects Nexus's box or its
+   status label, checked by script in every view × every state (listening,
+   thinking, researching, speaking, standby) and on every frame of 12 view
+   flights between all view pairs. Result below.
+
+**Result (2026-12-13, Kinetic type):** 20 view × state combinations and 12 view
+flights (every pair of views, both directions), plus the Account panel opening
+and closing in each: **0 overlaps** between Nexus or its status label and any
+visible text (opacity ≥ 0.08). Before the fix, Library and Memory had no Nexus
+place, so it stayed at the conversation header's position over their titles.
+
+What carries over from Orbit: nothing in the motion. The transparent Nexus and
+event-horizon disc stay app-wide.
+
+## Earlier recommendation (before the decision)
 
 **Orbit for space, Kinetic type for words, together, with the transparent
 Nexus and horizon.** The user liked both, and they don't overlap: Orbit owns
