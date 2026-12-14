@@ -1353,3 +1353,51 @@ a:hover { color: var(--color-accent-300); }
 /* views with a left rail keep its bottom clear for the Account button */
 .convo-side { padding-bottom: 62px; }
 .al-own + .al-mail:not(:empty) { margin-top: 6px; }
+
+/* ── Account → Import (components/importer.js) ───────────────────────── */
+.settings-import > .settings-note:first-child { margin: 0 0 14px; line-height: 1.5; }
+.imp-help { border-top: 1px solid var(--hair); padding: 9px 0; font-size: 13px; color: var(--ink-2); }
+.imp-help:last-child { border-bottom: 1px solid var(--hair); }
+.imp-help summary { cursor: pointer; color: var(--ink); font-family: var(--font-body); list-style: none; }
+.imp-help summary::-webkit-details-marker { display: none; }
+.imp-help summary::before { content: "+"; display: inline-block; width: 16px; color: var(--color-accent-400); }
+.imp-help[open] summary::before { content: "−"; }
+.imp-help ol { margin: 8px 0 4px; padding-left: 34px; line-height: 1.5; }
+.imp-help li + li { margin-top: 4px; }
+.imp-drop {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  margin: 16px 0 4px; padding: 26px 16px; border-radius: var(--radius-lg);
+  border: 1px dashed var(--hair-strong); background: var(--fill-2);
+  cursor: pointer; text-align: center; transition: border-color .15s, background .15s;
+}
+.imp-drop strong { font: 500 13px/1.2 var(--font-heading); color: var(--ink); }
+.imp-drop span { font-size: 12px; color: var(--ink-3); }
+.imp-drop:hover, .imp-drop:focus-visible, .imp-drop.over {
+  border-color: var(--color-accent-600); background: var(--fill-strong); outline: none;
+}
+.imp-drop.disabled { opacity: .45; pointer-events: none; }
+.imp-note { margin-top: 10px; }
+.imp-job { margin-top: 14px; }
+.imp-bar { height: 4px; margin: 10px 0 4px; border-radius: 999px; background: var(--fill-strong); overflow: hidden; }
+.imp-bar i { display: block; height: 100%; background: var(--color-accent-600); transition: width .3s; }
+.imp-preview { margin: 12px 0 4px; }
+.imp-sum { margin: 0 0 10px; font: 500 14px/1.35 var(--font-heading); color: var(--ink); }
+.imp-sens { border-bottom: 1px solid var(--hair); margin-bottom: 6px; }
+.imp-group { padding: 6px 0; border-bottom: 1px solid var(--hair); }
+.imp-group summary {
+  cursor: pointer; list-style: none; display: flex; justify-content: space-between;
+  font: 500 9.5px/2 var(--font-heading); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--color-accent-400);
+}
+.imp-group summary::-webkit-details-marker { display: none; }
+.imp-group summary span { color: var(--ink-3); letter-spacing: 0; }
+.imp-list { display: flex; flex-direction: column; padding: 4px 0 6px; max-height: 260px; overflow-y: auto; }
+.imp-item {
+  display: flex; align-items: baseline; gap: 9px; padding: 5px 2px;
+  font-size: 13px; color: var(--ink); cursor: pointer; border-radius: 6px;
+}
+.imp-item:hover { background: var(--hover); }
+.imp-item input { accent-color: var(--color-accent-600); flex: none; transform: translateY(2px); }
+.imp-item span { flex: 1; min-width: 0; }
+.imp-item em { flex: none; font-style: normal; font-size: 11px; color: var(--ink-3); }
+.imp-item.off { opacity: .45; cursor: default; }

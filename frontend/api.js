@@ -106,6 +106,22 @@ export function Api(base = "") {
         method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(changes),
       }));
     },
+    async importHelp() { return j(await fetch(`${b}/import/help`)); },
+    async imports() { return j(await fetch(`${b}/imports`)); },
+    async importUpload(file) {
+      const fd = new FormData();
+      fd.append("file", file, file.name);
+      return j(await fetch(`${b}/import`, { method: "POST", body: fd }));
+    },
+    async importPreview(id) { return j(await fetch(`${b}/import/${id}/preview`)); },
+    async importCommit(id, body) {
+      return j(await fetch(`${b}/import/${id}/commit`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+    },
+    async importCancel(id) { return j(await fetch(`${b}/import/${id}/cancel`, { method: "POST" })); },
+    async importResume(id) { return j(await fetch(`${b}/import/${id}/resume`, { method: "POST" })); },
+    async importUndo(id) { return j(await fetch(`${b}/import/${id}/undo`, { method: "POST" })); },
     async update(refresh = false) { return j(await fetch(`${b}/update${refresh ? "?refresh=1" : ""}`)); },
     async applyUpdate() { return j(await fetch(`${b}/update/apply`, { method: "POST" })); },
 

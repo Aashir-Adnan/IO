@@ -8,6 +8,7 @@ import { mount as mountConversation } from "./views/conversation.js";
 import { mount as mountLibrary } from "./views/library.js";
 import { mount as mountRecords } from "./views/records.js";
 import { mount as mountTasks } from "./views/tasks.js";
+import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
 
 const VIEWS = {
@@ -211,6 +212,17 @@ window.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("settings-scrim"),
     ctx,
   );
+  // An AI export dropped anywhere (e.g. onto the chat) opens Account → Import
+  // with that file. The Import tab's own drop zone handles its drops itself.
+  window.addEventListener("dragover", (e) => {
+    if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault();
+  });
+  window.addEventListener("drop", (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files[0];
+    if (!f || e.defaultPrevented) return;
+    e.preventDefault();
+    if (looksLikeExport(f.name)) settings.openImport(f);
+  });
   ws = api.connectWs((frame) => {
     if (frame.type === "_open") store.set({ connection: "connected" });
     else if (frame.type === "_close") store.set({ connection: "disconnected" });
