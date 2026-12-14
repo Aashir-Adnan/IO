@@ -25,6 +25,8 @@ const IDS = Object.keys(THEMES);
 const $ = s => document.querySelector(s);
 const io = $("#io"), layer = $("#nexus"), host = layer.querySelector(".nx-host");
 const params = new URLSearchParams(location.search);
+// ?embed: only the mock window, filling the frame (used by compare.html)
+if (params.has("embed")) document.body.classList.add("embed");
 const mq = matchMedia("(prefers-reduced-motion: reduce)");
 const STATUS = { standby: "Standby", listening: "Listening", thinking: "Thinking", researching: "Searching the web", speaking: "Replying" };
 

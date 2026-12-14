@@ -9,6 +9,7 @@ tokens, the real fonts and the real Nexus (`components/blackhole.js`).
   `/lab/motion.html?theme=orbit`. Arrow keys switch theme; 1–4 views,
   Q–T states, A panel, S tasks, L list, P tour. Reduced motion and
   slow ×4 are toggles.
+- **Orbit vs Kinetic, driven together:** `frontend/lab/compare.html` (one control bar, both screens).
 - **Frames without clicking:** `docs/design/motion/index.html` (screenshots
   from Qt WebEngine).
 - **Research:** `docs/superpowers/specs/2026-12-13-motion-themes-research.md`.
