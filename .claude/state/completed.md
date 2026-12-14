@@ -1,5 +1,11 @@
 # Completed (newest first)
 
+## 2026-12-13 — README rewrite + release installers, v0.1.0-rc3 pre-release
+Branch `claude/readme-and-installers-03cb42` (5b111e1, 5157699, c63c331).
+Linux `.run`/`.tar.gz` wizard + Windows Inno Setup installer, release workflow,
+release-based updates. https://github.com/Aashir-Adnan/IO/releases/tag/v0.1.0-rc3
+(Linux verified locally; Windows only compiled + uv-synced in CI.)
+
 ## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
 Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).
 - **Agent phase 2:** writes, per-run folder grants, pause/resume, undo

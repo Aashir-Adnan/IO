@@ -10,7 +10,8 @@
   (`docs/design/screenshots/`), local-first case 7 extended.
 - Linux verified locally end to end (install, launch, update rc1→rc2, uninstall).
   Windows: not runnable here; CI compiles it once a branch/tag is pushed.
-- **Nothing pushed or tagged** — needs the user's yes (then `v0.1.0-rc1`).
+- Pushed. **`v0.1.0-rc3` is the first published pre-release** (rc1: Inno `#13#10`
+  line-start bug; rc2: CI smoke-test path bug — both tags exist without a Release).
 - Embedded Postgres (`pixeltable-pgserver`) evaluation was blocked by the
   session permission policy; it's the top packaging backlog item.
 
