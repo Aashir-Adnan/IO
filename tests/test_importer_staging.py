@@ -207,3 +207,36 @@ def test_commit_twice_or_undo_uncommitted_refused(db, config):
     commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
     with pytest.raises(ValueError):
         commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+
+
+def test_grounding_drops_what_the_sentences_never_said():
+    from io_assistant.importer.staging import ground_to_lines
+    lines = [{"text": "My dog Rex is a labrador.", "at": None},
+             {"text": "My brother Ali's birthday is March 3.", "at": None}]
+    ext = {
+        "people": [{"name": "Ali", "aliases": [], "confidence": 0.9},
+                   {"name": "me", "aliases": [], "confidence": 0.9},
+                   {"name": "Zed", "aliases": [], "confidence": 0.9}],
+        "places": [], "occasions": [{"name": "Ali's birthday", "date_phrase": "March 3", "confidence": 0.8}],
+        "items": [{"name": "trash", "aliases": [], "confidence": 0.7},
+                  {"name": "dog", "aliases": [], "confidence": 0.7}],
+        "records": [
+            {"kind": "chore", "title": "take out trash", "items": ["trash"], "confidence": 0.9},
+            {"kind": "note", "title": "Rex the labrador", "items": ["dog"],
+             "people": ["me", "Zed"], "confidence": 0.9},
+        ],
+    }
+    out = ground_to_lines(ext, lines)
+    assert [p["name"] for p in out["people"]] == ["Ali"]
+    assert [i["name"] for i in out["items"]] == ["dog"]
+    assert [r["title"] for r in out["records"]] == ["Rex the labrador"]
+    assert out["records"][0]["people"] == []
+    assert out["occasions"][0]["name"] == "Ali's birthday"
+
+
+def test_fitness_is_not_sensitive_but_medical_is():
+    from io_assistant.importer.staging import is_sensitive
+    assert not is_sensitive({"domain": "health", "kind": "gym_session", "title": "cricket practice"})
+    assert is_sensitive({"domain": "health", "kind": "health_note", "title": "peanut allergy"})
+    assert is_sensitive({"domain": "finance", "kind": "note", "title": "paid for lunch"})
+    assert is_sensitive({"domain": "job", "kind": "note", "title": "salary is 90k"})

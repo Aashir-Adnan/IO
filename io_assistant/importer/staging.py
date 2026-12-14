@@ -29,13 +29,13 @@ from io_assistant.persist.writer import persist_store
 from io_assistant.resolve.dates import ground
 
 __all__ = [
-    "BackendUnavailable", "commit_job", "create_job", "job_summary",
+    "BackendUnavailable", "commit_job", "create_job", "ground_to_lines", "is_sensitive",
+    "job_summary",
     "next_pending_batch", "preview", "run_batch", "undo_job",
 ]
 
 ACTIVE = ("running", "paused")
 _TODO_KINDS = {"task", "chore"}
-_SENSITIVE_DOMAINS = {"health", "finance"}
 _SENSITIVE = re.compile(
     r"\b(?:diagnos\w*|medicat\w*|medicine|prescri\w*|therap\w*|depress\w*|anxiety|"
     r"adhd|autis\w*|bipolar|cancer|diabet\w*|asthma|illness|disease|disorder|"
@@ -134,7 +134,7 @@ def run_batch(session, backend, job: m.ImportJob, batch: m.ImportBatch) -> None:
 
 
 def record_batch(session, job, batch, dump, calls, err) -> None:
-    batch.extraction = dump
+    batch.extraction = ground_to_lines(dump, batch.lines) if dump is not None else None
     batch.status = "done" if dump is not None else "failed"
     batch.error = err
     job.done_batches = (job.done_batches or 0) + 1
@@ -172,10 +172,60 @@ def _rec_text(rec: dict) -> str:
 
 
 def is_sensitive(rec: dict) -> bool:
-    if normalize_domain(rec.get("domain")) in _SENSITIVE_DOMAINS:
+    """Finance is always sensitive. IO's `health` domain also holds fitness
+    (gym sessions, cricket), so there a medical/money word decides."""
+    if normalize_domain(rec.get("domain")) == "finance":
         return True
     return bool(_SENSITIVE.search(" ".join(
         [rec.get("kind") or "", rec.get("title") or "", rec.get("body") or ""])))
+
+
+_SELF = {"me", "i", "myself", "user", "the user", "speaker", "the speaker", "you", "self"}
+
+
+def _grounded(name: str, words: set[str], text: str) -> bool:
+    n = (name or "").strip().lower()
+    if not n:
+        return False
+    if n in text:
+        return True
+    return bool(_words(n) & words)
+
+
+def ground_to_lines(ext: dict, lines: list[dict]) -> dict:
+    """Hallucination guard, deterministic: keep only what the batch's own
+    sentences support. An entity must share a word with them; a record
+    must too (its title/body). The speaker ("me", "I") is never a person.
+    Names dropped here are also taken out of every record's links."""
+    text = "\n".join(ln["text"] for ln in lines).lower()
+    words = _words(text)
+    out = dict(ext)
+    gone: set[tuple[str, str]] = set()
+    for attr in ("people", "places", "items", "occasions"):
+        kept = []
+        for e in ext.get(attr, []) or []:
+            name = e.get("name") or ""
+            if (attr == "people" and name.strip().lower() in _SELF) or not _grounded(name, words, text):
+                gone.add((attr, name.lower()))
+                continue
+            kept.append(e)
+        out[attr] = kept
+    recs = []
+    for r in ext.get("records", []) or []:
+        if not (_words((r.get("title") or "") + " " + (r.get("body") or "")) & words):
+            continue
+        r = dict(r)
+        for attr in ("people", "places", "items", "occasions"):
+            r[attr] = [n for n in r.get(attr, []) or []
+                       if (attr, n.lower()) not in gone
+                       and not (attr == "people" and n.strip().lower() in _SELF)
+                       and _grounded(n, words, text)]
+        if r.get("assigned_by") and (r["assigned_by"].strip().lower() in _SELF
+                                     or not _grounded(r["assigned_by"], words, text)):
+            r["assigned_by"] = None
+        recs.append(r)
+    out["records"] = recs
+    return out
 
 
 def _done_batches(session, job_id: int) -> list[m.ImportBatch]:
