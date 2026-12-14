@@ -14,7 +14,7 @@ export function syncMessage(s, now = Date.now() / 1000) {
   if (!s) return { ...NONE, text: "Sync is unavailable.", state: "off", where: "" };
   if (!s.enabled) {
     return { ...NONE, state: "off", where: "",
-      text: "Sync is off. Turn it on in config.local.toml ([sync] enabled = true)." };
+      text: "Sync is off. Turn it on in IO configuration." };
   }
   const folder = s.mode === "folder";
   const where = folder ? "Through a shared folder" : "Through your Google Drive";

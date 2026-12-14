@@ -45,8 +45,7 @@ function mountUpdates(box, ctx) {
     const when = u && u.checked_at ? new Date(u.checked_at * 1000).toLocaleString() : "not yet";
     const subjects = ((u && u.subjects) || []).map((s) => `<li>${esc(s)}</li>`).join("");
     box.innerHTML = `
-      <p class="settings-note">${where}last checked ${esc(when)}</p>
-      <p class="settings-note upd-msg">${esc(m.text)}</p>
+      <p class="settings-note upd-msg" title="${where}last checked ${esc(when)}">${esc(m.text)}</p>
       ${subjects ? `<ul class="upd-list">${subjects}</ul>` : ""}
       ${m.blocked ? `<p class="settings-note">${esc(m.blocked)}</p>` : ""}
       ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
@@ -152,7 +151,7 @@ export function Settings(el, scrim, ctx) {
             <span>Speak replies aloud</span>
             <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
           </label>
-          <p class="settings-note">${s.voiceOk ? "Voice ready." : esc(s.voiceReason || "Voice model downloads on first use.")}</p>
+          ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Voice model downloads on first use.")}</p>`}
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Account &amp; sync</div>

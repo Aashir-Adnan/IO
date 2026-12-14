@@ -27,7 +27,7 @@ export function mountAlerts(el, ctx, { size = "M" }) {
         return;
       }
       mail.innerHTML = `<button class="w-link" type="button" data-act="connect" title="Unread important mail: sender and subject only">Connect Gmail</button>
-        ${g.error ? `<p class="w-note bad">${esc(g.error)}</p>` : ""}`;
+        ${g.error ? `<p class="w-note bad" title="${esc(g.error)}">Couldn't connect</p>` : ""}`;
       mail.querySelector('[data-act="connect"]').onclick = async () => {
         await ctx.api.gmailConnect().catch(() => {});
         const t = setInterval(async () => {
@@ -38,7 +38,8 @@ export function mountAlerts(el, ctx, { size = "M" }) {
       };
       return;
     }
-    if (g.error) { mail.innerHTML = `<p class="w-note">Mail: ${esc(g.error)}</p>`; return; }
+    // keep the card calm: one short line, the raw error only on hover
+    if (g.error) { mail.innerHTML = `<p class="w-note" title="${esc(g.error)}">Mail unavailable</p>`; return; }
     mail.innerHTML = g.items.length
       ? `<div class="al-h">Mail</div>` + g.items.map((m) => `<div class="al-row mail">
           <span class="al-ic">${icon("chatDots", { size: 15 })}</span>

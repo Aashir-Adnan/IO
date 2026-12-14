@@ -5,6 +5,9 @@ Branch `claude/fix-generic-fonts-dd6945`. Form controls and placeholders now
 inherit Sora (they were falling back to Arial, e.g. the folder-path input).
 Plain labels moved off IBM Plex Mono to Unbounded or Sora (the `.mono` class was
 renamed `.lbl`). The launch screen inlines Sora. See conventions.md "UI look".
+Then a readable type scale (labels 11px, text 12–15.5px at weight 400, looser
+line heights, ~30 sizes down to 8) and less clutter: raw errors, branch@sha,
+message counts and config-file hints moved to tooltips or dropped.
 
 ## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
 Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).

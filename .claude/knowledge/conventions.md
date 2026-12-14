@@ -54,3 +54,17 @@ to fit their content (`minmax(124px, auto)`); only the to-do list scrolls.
 - The launch screen (`runner.waiting_html()`, an `html=` page) can't load `/app/`
   fonts, so it inlines `Sora-VF.ttf` as a base64 `data:` `@font-face` (~150 KB).
   Unbounded is left out to stay under Qt's 2 MB `setHtml` limit.
+
+**Readable, calm type** (user, 2026-12-13: "not pixelated, not squished, each
+text presents itself; content minimal"). One scale, guarded by
+`test_type_is_large_enough_to_read`:
+- Labels: Unbounded 500 **11px**, tracking `.08em` (wide fonts need little).
+- Text: Sora **400** at 12 / 13 / 14 / 15.5px only; multi-line text at line-height
+  ≥ 1.4. No weight under 400 below 20px. Light weights (200/300) are for display
+  numerals only (clock, temperature).
+- `:root { color-scheme: dark; accent-color: var(--color-accent) }` so native
+  scrollbars and checkboxes match the theme.
+- Minimal content: show one short human line, and put technical detail (raw
+  errors, branch@sha, timestamps) in a `title` tooltip. Don't send the user to
+  config files when the IO configuration tab can do it. Leave counts and meta out
+  unless they help the user act.
