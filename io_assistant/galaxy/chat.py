@@ -60,6 +60,18 @@ _ATMO_UP = re.compile(r"\b(thicker atmosphere|more atmosphere|hazy|haze|misty|fo
                       r"denser atmosphere)\b", re.I)
 _ATMO_DOWN = re.compile(r"\b(no atmosphere|thin atmosphere|thinner atmosphere|"
                         r"less atmosphere|clear skies)\b", re.I)
+_DARKER = re.compile(r"\b(darker|deeper|moodier|duskier)\b", re.I)
+_LIGHTER = re.compile(r"\b(lighter|paler|brighter colou?rs?|lighten)\b", re.I)
+_VIVID = re.compile(r"\b(vivid|more vivid|saturated|bolder|bold|punchier|more colou?rful|neon)\b", re.I)
+_MUTED = re.compile(r"\b(muted|duller|desaturated|subdued|washed out|less colou?rful|greyer|grayer)\b", re.I)
+_PASTEL = re.compile(r"\b(pastel|softer colou?rs?)\b", re.I)
+# (lightness ×/+, saturation +) per tone word — a lookup, not a model call
+_TONES = ((_PASTEL, 0.14, -0.25), (_DARKER, -0.14, 0.0), (_LIGHTER, 0.12, 0.0),
+          (_VIVID, 0.0, 0.22), (_MUTED, 0.0, -0.25))
+SURFACE_PHRASE = {
+    "rocky": "rocky", "gas": "a gas giant", "ice": "icy", "desert": "a desert world",
+    "ocean": "an ocean world", "lava": "volcanic", "crystal": "crystalline", "verdant": "lush and green",
+}
 _RESET = re.compile(r"\b(reset|default|defaults|original|undo)\b|back to (normal|how it was)", re.I)
 
 _WARM_HUE, _COOL_HUE = 0.07, 0.62
@@ -157,6 +169,18 @@ def keyword_patch(text: str, current: dict) -> dict:
             "rings": {"color": _rotate(base["rings"]["color"], target)},
         })
 
+    for rx, dl, ds in _TONES:
+        if rx.search(t):
+            base = _merge(current, patch)
+
+            def tone(c, dl=dl, ds=ds):
+                h, l, s_ = hex_to_hls(c)
+                return hls_to_hex(h, l + dl, s_ + ds)
+            patch = _merge(patch, {
+                "palette": {k: tone(v) for k, v in base["palette"].items()},
+                "atmosphere": {"color": tone(base["atmosphere"]["color"])},
+            })
+            break
     if _RINGS.search(t):
         patch = _merge(patch, {"rings": {"enabled": not _RINGS_OFF.search(t)}})
     g = current.get("glow", 0.4)
@@ -192,7 +216,7 @@ def describe(text: str, old: dict, new: dict) -> str:
     """What changed, in a few words (deterministic, for the reply)."""
     bits = []
     if new["surface"] != old["surface"]:
-        bits.append(f"a {new['surface']} world")
+        bits.append(SURFACE_PHRASE.get(new["surface"], new["surface"]))
     if new["palette"] != old["palette"]:
         names = [c.lower() for c in _COLOR_RE.findall(text or "")]
         if names:
@@ -201,6 +225,9 @@ def describe(text: str, old: dict, new: dict) -> str:
             bits.append("warmer")
         elif _COOL.search(text or ""):
             bits.append("cooler")
+        elif any(rx.search(text or "") for rx, _, _ in _TONES):
+            word = next(m.group(0).lower() for rx, _, _ in _TONES if (m := rx.search(text or "")))
+            bits.append(word if word.endswith(("er", "ed")) or " " in word else f"more {word}" if word in ("vivid", "saturated") else word)
         elif not bits:
             bits.append("recoloured")
     if new["rings"]["enabled"] != old["rings"]["enabled"]:

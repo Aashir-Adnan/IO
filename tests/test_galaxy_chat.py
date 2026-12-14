@@ -139,8 +139,8 @@ def test_chat_blue_changes_the_family_planet(orch, fake_backend, tmp_path):
     card = r.cards[0]
     assert card.type == "galaxy_theme" and card.planet == "family"
     assert card.theme == t
-    assert "propose_theme" in fake_backend.calls
-    assert "decide" not in fake_backend.calls and "route" not in fake_backend.calls
+    # the parser understood it: no model call at all (rules/llm-boundaries.md)
+    assert fake_backend.calls == []
 
 
 @requires_db
@@ -157,9 +157,13 @@ def test_chat_model_proposal_is_clamped_and_applied(orch, fake_backend, tmp_path
 
 
 @requires_db
-def test_chat_explicit_words_beat_the_model(orch, fake_backend, tmp_path):
+def test_chat_parser_handles_it_so_the_model_is_never_asked(orch, fake_backend, tmp_path):
     fake_backend.set_theme({"palette": {"primary": "#00ff00"}, "surface": "lava"})
-    orch.handle("make the family planet blue")
+    for text in ("make the family planet blue", "make the friends planet warmer",
+                 "give places a desert look", "add rings to the work planet",
+                 "make the family planet glow more"):
+        orch.handle(text)
+    assert "propose_theme" not in fake_backend.calls
     t = _store(tmp_path).resolved("family")
     assert t["palette"]["primary"] == NAMED_COLORS["blue"]
     # a colour request doesn't change the kind of world; the model may only
@@ -175,11 +179,13 @@ def test_chat_model_may_change_surface_when_asked_for_a_look(orch, fake_backend,
 
 
 @requires_db
-def test_chat_model_failure_falls_back_to_keywords(orch, fake_backend, tmp_path):
+def test_chat_model_failure_changes_nothing(orch, fake_backend, tmp_path):
     from io_assistant.backend.interface import BackendParseError
     fake_backend.set_theme(BackendParseError("junk"))
-    orch.handle("give places a desert look")
-    assert _store(tmp_path).resolved("places")["surface"] == "desert"
+    r = orch.handle("make the family planet look like a sunset")
+    assert "propose_theme" in fake_backend.calls
+    assert _store(tmp_path).resolved("family") == default_theme("family")
+    assert r.cards == []
 
 
 @requires_db
@@ -228,3 +234,22 @@ def test_theme_planet_capability_in_combined_mode(orch, fake_backend, tmp_path):
                            captured_at=local_now(), now=local_now(), history=None)
     assert _store(tmp_path).resolved("family")["palette"]["primary"] == NAMED_COLORS["red"]
     assert res.cards[0].planet == "family"
+
+
+@pytest.mark.parametrize("text,check", [
+    ("make the work planet darker", lambda h0, h1: h1[1] < h0[1] - 0.05),
+    ("make the work planet lighter", lambda h0, h1: h1[1] > h0[1] + 0.05),
+    ("make the work planet more vivid", lambda h0, h1: h1[2] > h0[2] + 0.05),
+    ("make the work planet muted", lambda h0, h1: h1[2] < h0[2] - 0.05),
+    ("make the work planet pastel", lambda h0, h1: h1[1] > h0[1] and h1[2] < h0[2]),
+])
+def test_keyword_tone_adjectives(text, check):
+    cur = default_theme("work")
+    p = C.keyword_patch(text, cur)
+    assert check(hex_to_hls(cur["palette"]["primary"]), hex_to_hls(p["palette"]["primary"]))
+
+
+def test_describe_is_a_template():
+    old = default_theme("family")
+    new = {**old, "surface": "ice", "rings": {**old["rings"], "enabled": True}}
+    assert C.describe("give family an icy look with rings", old, new) == "icy and ringed"

@@ -234,8 +234,7 @@
   "credential never stored by IO").
 
 ## Galaxy map follow-ups (2026-12-13, branch claude/galaxy-memory-map-9cd94c)
-- Measure GPU busy% (rc6_residency_ms) with the galaxy view open, idle + orbiting — not done yet.
-- Write `.claude/knowledge/galaxy-map.md` (spec: docs/superpowers/specs/2026-12-13-galaxy-map-design.md).
-- Run the full suite (only the galaxy tests + frontend asset/smoke were run).
+- A focused planet at idle costs ~+5 GPU points (it fills much of the screen at 8 fps). Try 4 fps or a lower pixel budget when idle and focused.
+- Show the WS `error` frame in the conversation view too (galaxy handles it; conversation still ignores it).
 - Crystal preset facets look blocky up close; soften.
 - Planets with large moon shells can overlap neighbours; scale spiral spacing by outer orbit.

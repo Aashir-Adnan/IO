@@ -49,7 +49,7 @@ def test_galaxy_get_put_delete(config, fake_backend, db, tmp_path):
 @requires_db
 def test_restyle_through_chat_returns_a_galaxy_card(config, fake_backend, db, tmp_path):
     config.ui.galaxy_themes = str(tmp_path / "galaxy.json")
-    fake_backend.set_theme({"glow": 0.9})
+    fake_backend.set_theme({"glow": 0.9})     # never asked: the parser handles "blue"
     app = _app(config, fake_backend, db, tmp_path)
     with TestClient(app) as c:
         r = c.post("/utterance", json={"text": "make the family planet blue", "source": "text"})
@@ -57,7 +57,8 @@ def test_restyle_through_chat_returns_a_galaxy_card(config, fake_backend, db, tm
         body = r.json()
         assert body["cards"][0]["type"] == "galaxy_theme"
         assert body["cards"][0]["planet"] == "family"
-        assert body["cards"][0]["theme"]["glow"] == 0.9
+        assert body["cards"][0]["theme"]["palette"]["primary"] == "#3b6cff"
+        assert body["text"] == "Done — the Family planet is now blue."
         g = c.get("/galaxy").json()
     fam = next(p for p in g["planets"] if p["id"] == "family")["theme"]
-    assert fam["glow"] == 0.9 and fam["palette"]["primary"] == "#3b6cff"
+    assert fam["glow"] == default_theme("family")["glow"] and fam["palette"]["primary"] == "#3b6cff"

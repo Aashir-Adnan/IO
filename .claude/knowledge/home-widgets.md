@@ -63,3 +63,6 @@ verified live** (only the `#tasks` view in a browser and the logic against a fak
 - Gmail: `GET /gmail` and `/gmail/important` carry `configured` (an OAuth client
   is set in `[sync]`) and keep the last sign-in `error` until the next try, so a
   failed Connect is never silent.
+
+
+The home ask bar also has a planet button that opens the galaxy view (`knowledge/galaxy-map.md`).

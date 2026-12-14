@@ -1,5 +1,14 @@
 # Completed (newest first)
 
+## 2026-12-13 — Galaxy map of memory (branch `claude/galaxy-memory-map-9cd94c`)
+- `GET /galaxy` (deterministic grouping), per-planet themes in a local JSON
+  store, and chat restyle ("make the family planet warmer") that is
+  parser-first with the model only as a clamped fallback. The view is raw
+  WebGL2 (`frontend/galaxy/`, `views/galaxy.js`).
+- Read `knowledge/galaxy-map.md`. Spec:
+  `docs/superpowers/specs/2026-12-13-galaxy-map-design.md`. Screenshots:
+  `docs/design/galaxy/`.
+
 ## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
 Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).
 - **Agent phase 2:** writes, per-run folder grants, pause/resume, undo

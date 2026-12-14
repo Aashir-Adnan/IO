@@ -160,40 +160,26 @@ title/body/date from the payload.
 - Routes: `GET /galaxy` (resolved themes inline), `PUT /galaxy/theme/{id}`
   (strict `Theme`), `DELETE /galaxy/theme/{id}` (reset to default).
 
-## 4. Changing a theme through IO (chat)
+## 4. Changing a theme through IO (chat): deterministic first
 
-The model may only **propose** values. Python decides the target planet,
-validates, clamps and writes.
+Project rule (`rules/llm-boundaries.md`, "Deterministic first"): whatever a
+regex, lookup table, template or Python function can do never goes through
+the model. For the galaxy that means:
 
-1. **Routing, no model.** `galaxy/chat.py::theme_precheck(text)`: the turn
-   mentions a planet/galaxy (or a known planet label with "look/theme/colour/
-   rings/glow") together with a style verb or adjective (make, turn, give,
-   change, set, colour, warmer, cooler, brighter, rings, glow, look, theme…)
-   and is not a question. Runs in `Orchestrator._handle_in_session` before
-   planning, like the web and completion pre-checks, so it works in split
-   mode (the local default, which has no action steps). In combined mode the
-   decide prompt also gets a `theme_planet` capability (`actions/registry.py`),
-   dispatched to the same handler.
-2. **Target, deterministic.** `match_planet(text, planets)` scores planet
-   labels, ids and synonyms ("family", "my family", "places", "work", a
-   collection's name/synonyms, a domain) against the utterance. No match ⇒
-   IO asks which planet, listing them. The galaxy view rewrites "this
-   planet" to the selected planet's label before sending.
-3. **Proposal, model (planning role).** `backend.propose_theme(request,
-   planet_label, current_theme, presets)` returns a JSON patch. Prompt:
-   `prompts/theme.txt`. `FakeBackend.set_theme` in tests.
-4. **Deterministic layer.** `keyword_patch(text, current)` understands colour
-   names, preset words (desert/sand/dune → desert, ice/frozen → ice, fire →
-   lava…), warmer/cooler (a hue shift computed in Python), brighter/dimmer
-   glow, add/remove rings, reset. Explicit words win over the model's values,
-   so "make it blue" is always blue even if a small model wanders.
-5. `clamp_patch` → `apply_patch` → save → reply "Done — the Family planet
-   is now warmer." plus a `galaxy_theme` card (swatch + "Open galaxy"). The
-   frontend fires `io:galaxy-theme`, and an open galaxy view re-reads themes
-   and blends to the new look.
+| Step | How | Model? |
+|---|---|---|
+| Is this a restyle? | `galaxy/chat.py::theme_precheck`: regexes for a planet/galaxy word or a known planet name + a look word + a request verb, and not a question or a note. Runs before planning, so the planner is skipped too. | no |
+| Which planet? | `match_planet`: longest hit among planet labels, ids and synonyms (core planets, collection names and synonyms, domains). No hit ⇒ a template asks which one. The view rewrites "this planet" to the selected planet. | no |
+| What to change? | `keyword_patch`: lookup tables for ~50 colour names, 8 presets with ~60 synonyms (sand/dune → desert, icy/frozen → ice, fire/volcanic → lava…), warmer/cooler (a hue rotation in Python), darker/lighter/vivid/muted/pastel (HLS shifts), rings on/off, glow up/down/off, atmosphere thicker/thinner, reset. | no |
+| Fallback | Only if `keyword_patch` finds nothing ("make it look like a sunset"): **one** structured call, `backend.propose_theme` (`prompts/theme.txt`, JSON only), then `clamp_patch` whitelists and clamps every value. It may change the surface only when the request is about the look. A failure changes nothing and IO says what it can change. | one call, rare |
+| Reply | Templates: "Done — the Family planet is now blue." built by `describe()` from the before/after theme. | no |
+| Grouping, layout, search, picking | Python (`galaxy/build.py`) and JS (`frontend/galaxy/math.js`). | no |
 
-Model failures (parse error, timeout) fall back to the keyword patch; if
-that is empty too, IO says what it can change.
+Why any model call remains: open-ended aesthetic phrasings ("like a sunset",
+"moody autumn") have no finite table. The fallback keeps them working
+without the model ever choosing the planet, writing anything directly, or
+phrasing the reply. `FakeBackend.set_theme` covers it in tests, and a test
+asserts the common phrasings make no model call at all.
 
 ## 5. UI
 

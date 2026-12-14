@@ -608,8 +608,9 @@ class Orchestrator:
         return self._restyle_planet(named or text, text, planet_index(session))
 
     def _restyle_planet(self, target_text: str, text: str, planets: list[dict]):
-        """Python picks the planet, reads the explicit words, asks the model for
-        a *proposal*, clamps it, merges (explicit words win) and saves."""
+        """Python picks the planet and parses the request; the model is asked
+        for a *proposal* only when the parser finds nothing. Replies are
+        templates."""
         from io_assistant.galaxy import chat
         from io_assistant.galaxy.themes import PRESETS, apply_patch, clamp_patch
         from io_assistant.models_domain import GalaxyThemeCard
@@ -632,14 +633,19 @@ class Orchestrator:
                 intent_kind="ack",
             )
         _emit("Restyling", f"the {label} planet")
-        proposal: dict = {}
-        propose = getattr(self._backend, "propose_theme", None)
-        if propose is not None:
-            try:
-                proposal = clamp_patch(propose(text, label, current, list(PRESETS)))
-            except Exception:       # a bad or missing proposal: the words still count
-                proposal = {}
-        patch = chat.merge_patches(proposal, chat.keyword_patch(text, current), text)
+        # Deterministic first: the parser's table of colour, look and adjective
+        # words handles almost every request with no model call. Only when it
+        # finds nothing does the model get one small structured call, and
+        # Python clamps whatever comes back.
+        patch = chat.keyword_patch(text, current)
+        if not patch:
+            propose = getattr(self._backend, "propose_theme", None)
+            if propose is not None:
+                try:
+                    proposal = clamp_patch(propose(text, label, current, list(PRESETS)))
+                except Exception:       # a bad or missing proposal changes nothing
+                    proposal = {}
+                patch = chat.merge_patches(proposal, {}, text)
         new = apply_patch(current, patch) if patch else current
         if new == current:
             return HandleResult(
