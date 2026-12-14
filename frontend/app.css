@@ -1316,14 +1316,14 @@ a:hover { color: var(--color-accent-300); }
   color: var(--ink-2); background: none; transition: opacity .3s;
 }
 .gx-label b { font: 500 11.5px/1.2 var(--font-heading); letter-spacing: .01em; color: var(--ink); }
-.gx-label span { font: 400 11px/1 var(--font-body); color: var(--ink-3); }
+.gx-label span { font: 400 12px/1 var(--font-body); color: var(--ink-3); }
 .gx-label:hover b, .gx-label.on b { color: var(--color-accent-200, #ddd6fe); }
 .gx-tip {
   position: absolute; left: 0; top: 0; pointer-events: none; display: flex; flex-direction: column;
   padding: 6px 9px; border-radius: 8px; background: rgba(8, 6, 14, .82); border: 1px solid var(--hair);
 }
 .gx-tip b { font: 500 12.5px/1.25 var(--font-body); color: var(--ink); }
-.gx-tip span { font: 400 11px/1.3 var(--font-body); color: var(--ink-3); }
+.gx-tip span { font: 400 12px/1.3 var(--font-body); color: var(--ink-3); }
 .gx-head {
   position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 14px;
   padding: 20px 28px; pointer-events: none;
@@ -1421,7 +1421,7 @@ a:hover { color: var(--color-accent-300); }
 }
 .records-galaxy {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
-  color: var(--ink-2); background: var(--fill); font: 500 11px/1 var(--font-body);
+  color: var(--ink-2); background: var(--fill); font: 500 12px/1 var(--font-body);
 }
 .records-galaxy:hover { background: var(--fill-strong); color: var(--ink); }
 .card-galaxy_theme { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
@@ -1466,7 +1466,7 @@ a:hover { color: var(--color-accent-300); }
 .imp-group { padding: 6px 0; border-bottom: 1px solid var(--hair); }
 .imp-group summary {
   cursor: pointer; list-style: none; display: flex; justify-content: space-between;
-  font: 500 9.5px/2 var(--font-heading); letter-spacing: .14em; text-transform: uppercase;
+  font: 500 11px/2 var(--font-heading); letter-spacing: .14em; text-transform: uppercase;
   color: var(--color-accent-400);
 }
 .imp-group summary::-webkit-details-marker { display: none; }
