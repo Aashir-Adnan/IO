@@ -58,6 +58,19 @@ class Backend(Protocol):
         `files` entries: {"path","title","summary","excerpts": [str]}."""
         ...
 
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        """Write an email's text in the user's voice. Returns {"subject","body"}
+        (mail.model.parse_composed). Recipients, reply subject and sending are
+        Python's (mail/turn.py); the result is only ever shown for approval or
+        saved as a draft. Raises BackendParseError on bad JSON."""
+        ...
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        """Answer/summarise strictly from the given emails
+        ({"from","subject","date","body"})."""
+        ...
+
     def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
         """One round of the agent tool loop (io_assistant/agent/). `messages`
         is the neutral transcript (see agent/types.py); `tools` the ToolSpecs

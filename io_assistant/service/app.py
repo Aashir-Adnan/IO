@@ -480,6 +480,10 @@ def create_app(
     from io_assistant.widgets.gmail import GmailConnector
 
     app.state.gmail = GmailConnector(config)
+    try:
+        orchestrator.mail = app.state.gmail      # chat mail (mail/turn.py)
+    except AttributeError:
+        pass                                     # a test stand-in orchestrator
 
     @app.get("/gmail")
     def gmail_status():

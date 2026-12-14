@@ -196,6 +196,26 @@ class FakeBackend:
         return self._file_answer
 
 
+    def set_composed(self, d):
+        self._composed = d
+
+    def set_mail_summary(self, s):
+        self._mail_summary = s
+
+    def compose_mail(self, instruction, *, to_name, reply_to):
+        self.calls.append("compose_mail")
+        self.last_compose = (instruction, to_name, reply_to)
+        c = getattr(self, "_composed", None)
+        if isinstance(c, Exception):
+            raise c
+        return c or {"subject": "Hello", "body": instruction}
+
+    def summarize_mail(self, question, messages):
+        self.calls.append("summarize_mail")
+        self.last_mail = messages
+        return getattr(self, "_mail_summary", "summary")
+
+
 @pytest.fixture
 def fake_backend():
     return FakeBackend()
