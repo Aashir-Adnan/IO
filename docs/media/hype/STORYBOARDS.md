@@ -28,7 +28,7 @@ Taglines to pick from:
 | **Imagery** | IO's own ray-traced black hole (`frontend/components/blackhole.js`, variants nexus / gargantua / devourer), sparse star fields, real footage of the app (no mock-ups), and memories shown as small glowing text fragments. |
 | **Motion** | Slow orbital drift, then a sudden pull. Ease-in-cubic as things fall in; light bends round the horizon (lensing); hard cuts on the beat. Every shot has one moving idea. No spinning logos, no lens flares. |
 | **Sound** | A low drone that rises, sub-bass hits on the cuts, a rising synth swell into the title, then silence on "Nothing escapes." Generated for this video (no licensed music). The video still reads with the sound off. |
-| **Format** | 1920×1080 at 30 fps, 30–45 s, H.264 MP4. Also a looping WebM/webp cut for the README and a 1280×640 frame for GitHub's social preview. |
+| **Format** | 1920×1080 at 30 fps, **~20 s** (where attention holds; each storyboard below has a 20-second cut), H.264 MP4. Also a looping WebM/webp cut for the README and a 1280×640 frame for GitHub's social preview. |
 | **Don't** | Stock "hacker" imagery, padlock clip-art, fake UI, claims IO can't back up (it's local-first, not "unhackable"). |
 
 ---
@@ -47,6 +47,18 @@ Taglines to pick from:
 | 24–34 s | The disk resolves into IO's real home screen; cut to the real demo: "What's on my plate this week?" and the answer, ordered and bright. | Synth swell. |
 | 34–40 s | The black hole again, centred. **IO**, then "Your memory. Your machine." and "v0.1 · Windows · Linux". | Final sub hit, ring out. |
 
+**20-second cut (the one rendered, `io-hype.mp4`):**
+
+| Time | Picture | Text / sound |
+|---|---|---|
+| 0–2.5 s | Stars fade in; the black hole, small and far. | Drone. |
+| 2.5–7.5 s | Memory fragments drift in, bend and spiral into the disk while the camera pushes in. | Drone rises; a soft hit per fragment swallowed. |
+| 7.5–8 s | White-gold flash to black. | Big hit, then silence. |
+| 8–10.8 s | **NOTHING ESCAPES.** | Sub tail. |
+| 10.8–13 s | A byte stream heads for the edge of the frame and is bent back into the hole. `outbound: 0 bytes`. | Pulse. |
+| 13–16.8 s | The real app: "What's on my plate this week?" and the answer. | Swell. |
+| 16.8–20 s | End card: the black hole, **IO**, "Your memory. Your machine.", "v0.1 · Windows · Linux". | Final hit, ring out. |
+
 ## 2. Orbit
 
 *Knowledge as a solar system with you at the centre.* About 35 s.
@@ -58,6 +70,8 @@ Taglines to pick from:
 | 14–20 s | A question launches as a probe: "Where does Maya work now?" It slingshots past two planets. | Whoosh, beat drops in. |
 | 20–28 s | The probe returns and the answer lands in the real app: "Maya works at the city library." | Kick on the landing. |
 | 28–35 s | Pull back: the whole system is inside a black hole's dark circle. **Everything you know. Nowhere else.** Then **IO**. | Swell, cut to silence. |
+
+**20-second cut:** 0–4 s planets fall into orbit round you; 4–9 s moons label them; 9–13 s the probe question slingshots; 13–17 s the answer lands in the app; 17–20 s pull back into the black hole, **IO**.
 
 ## 3. Signal Lost
 
@@ -71,6 +85,8 @@ Taglines to pick from:
 | 18–24 s | `SIGNAL LOST.` Then the real IO window fades up over the radar. | Deep hit. |
 | 24–30 s | **Your data has its own gravity.** Then **IO**, "local-first assistant". | Ring out. |
 
+**20-second cut:** 0–4 s `TRACKING OUTBOUND SIGNALS`; 4–9 s three `…: none` sweeps; 9–13 s the signal curls into the hole; 13–16 s `SIGNAL LOST.` over the real app; 16–20 s tagline, **IO**.
+
 ## 4. Launch Sequence
 
 *The release itself, told as a countdown.* About 35 s, the most hyped of the five.
@@ -82,6 +98,8 @@ Taglines to pick from:
 | 12–16 s | **T-0.** White flash. | Silence. |
 | 16–26 s | Liftoff: the camera rushes through a star field into the black hole and out the other side into the real app. | Huge swell. |
 | 26–35 s | **IO v0.1** · "Windows · Linux" · "Download on GitHub". | Final hit. |
+
+**20-second cut:** 0–3 s installer checklist; 3–9 s five one-word feature cuts on the beat; 9–10 s T-0 flash; 10–16 s rush through the black hole into the app; 16–20 s **IO v0.1**, download.
 
 ## 5. Constellations
 
@@ -95,12 +113,33 @@ Taglines to pick from:
 | 26–34 s | The sky folds into the black hole; the real answer appears in the app. | Chord swells. |
 | 34–40 s | **Everything you know. Nowhere else.** Then **IO**. | Fade. |
 
+**20-second cut:** 0–5 s stars become memories; 5–10 s lines draw constellations; 10–14 s the question lights them in order; 14–17 s the sky folds into the black hole and the app answers; 17–20 s tagline, **IO**.
+
 ---
 
-## How it will be made
+## How it's made
 
-All rendering is local and scripted: one HTML/canvas scene per shot, plus IO's
-own WebGL black hole, rendered frame by frame on a virtual clock so every frame
-is deterministic. The real app footage comes from the same recorder as
-`docs/media/demo.webp`. The audio is synthesised with numpy, and ffmpeg muxes
-the result to MP4/WebM. No stock assets, no licensed music.
+The video (`io-hype.mp4`, 20 s, 1920×1080, 30 fps, sound) is fully
+scripted and local; there are no stock assets and no licensed music:
+
+- `scene.html` is the whole timeline: IO's own ray-traced black hole
+  (`frontend/components/blackhole.js`, the `gargantua` variant) plus
+  canvas-drawn stars, memory fragments, titles and the byte stream, and the
+  real app footage recorded for `docs/media/demo.webp`. It runs on a virtual
+  clock (`requestAnimationFrame` and `performance.now` are replaced), so every
+  frame is deterministic. Each frame is composited onto one canvas and POSTed
+  back as a PNG.
+- `render.py` serves the repo and the recording on 127.0.0.1, drives
+  headless QtWebEngine (WebGL on SwiftShader, so no GPU or display) and writes
+  `h00000.png`… (600 frames in about a minute).
+- `soundtrack.py` synthesises the score with numpy to the same cue times.
+
+```sh
+QT_QPA_PLATFORM=offscreen .venv/bin/python docs/media/hype/render.py --rec <dir from record_app.py> --out frames
+.venv/bin/python docs/media/hype/soundtrack.py sound.wav
+ffmpeg -framerate 30 -i frames/h%05d.png -i sound.wav -c:v libx264 -crf 20 -pix_fmt yuv420p \
+       -c:a aac -b:a 192k -movflags +faststart -shortest io-hype.mp4
+```
+
+`poster.jpg` and `../social-preview.png` (1280×640, for the GitHub repo's
+social preview setting) are the end-card frame.

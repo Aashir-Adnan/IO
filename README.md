@@ -11,6 +11,8 @@
 
 <img src="docs/media/demo.webp" width="860" alt="IO's home screen with a violet black hole, clock, to-do, weather and time-zone widgets. Someone types 'What's on my plate this week?'; IO searches its memory and answers with coffee with Maya, dry cleaning, car insurance and calling Mom, plus a card of the open tasks.">
 
+<sub>▶ <a href="docs/media/hype/io-hype.mp4"><b>Watch the 20-second launch film</b></a> · <i>Nothing escapes.</i></sub>
+
 </div>
 
 You tell IO things ("I had coffee with Maya, she just started at the library",
