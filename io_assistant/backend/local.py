@@ -179,6 +179,26 @@ class LocalBackend:
             raise BackendParseError(f"plan is not an object: {out!r}")
         return data
 
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        """A *proposed* galaxy-theme patch; io_assistant.galaxy.themes.clamp_patch
+        validates every value before anything is applied."""
+        out = self._chat(
+            "You propose a visual theme change. Output one JSON object and nothing else.",
+            _load_prompt("theme.txt").format(
+                presets=", ".join(presets), planet=planet,
+                current=json.dumps(current), request=request,
+            ),
+            json_mode=True,
+        )
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"theme is not an object: {out!r}")
+        return data
+
     def phrase(
         self, question: str, rows: list[dict], shape: AnswerShape,
         *, context: str | None = None,

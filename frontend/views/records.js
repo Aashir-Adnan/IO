@@ -23,6 +23,7 @@ export function mount(root, ctx) {
         <button class="records-back" aria-label="Back to chat">${icon("chatDots", { size: 18 })}</button>
         <h1>Memory</h1>
         <span class="records-count mono"></span>
+        <button class="records-galaxy" title="See it as a galaxy">${icon("planet", { size: 15 })}<span>Galaxy</span></button>
         <div class="records-filters"></div>
         <div class="records-collections"></div>
       </div>
@@ -30,6 +31,7 @@ export function mount(root, ctx) {
     </section>`;
 
   root.querySelector(".records-back").onclick = () => ctx.goto("conversation");
+  root.querySelector(".records-galaxy").onclick = () => ctx.goto("galaxy");
   const listEl = root.querySelector(".records-list");
   const filtersEl = root.querySelector(".records-filters");
   const collectionsEl = root.querySelector(".records-collections");

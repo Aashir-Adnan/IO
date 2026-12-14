@@ -36,6 +36,19 @@ export function renderCard(card, ctx) {
   el.className = "card card-" + card.type;
   el.dataset.type = card.type;
 
+  if (card.type === "galaxy_theme") {
+    const t = card.theme || {}, pal = t.palette || {};
+    el.innerHTML = `
+      <span class="gt-swatch" style="--a:${escape(pal.primary)};--b:${escape(pal.secondary)};--c:${escape(pal.accent)}"></span>
+      <span class="gt-t"><b>${escape(card.label)}</b><span>${escape(t.surface || "")}${t.rings && t.rings.enabled ? " · ringed" : ""}</span></span>
+      <button class="btn gt-open">Open galaxy</button>`;
+    el.querySelector(".gt-open").onclick = () => {
+      if (!ctx) return;
+      ctx.store.set({ galaxyFocus: card.planet });
+      ctx.goto("galaxy");
+    };
+    return el;
+  }
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
     const w = when(card.when || card.due);

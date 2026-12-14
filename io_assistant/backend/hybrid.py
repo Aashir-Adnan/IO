@@ -26,6 +26,11 @@ class HybridBackend:
     ) -> dict:
         return self._cloud.plan(question, now, context=context)
 
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        # a cosmetic proposal, clamped in Python: the local model is plenty
+        return self._local.propose_theme(request, planet, current, presets)
+
     def phrase(
         self, question: str, rows: list[dict], shape: AnswerShape,
         *, context: str | None = None,

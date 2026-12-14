@@ -58,6 +58,13 @@ class Backend(Protocol):
         `files` entries: {"path","title","summary","excerpts": [str]}."""
         ...
 
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        """Galaxy map: a *proposed* theme patch for one planet as JSON. Python
+        (galaxy.themes.clamp_patch) whitelists and clamps every value; the
+        planet itself was already chosen in Python. Raises BackendParseError."""
+        ...
+
     def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
         """One round of the agent tool loop (io_assistant/agent/). `messages`
         is the neutral transcript (see agent/types.py); `tools` the ToolSpecs

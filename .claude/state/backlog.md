@@ -232,3 +232,10 @@
   `decide_cases.json` are the shared conformance contract with the Python core.
   Open: on-device embedder, local store, API-key storage on device (amends
   "credential never stored by IO").
+
+## Galaxy map follow-ups (2026-12-13, branch claude/galaxy-memory-map-9cd94c)
+- Measure GPU busy% (rc6_residency_ms) with the galaxy view open, idle + orbiting — not done yet.
+- Write `.claude/knowledge/galaxy-map.md` (spec: docs/superpowers/specs/2026-12-13-galaxy-map-design.md).
+- Run the full suite (only the galaxy tests + frontend asset/smoke were run).
+- Crystal preset facets look blocky up close; soften.
+- Planets with large moon shells can overlap neighbours; scale spiral spacing by outer orbit.
