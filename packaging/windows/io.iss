@@ -124,8 +124,8 @@ begin
   if not Exec('powershell.exe', Params, ExpandConstant('{app}'), Show, ewWaitUntilTerminated, ResultCode) then
     MsgBox('Could not start the dependency setup (PowerShell).', mbError, MB_OK)
   else if (ResultCode <> 0) and not WizardSilent then
-    MsgBox('Installing IO''s Python environment failed. Check your internet connection and run this setup again.' +
-           #13#10#13#10 + 'Log: ' + ExpandConstant('{%USERPROFILE}\.local\share\io\setup.log'), mbError, MB_OK);
+    MsgBox('Installing IO''s Python environment failed. Check your internet connection and run this setup again.' + #13#10#13#10 +
+           'Log: ' + ExpandConstant('{%USERPROFILE}\.local\share\io\setup.log'), mbError, MB_OK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

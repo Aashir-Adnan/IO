@@ -51,3 +51,12 @@ def test_windows_scripts_are_ascii():
     """Windows PowerShell 5.1 reads BOM-less scripts as ANSI: keep them ASCII."""
     for p in (ROOT / "packaging" / "windows").iterdir():
         assert p.read_bytes().isascii(), p.name
+
+
+def test_inno_code_has_no_line_starting_with_a_char_literal():
+    """ISPP reads a line that starts with `#` as a preprocessor directive, so
+    `#13#10` must never begin a line (broke the v0.1.0-rc1 build)."""
+    import re
+
+    iss = (ROOT / "packaging" / "windows" / "io.iss").read_text().splitlines()
+    assert [l for l in iss if re.match(r"\s*#\d", l)] == []
