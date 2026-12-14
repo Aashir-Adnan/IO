@@ -1,4 +1,5 @@
 import { icon } from "../vendor/icons.js";
+import { panelIn, panelOut } from "../motion.js";
 import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
@@ -183,16 +184,26 @@ export function Settings(el, scrim, ctx) {
     mountUpdates(el.querySelector(".settings-updates"), ctx);
   }
 
+  // Kinetic-type motion (motion.js): slides in, the heading cascades, the
+  // sections rise; closing slides it back out.
+  let seq = 0;
   function open() {
+    seq++;
+    el.getAnimations().forEach((a) => a.cancel());
     render();
     el.hidden = false;
     scrim.hidden = false;
-    requestAnimationFrame(() => el.classList.add("in"));
+    el.classList.add("in");
+    panelIn(el);
   }
   function close() {
-    el.classList.remove("in");
+    const mine = ++seq;
     scrim.hidden = true;
-    setTimeout(() => { el.hidden = true; }, 180);
+    panelOut(el).then(() => {
+      if (mine !== seq) return;            // reopened meanwhile
+      el.classList.remove("in");
+      el.hidden = true;
+    });
   }
   function toggle() { el.hidden ? open() : close(); }
 

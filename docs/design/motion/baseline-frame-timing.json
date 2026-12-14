@@ -1,0 +1,65 @@
+[
+ {
+  "label": "view \u2192 conversation",
+  "frames": 71,
+  "fps": 59,
+  "worst": 33,
+  "jank": 2
+ },
+ {
+  "label": "view \u2192 library",
+  "frames": 73,
+  "fps": 60,
+  "worst": 17,
+  "jank": 0
+ },
+ {
+  "label": "view \u2192 records",
+  "frames": 74,
+  "fps": 61,
+  "worst": 17,
+  "jank": 0
+ },
+ {
+  "label": "view \u2192 standby",
+  "frames": 72,
+  "fps": 59,
+  "worst": 33,
+  "jank": 2
+ },
+ {
+  "label": "view \u2192 conversation",
+  "frames": 74,
+  "fps": 61,
+  "worst": 17,
+  "jank": 0
+ },
+ {
+  "label": "view \u2192 standby",
+  "frames": 73,
+  "fps": 60,
+  "worst": 33,
+  "jank": 1
+ },
+ {
+  "label": "Account panel open",
+  "frames": 48,
+  "fps": 59,
+  "worst": 50,
+  "jank": 1
+ },
+ {
+  "label": "Account panel close",
+  "frames": 37,
+  "fps": 62,
+  "worst": 17,
+  "jank": 0
+ },
+ {
+  "label": "status word: thinking",
+  "frames": 90,
+  "fps": 60,
+  "worst": 33,
+  "jank": 1
+ }
+]

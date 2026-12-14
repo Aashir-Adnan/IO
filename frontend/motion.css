@@ -1,0 +1,39 @@
+/* IO motion: the Kinetic-type theme (user decision 2026-12-13). JS side and
+   rationale: motion.js; design record: docs/design/motion/README.md.
+   Unbounded (wght 200–900) and Sora (100–800) are variable: the type's
+   weight is the motion. #win[data-persona] is set from deterministic turn
+   stages only (motion.js personaState), never by a model. */
+
+/* the Account panel moves by WAAPI (motion.js panelIn/panelOut), not CSS */
+.settings { transition: none; }
+
+/* letters split by motion.js (cascade, statusWord) */
+.k-l { display: inline-block; font-weight: inherit; }
+@keyframes k-wave {
+  0%, 100% { font-variation-settings: "wght" 300; }
+  30%      { font-variation-settings: "wght" 800; }
+}
+
+/* the status word: waves while IO thinks or searches … */
+.composer-status-txt:has(.k-l) { color: var(--ink-2); background: none; animation: none; }
+#win:is([data-persona="thinking"], [data-persona="researching"]) :is(.composer-status-txt, .askbar-live-label) .k-l {
+  animation: k-wave 1.3s cubic-bezier(.16,1,.3,1) infinite;
+  animation-delay: calc(var(--i) * 70ms);
+}
+/* … and its weight follows your voice while it listens */
+.askbar-live-label:has(.k-l) { direction: ltr; }
+#win[data-persona="listening"] .askbar-live-label .k-l {
+  font-variation-settings: "wght" calc(260 + var(--level, .3) * 620);
+  transition: font-variation-settings .1s linear;
+}
+
+/* the clock's weight follows the state */
+.standby-time { transition: font-variation-settings .9s cubic-bezier(.16,1,.3,1), opacity .6s; font-variation-settings: "wght" 300; }
+#win[data-persona="listening"] .standby-time { font-variation-settings: "wght" 200; opacity: .6; }
+#win:is([data-persona="thinking"], [data-persona="researching"]) .standby-time { font-variation-settings: "wght" 500; }
+#win[data-persona="speaking"] .standby-time { font-variation-settings: "wght" 400; }
+
+@media (prefers-reduced-motion: reduce) {
+  .k-l { animation: none !important; }
+  .standby-time, .askbar-live-label .k-l { transition: none !important; }
+}

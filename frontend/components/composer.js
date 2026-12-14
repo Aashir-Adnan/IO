@@ -1,4 +1,5 @@
 import { icon } from "../vendor/icons.js";
+import { statusWord } from "../motion.js";
 
 export function Composer(root, { onSend, onMic, compact = false, placeholder } = {}) {
   const el = document.createElement("div");
@@ -36,8 +37,8 @@ export function Composer(root, { onSend, onMic, compact = false, placeholder } =
   if (sendBtn) sendBtn.addEventListener("click", send);
 
   const setStatus = (text) => {
-    if (!text) { statusEl.hidden = true; statusTxt.textContent = ""; return; }
-    statusTxt.textContent = text;
+    if (!text) { statusEl.hidden = true; statusWord(statusTxt, ""); delete statusTxt.dataset.word; return; }
+    statusWord(statusTxt, text);   // letters, so motion.css can wave them
     statusEl.hidden = false;
   };
 

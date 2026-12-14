@@ -1,4 +1,5 @@
 import { BlackHole } from "../components/blackhole.js";
+import { personaState, voiceLevel, statusWord } from "../motion.js";
 import { icon } from "../vendor/icons.js";
 import { createMic } from "../mic.js";
 import { mountBoard } from "../widgets/board.js";
@@ -66,8 +67,11 @@ export function mount(root, ctx) {
     </section>`;
 
   // Nexus, the persona: centre stage on the pitch-black home.
+  // transparent: no dark rectangle — the disk adds light over the page and
+  // the event horizon (blackhole.js) is the only opaque part
   const orb = BlackHole(root.querySelector(".standby-orb"),
-    { variant: "nexus", mode: "standby", fill: true });
+    { variant: "nexus", mode: "standby", fill: true, transparent: true });
+  personaState("standby");
 
   const hEl = root.querySelector(".clk-h");
   const mEl = root.querySelector(".clk-m");
@@ -150,6 +154,7 @@ export function mount(root, ctx) {
   const liveTick = () => {
     if (!recording || !mic) return;
     orb.setLevel(0.2 + mic.level() * 0.8);
+    voiceLevel(mic.level());             // the status word's weight follows the voice
     elapsedEl.textContent = mmss(Math.floor((performance.now() - recT0) / 1000));
     raf = requestAnimationFrame(liveTick);
   };
@@ -158,16 +163,18 @@ export function mount(root, ctx) {
     recording = false;
     if (raf) { cancelAnimationFrame(raf); raf = null; }
     form.classList.remove("recording", "transcribing");
-    liveLabel.textContent = "Listening…";
+    statusWord(liveLabel, "Listening…");
     elapsedEl.textContent = "0:00";
     orb.setMode("standby");
+    personaState("standby");
     orb.setLevel(0.32);
   };
 
   const startVoice = async () => {
     if (!ctx.store.get().voiceOk) { ctx.openSettings(); return; }
     mic = createMic(ctx, {
-      onText: (t) => { if (recording) liveLabel.textContent = t || "Listening…"; },
+      // interim words are plain text; the bare "Listening…" is kinetic
+      onText: (t) => { if (recording) { if (t) { delete liveLabel.dataset.word; liveLabel.textContent = t; } else statusWord(liveLabel, "Listening…"); } },
     });
     try {
       await mic.start();
@@ -175,6 +182,7 @@ export function mount(root, ctx) {
     recording = true;
     form.classList.add("recording");
     orb.setMode("listening");
+    personaState("listening");
     recT0 = performance.now();
     raf = requestAnimationFrame(liveTick);
   };
@@ -184,8 +192,9 @@ export function mount(root, ctx) {
     const m = mic; mic = null; recording = false;
     if (raf) { cancelAnimationFrame(raf); raf = null; }
     form.classList.add("transcribing");
-    if (!m.streaming) liveLabel.textContent = "Transcribing…";
+    if (!m.streaming) statusWord(liveLabel, "Transcribing…");
     orb.setMode("thinking");
+    personaState("thinking");
     let transcript = "";
     try { ({ transcript } = await m.stop()); } catch { /* ignore */ }
     resetVoice();

@@ -8,13 +8,15 @@ import { HistoryList } from "../components/history.js";
 import { icon } from "../vendor/icons.js";
 import { thoughtLabel, personaMode } from "../progress.js";
 import { BlackHole } from "../components/blackhole.js";
+import { personaState } from "../motion.js";
 
 let session = { recalls: 0, writes: 0 };
 
 // Nexus in the conversation header mirrors the turn: thinking → researching
 // (web / memory / files) → replying (speaking) → standby.
 let persona = null;
-const setPersona = (m) => { if (persona) persona.setMode(m); };
+// #win[data-persona] lets motion.css react (status word, clock weight)
+const setPersona = (m) => { if (persona) persona.setMode(m); personaState(m); };
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

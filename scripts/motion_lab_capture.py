@@ -120,13 +120,79 @@ def shots(themes):
         print(t, "shots done", flush=True)
 
 
+TAG = "app"
+APP = "http://127.0.0.1:8779/app/"   # the app (e.g. this checkout's frontend proxied to a running IO)
+MEASURE = """
+window.__frames = (label, ms) => new Promise(res => {
+  const d = []; let last = performance.now(); const t0 = last;
+  const tick = now => { d.push(now - last); last = now; if (now - t0 < ms) requestAnimationFrame(tick);
+    else { const avg = d.reduce((a, b) => a + b, 0) / d.length;
+      (window.__appLog ||= []).push({ label, frames: d.length, fps: Math.round(1000 / avg),
+        worst: Math.round(Math.max(...d)), jank: d.filter(x => x > 25).length }); res(); } };
+  requestAnimationFrame(tick);
+}); 0
+"""
+
+
+def app_pass():
+    """The real app (Kinetic motion): view changes, the Account panel and the
+    status word, timed per frame (docs/design/motion/<tag>-frame-timing.json).
+    Screenshots show the user's real data, so they go to the gitignored
+    docs/design/motion/app-local/ and are never committed."""
+    yield ("load", APP)
+    (OUT / "app-local").mkdir(exist_ok=True)
+    r = yield ("js", "(() => { const b = document.getElementById('win').getBoundingClientRect();"
+                     " return [b.left, b.top, b.width, b.height].map(Math.round); })()")
+    rect = tuple(r)
+    yield ("js", MEASURE)
+    for v in ("conversation", "library", "records", "standby", "conversation", "standby"):
+        yield ("js", f"window.__p = false; __frames('view → {v}', 1200).then(() => window.__p = true); __ctx.goto('{v}'); 0")
+        yield ("wait", 250)
+        if v in ("conversation", "standby") and not hasattr(app_pass, v):
+            setattr(app_pass, v, 1)
+            yield ("grab", (f"app-local/{TAG}-{v}-entering.png", rect))
+        while not (yield ("js", "window.__p")):
+            yield ("wait", 100)
+        yield ("grab", (f"app-local/{TAG}-{v}.png", rect))
+    # the Account panel
+    yield ("js", "window.__p = false; __frames('Account panel open', 800).then(() => window.__p = true); document.getElementById('account').click(); 0")
+    yield ("wait", 200)
+    yield ("grab", (f"app-local/{TAG}-panel-opening.png", rect))
+    while not (yield ("js", "window.__p")):
+        yield ("wait", 100)
+    yield ("grab", (f"app-local/{TAG}-panel.png", rect))
+    yield ("js", "window.__p = false; __frames('Account panel close', 600).then(() => window.__p = true); document.getElementById('account').click(); 0")
+    while not (yield ("js", "window.__p")):
+        yield ("wait", 100)
+    # the status word while thinking (conversation), set as a turn stage would
+    yield ("js", "__ctx.goto('conversation'); 0")
+    yield ("wait", 1200)
+    yield ("js", "window.__p = false; __frames('status word: thinking', 1500).then(() => window.__p = true);"
+                 " document.getElementById('win').dataset.persona = 'thinking'; __ctx._composer.setBusy(true); __ctx._composer.setStatus('Thinking'); 0")
+    yield ("wait", 700)
+    yield ("grab", (f"app-local/{TAG}-thinking.png", rect))
+    while not (yield ("js", "window.__p")):
+        yield ("wait", 100)
+    yield ("js", "__ctx._composer.setBusy(false); document.getElementById('win').dataset.persona = 'standby'; __ctx.goto('standby'); 0")
+    log = yield ("js", "JSON.stringify(window.__appLog)")
+    (OUT / f"{TAG}-frame-timing.json").write_text(json.dumps(json.loads(log), indent=1))
+    for row in json.loads(log):
+        print(row, flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--perf", action="store_true")
     ap.add_argument("--shots", action="store_true")
+    ap.add_argument("--app", action="store_true", help="time + capture the real app at APP")
+    ap.add_argument("--app-url", help="override APP (e.g. http://127.0.0.1:8765/app/ for a baseline)")
+    ap.add_argument("--tag", default="app", help="file prefix for --app output")
     ap.add_argument("--theme", action="append")
     a = ap.parse_args()
     themes = a.theme or THEMES
+    global APP, TAG
+    APP = a.app_url or APP
+    TAG = a.tag
     OUT.mkdir(parents=True, exist_ok=True)
     app = QApplication(sys.argv)
     view = QWebEngineView()
@@ -141,6 +207,8 @@ def main():
             yield from perf(themes)
         if a.shots:
             yield from shots(themes)
+        if a.app:
+            yield from app_pass()
 
     Runner(view, steps()).start()
     app.exec()

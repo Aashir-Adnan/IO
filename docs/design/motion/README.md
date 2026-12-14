@@ -150,6 +150,38 @@ place, so it stayed at the conversation header's position over their titles.
 What carries over from Orbit: nothing in the motion. The transparent Nexus and
 event-horizon disc stay app-wide.
 
+## Applied to the app (2026-12-13)
+
+`frontend/motion.js` + `frontend/motion.css`, wired into `app.js route()`,
+`components/settings.js`, `components/composer.js` (status word),
+`views/standby.js` and `views/conversation.js` (`#win[data-persona]` from turn
+stages and mic events). Nexus is transparent with the horizon disc on both hosts.
+
+The app differs from the lab in one way: views re-mount on navigation and each
+has its own Nexus, so **Nexus doesn't fly**. It fades in its own place first
+(home: centre above the clock; conversation: the 72×32 header slot beside the
+title), and the text rises after it. Library and Memory have no Nexus, so it
+never sits over their titles. Overlap check in the real app (every frame of 6
+view changes, 1024×768): **0 overlaps**.
+
+Frame timing in Qt WebEngine 6.140 (IO's engine), 1400×900, iGPU. Baseline is
+the old CSS fade-stagger on the same views (`baseline-frame-timing.json`); with
+Kinetic it is `app-frame-timing.json`:
+
+| | baseline fps / worst | Kinetic fps / worst |
+|---|---|---|
+| view → conversation | 59 / 33 ms | 58 / 67 ms |
+| view → library | 60 / 17 | 61 / 17 |
+| view → records | 61 / 17 | 61 / 17 |
+| view → standby | 59 / 33 | 59 / 67 |
+| Account panel open | 59 / 50 | 59 / 67 |
+| Account panel close | 62 / 17 | 61 / 17 |
+| status word (thinking) | 60 / 33 | 60 / 17 |
+
+Each run has at most one long frame, at the mount: that frame is spent building
+the view and starting Nexus's WebGL context, which the baseline does too. The
+motion itself runs at 60 fps.
+
 ## Earlier recommendation (before the decision)
 
 **Orbit for space, Kinetic type for words, together, with the transparent
