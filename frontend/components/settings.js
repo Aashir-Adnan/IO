@@ -3,6 +3,7 @@ import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
 import { gmailMessage } from "../gmail.js";
+import { mountImport } from "./importer.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -160,6 +161,7 @@ function mountConfig(box, ctx) {
 // Account panel (bottom-left button): settings + IO configuration.
 export function Settings(el, scrim, ctx) {
   let tab = "settings";
+  let pendingFile = null;   // an export dropped into chat, handed to the Import tab
   function render() {
     const s = ctx.store.get();
     el.innerHTML = `
@@ -170,8 +172,10 @@ export function Settings(el, scrim, ctx) {
       <div class="acct-tabs" role="tablist">
         <button type="button" role="tab" data-tab="settings" class="${tab === "settings" ? "on" : ""}">Settings</button>
         <button type="button" role="tab" data-tab="config" class="${tab === "config" ? "on" : ""}">IO configuration</button>
+        <button type="button" role="tab" data-tab="import" class="${tab === "import" ? "on" : ""}">Import</button>
       </div>
       <div class="settings-body settings-config" ${tab === "config" ? "" : "hidden"}></div>
+      <div class="settings-body settings-import" ${tab === "import" ? "" : "hidden"}></div>
       <div class="settings-body" ${tab === "settings" ? "" : "hidden"}>
         <section class="settings-sec">
           <div class="settings-sec-h">Voice</div>
@@ -206,6 +210,10 @@ export function Settings(el, scrim, ctx) {
       b.onclick = () => { tab = b.dataset.tab; render(); };
     });
     if (tab === "config") mountConfig(el.querySelector(".settings-config"), ctx);
+    if (tab === "import") {
+      mountImport(el.querySelector(".settings-import"), ctx, { file: pendingFile });
+      pendingFile = null;
+    }
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);
@@ -224,7 +232,13 @@ export function Settings(el, scrim, ctx) {
     setTimeout(() => { el.hidden = true; }, 180);
   }
   function toggle() { el.hidden ? open() : close(); }
+  // Open straight on Import, optionally with a file dropped elsewhere.
+  function openImport(file = null) {
+    tab = "import";
+    pendingFile = file;
+    open();
+  }
 
   scrim.addEventListener("click", close);
-  return { open, close, toggle };
+  return { open, close, toggle, openImport };
 }
