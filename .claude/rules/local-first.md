@@ -60,12 +60,28 @@ non-local host — is a bug.
    search, or coordinates for the forecast; nothing else about the user. No key.
    No weather widget ⇒ no socket.
 
-10. **Gmail (Important widget)** — `gmail.googleapis.com` plus the Google sign-in
-    hosts (case 8), only after the user clicks "Connect Gmail". Scope
-    `gmail.readonly`, message *metadata* only (From/Subject/Date via
-    `format=metadata`), never bodies. Its own keychain token, separate from the
-    Drive sync grant, so neither consent widens the other. The service calls
-    Google; sender + subject go to the local UI only. Disconnect clears the token.
+10. **Gmail (Important widget + mail in chat)** — `gmail.googleapis.com` plus the
+    Google sign-in hosts (case 8), only after the user clicks "Connect Gmail".
+    Scope **`gmail.modify`** only (read, search, drafts, send, labels; *not*
+    permanent delete, not IMAP/full `mail.google.com`). Its own keychain token
+    (`google-gmail-refresh-token`) and granted-scope record, separate from the
+    Drive sync grant, so neither consent widens the other; a token with fewer
+    scopes (the old `gmail.readonly` grant) reports `needs_reconsent` and chat
+    mail refuses until the user reconnects. The *service* calls Google, never
+    the browser.
+    - **Read:** the widget fetches metadata only (sender + subject). Chat reads a
+      message body only when the turn needs it (summary, "what did X say about
+      Y", replying) and only for that turn; mail is never written to IO's
+      database (the conversation log keeps IO's reply, as for any turn). With a
+      cloud backend, the bodies being summarised and the reply being composed
+      go to that backend (case 1) like any other prompt.
+    - **Write:** send, reply, archive and mark-read happen only after the user
+      clicks **Allow** on the gate in the UI (`PendingMail`: server-held draft,
+      digest-checked, 15-min expiry, single-use token). Never auto-send.
+      Recipients must be typed by the user or come from their own mailbox
+      (max 5, no Bcc). Drafts are saved without a gate and the reply says
+      nothing was sent.
+    - Disconnect clears the token.
 
 11. **The phone app, over the user's own network** — `[service] remote_token`
     (empty by default; no change to anything when unset). When set, every route

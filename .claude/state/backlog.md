@@ -3,8 +3,10 @@
 - **Agent phase 3 — gated shell** (system settings like volume are out of reach
   until then; IO says so in one line). Spec in `knowledge/agent-loop.md`.
 - **IO configuration: "Restart now"** button — changes apply only on next launch.
-- **Gmail on this machine** needs the user's Google Cloud OAuth desktop client in
-  `config.local.toml` (`[sync] client_id/client_secret`) + Gmail API enabled.
+- **Gmail: publish the OAuth app** (Branding needs a home page + privacy policy
+  link) so the refresh token stops expiring every 7 days in Testing.
+- **Gmail follow-ups:** email addresses on `people`; attachments; forward;
+  other labels; "reply to the second one" from a listed set.
 - **`test_standby_panel` is time-of-day dependent** (fails in the evening); pin
   the clock in the test.
 - **Light theme removed 2026-12-13** — `data-theme` is always "dark"; old

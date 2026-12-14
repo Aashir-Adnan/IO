@@ -1,5 +1,13 @@
 # Current session
 
+## 2026-12-13 (night) — Gmail read + write (branch `claude/gmail-read-write-6669dd`)
+
+- DONE, committed on the branch (not merged). Read `knowledge/gmail.md`.
+- Scope `gmail.modify`; chat mail deterministic first; send/archive/mark-read
+  gated by Allow; drafts ungated. Verified live on this machine.
+- The user's OAuth app is in **Testing**: the Gmail token expires every 7 days
+  until it's published (backlog).
+
 ## 2026-12-13 (evening) — agent in chat, launch, persona, UI (branch `feat/agent-writes-nexus-fast-start`)
 
 - Committed: `ced12d4` (phase 2 writes/undo, Linux launcher, Nexus, concurrent

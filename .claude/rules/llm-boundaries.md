@@ -16,6 +16,14 @@ database, registers paths, or changes config; IO's own checkout and data dir
 are unreachable. Budgets, truncation, repeat detection and the audit log are
 deterministic.
 
+**Mail (`io_assistant/mail/`).** Deterministic first: mail requests are
+recognised by patterns + the people table (`mail/intent.py`), Gmail queries are
+built in Python (`mail/client.build_query`), answers / counts / "nothing
+found" / gate wording are templates (`mail/turn.py`). The model makes at most
+one call per turn: `compose_mail` (an email's subject + body, in the user's
+voice, no persona) or `summarize_mail` (bodies → summary). It never picks a
+recipient, a reply subject, or whether to send.
+
 **Persona and grounding.** IO's voice (`prompts/persona.txt`) is phrasing only and
 is prepended to the voiced prompts (respond, acknowledge, file_answer,
 agent_system), never to route / extract / plan / decide. Grounding is enforced

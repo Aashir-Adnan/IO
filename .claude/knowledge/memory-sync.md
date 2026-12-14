@@ -51,6 +51,13 @@ IO can't do this for you: it needs your own Google account.
 6. Restart IO → Settings → Account → **Sign in with Google**. Your own unverified app
    shows a warning: Advanced → "Go to IO (unsafe)". Repeat on each device.
 
+The same project and client serve **Gmail** (`knowledge/gmail.md`): also enable the
+Gmail API and add `.../auth/gmail.modify` on the consent screen. Gmail keeps its own
+keychain token, so connecting it never widens the Drive grant (or vice versa).
+Publishing to "In production" asks for Branding home page + privacy policy links
+once a restricted scope like `gmail.modify` is on the screen; staying in Testing
+works but the token expires every 7 days.
+
 No Google account handy, or want to try it first? Set `folder = "C:/Users/you/OneDrive/io-sync"`
 instead: any synced directory works and needs no sign-in.
 

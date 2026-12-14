@@ -1,5 +1,13 @@
 # Completed (newest first)
 
+## 2026-12-13 — Gmail read + write (branch `claude/gmail-read-write-6669dd`)
+- Scope `gmail.modify` with granted-scope tracking + reconnect; chat mail
+  (list / summarise / "what did X say" / reply / send / draft / archive /
+  mark read), deterministic first; send / archive / mark-read gated by Allow.
+- Account & sync Gmail row; widget reconnect link. `knowledge/gmail.md`.
+- User set up the Google Cloud client (Testing mode); verified live incl. one
+  approved send to their own address.
+
 ## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
 Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).
 - **Agent phase 2:** writes, per-run folder grants, pause/resume, undo
