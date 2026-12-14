@@ -232,3 +232,7 @@
   `decide_cases.json` are the shared conformance contract with the Python core.
   Open: on-device embedder, local store, API-key storage on device (amends
   "credential never stored by IO").
+
+## Motion themes (2026-12-13, branch claude/motion-theme-demos-78ef03)
+- Finish the lab: measure frame timing in Qt WebEngine (visible window, real iGPU), save screenshot sequences to `docs/design/motion/`, write `docs/design/motion/README.md` (summary of each theme + recommendation). Six themes are built in `frontend/lab/motion.html`. A smoke run with every trigger passed for orbit/liquid/depth/instrument; breath and kinetic are not yet verified.
+- Apply the chosen motion theme: move `frontend/lab/motion/kit.js` + `<theme>.js/.css` into the app (`frontend/app.css` view transitions, `components/settings.js` panel, `progress.personaMode` hook for state changes, `components/blackhole.js` host). Research: `docs/superpowers/specs/2026-12-13-motion-themes-research.md`.

@@ -1,0 +1,57 @@
+/* Instrument — precision HUD. Hairlines, ticks, steps; no overshoot. */
+.io[data-theme=instrument] .ins-cover { background: #000; z-index: 1; }
+.io[data-theme=instrument] .ins-scan { position: absolute; left: 0; right: 0; top: 0; height: 1px; z-index: 3; pointer-events: none;
+  background: var(--color-accent-300); box-shadow: 0 0 12px 2px rgba(167, 139, 250, .55); }
+
+/* a1: four corner brackets locked onto Nexus (8 gradients, one element) */
+.io[data-theme=instrument] .aura .a1 { position: absolute; left: 50%; top: 50%; width: 46%; height: 70%; translate: -50% -50%;
+  --c: rgba(196, 181, 253, .7); --l: 14px;
+  background:
+    linear-gradient(var(--c), var(--c)) 0 0 / var(--l) 1px, linear-gradient(var(--c), var(--c)) 0 0 / 1px var(--l),
+    linear-gradient(var(--c), var(--c)) 100% 0 / var(--l) 1px, linear-gradient(var(--c), var(--c)) 100% 0 / 1px var(--l),
+    linear-gradient(var(--c), var(--c)) 0 100% / var(--l) 1px, linear-gradient(var(--c), var(--c)) 0 100% / 1px var(--l),
+    linear-gradient(var(--c), var(--c)) 100% 100% / var(--l) 1px, linear-gradient(var(--c), var(--c)) 100% 100% / 1px var(--l);
+  background-repeat: no-repeat; transition: scale .22s cubic-bezier(.2, 0, 0, 1), opacity .15s linear; opacity: .5; }
+.io[data-theme=instrument]:not([data-mode=standby]) .aura .a1 { scale: .86; opacity: 1; }
+
+/* a2: tick ring (rasterised once, rotated in steps on the compositor) */
+.io[data-theme=instrument] .aura .a2 { position: absolute; left: 50%; top: 50%; width: 30%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  background: repeating-conic-gradient(rgba(196, 181, 253, .55) 0 1deg, transparent 1deg 6deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 89%, #000 100%, transparent 100%);
+          mask: radial-gradient(closest-side, transparent 88%, #000 89%, #000 100%, transparent 100%);
+  opacity: 0; transition: opacity .15s linear; }
+.io[data-theme=instrument]:is([data-mode=thinking], [data-mode=speaking]) .aura .a2 { opacity: .9; animation: i-tick 6s steps(60) infinite; }
+.io[data-theme=instrument][data-mode=speaking] .aura .a2 { animation-duration: 12s; }
+.io[data-theme=instrument][data-mode=listening] .aura .a2 { opacity: calc(.25 + var(--level, .3) * .75); scale: calc(.95 + var(--level, .3) * .12); transition: none; }
+@keyframes i-tick { to { transform: rotate(360deg); } }
+
+/* a3: radar sweep while researching */
+.io[data-theme=instrument] .aura .a3 { position: absolute; left: 50%; top: 50%; width: 30%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(110, 160, 255, .5), transparent 70deg); opacity: 0; }
+.io[data-theme=instrument][data-mode=researching] .aura .a3 { opacity: .85; animation: i-tick 1.6s linear infinite; }
+.io[data-theme=instrument][data-mode=researching] .aura .a2 { opacity: .5; }
+.io[data-theme=instrument] #nexus[data-size=sm] .aura { display: none; }
+
+/* readouts in Unbounded, tabular */
+.io[data-theme=instrument] [data-status-text] { font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+.io[data-theme=instrument] #nexus .status { font-size: 11.5px; color: var(--color-accent-200); }
+
+/* thinking: five segments light in sequence (steps, no easing) */
+.io[data-theme=instrument] .think { gap: 2px; }
+.io[data-theme=instrument] .think i { width: 6px; height: 10px; background: var(--color-accent-300); opacity: .15; animation: i-seg 1s steps(1) infinite; }
+.io[data-theme=instrument] .think i:nth-child(2) { animation-delay: .2s; }
+.io[data-theme=instrument] .think i:nth-child(3) { animation-delay: .4s; }
+.io[data-theme=instrument] .think i:nth-child(4) { animation-delay: .6s; }
+.io[data-theme=instrument] .think i:nth-child(5) { animation-delay: .8s; }
+@keyframes i-seg { 0% { opacity: 1; } 20% { opacity: .55; } 40%, 100% { opacity: .15; } }
+
+/* micro: invert on press, no scale; toggles snap */
+.io[data-theme=instrument] :is(.mic, .send, .chip, .acct, .close) { transition: background-color .08s linear, color .08s linear; }
+.io[data-theme=instrument] :is(.mic, .send, .chip, .acct, .close):active { background: var(--color-accent-300); color: #000; }
+.io[data-theme=instrument] .tg { border-radius: 3px; transition: background-color .1s linear; }
+.io[data-theme=instrument] .tg i { border-radius: 2px; transition: transform .12s cubic-bezier(.2, 0, 0, 1); }
+.io[data-theme=instrument] .widget, .io[data-theme=instrument] .file, .io[data-theme=instrument] .rec { border-radius: 4px; }
+
+.io[data-theme=instrument][data-reduced] .aura i, .io[data-theme=instrument][data-reduced] .think i { animation: none; }
+.io[data-theme=instrument][data-reduced] .think i { opacity: .6; }
+.io[data-theme=instrument][data-reduced] .aura .a1 { scale: none; }

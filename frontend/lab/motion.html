@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IO: motion theme lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Local-first: real tokens + vendored fonts, no network. -->
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="motion/stage.css">
+<link rel="stylesheet" href="motion/orbit.css">
+<link rel="stylesheet" href="motion/liquid.css">
+<link rel="stylesheet" href="motion/depth.css">
+<link rel="stylesheet" href="motion/instrument.css">
+<link rel="stylesheet" href="motion/breath.css">
+<link rel="stylesheet" href="motion/kinetic.css">
+</head>
+<body>
+<div class="lab">
+  <header class="lab-head">
+    <div>
+      <h1>Motion themes for IO</h1>
+      <p>The same screen, six ways of moving. Pick a theme, then drive the screen with the controls: every view, every Nexus state, the Account panel, the Tasks window, a list entrance and the toggles.</p>
+    </div>
+    <nav class="themes" id="themes" aria-label="Motion theme"></nav>
+  </header>
+  <div class="tagline" id="tagline"><b></b><span></span></div>
+
+  <div class="lab-body">
+    <!-- ── mock IO window ─────────────────────────────────────────── -->
+    <div class="io" id="io" data-mode="standby">
+      <div class="io-top"><span class="mark">IO</span><span class="win" aria-hidden="true">— □ ×</span></div>
+
+      <div class="views" id="views">
+        <section class="v v-home" data-view="home" aria-label="Home">
+          <div class="home-stage" data-tier="1"><div class="nexus-slot"></div></div>
+          <div class="home-clock" data-tier="2"><div class="t" id="clock">19:42</div><div class="d" id="date">Sunday, 13 December</div></div>
+          <div class="widgets">
+            <div class="widget" data-tier="4" data-item><h3>Weather</h3><div class="big">4°</div><p>Clear, light wind</p></div>
+            <div class="widget" data-tier="4" data-item><h3>Next up</h3><p>Dentist, Tue 10:30</p><p>Call the plumber back</p></div>
+            <div class="widget" data-tier="4" data-item><h3>To do</h3><p>Renew passport</p><p>Return the drill to Sam</p></div>
+          </div>
+          <div class="askbar" data-tier="3" data-share="ask"><span>Ask IO anything…</span>
+            <button class="mic" aria-label="Talk to IO" data-act="mode:listening"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+        </section>
+
+        <section class="v v-convo" data-view="convo" aria-label="Conversation" hidden>
+          <nav class="rail" data-tier="1">
+            <h4>Conversations</h4>
+            <a class="cur" data-item>Where did I leave the drill</a>
+            <a data-item>Passport renewal steps</a>
+            <a data-item>Plumber's number</a>
+            <a data-item>Gift ideas for Maya</a>
+            <a data-item>Tuesday's plan</a>
+          </nav>
+          <div class="main">
+            <div class="convo-head" data-tier="2"><div class="nexus-slot"></div><h2 data-title>Where did I leave the drill</h2>
+              <span class="convo-status"><span class="think-slot"></span><span data-status-text>Standby</span></span></div>
+            <div class="thread" id="thread">
+              <div class="msg me" data-tier="4" data-item>Where did I leave the drill?</div>
+              <div class="msg io" data-tier="4" data-item>You lent it to Sam on 2 December. You noted he'd return it "after the shelves are up".</div>
+              <div class="msg me" data-tier="4" data-item>Remind me to ask for it back on Friday.</div>
+              <div class="msg io" data-tier="4" data-item>Done: "Ask Sam for the drill", Friday 9:00.</div>
+            </div>
+            <div class="composer" data-tier="3" data-share="ask"><span>Reply to IO…</span><button class="send">Send</button></div>
+          </div>
+        </section>
+
+        <section class="v v-library" data-view="library" aria-label="Library" hidden>
+          <nav class="rail" data-tier="1">
+            <h4>Library</h4>
+            <a data-item>Recent</a><a class="cur" data-item>Documents</a><a data-item>Photos</a><a data-item>Receipts</a><a data-item>Projects</a>
+          </nav>
+          <div class="main">
+            <div class="crumb" data-tier="2" data-title>Documents<small>12 files, indexed locally</small></div>
+            <div class="files">
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Lease 2026.pdf</b><small>PDF · 2 MB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Passport scan.jpg</b><small>Image · 800 KB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Tax return.xlsx</b><small>Sheet · 140 KB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Boiler manual.pdf</b><small>PDF · 6 MB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Shelf plan.png</b><small>Image · 1 MB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Notes — Maya.md</b><small>Text · 4 KB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Insurance.pdf</b><small>PDF · 3 MB</small></div></div>
+              <div class="file" data-tier="4" data-item><i class="ic"></i><div><b>Recipes.docx</b><small>Doc · 90 KB</small></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="v v-memory" data-view="memory" aria-label="Memory" hidden>
+          <div class="mem-head" data-tier="2"><h2 data-title>Memory</h2><span>What IO knows, all on this machine</span></div>
+          <div class="chips" data-tier="3"><button class="chip" aria-pressed="true">All</button><button class="chip" aria-pressed="false">People</button><button class="chip" aria-pressed="false">Places</button><button class="chip" aria-pressed="false">Items</button></div>
+          <div class="records">
+            <div class="rec" data-tier="4" data-item><span class="k">loan</span><span class="x">Drill lent to Sam</span><span class="w">2 Dec</span></div>
+            <div class="rec" data-tier="4" data-item><span class="k">appointment</span><span class="x">Dentist, Dr Okafor, Tue 10:30</span><span class="w">15 Dec</span></div>
+            <div class="rec" data-tier="4" data-item><span class="k">person</span><span class="x">Maya: likes ceramics, birthday 3 Jan</span><span class="w">Nov</span></div>
+            <div class="rec" data-tier="4" data-item><span class="k">place</span><span class="x">Plumber: Reyes &amp; Sons, Elm St</span><span class="w">Oct</span></div>
+            <div class="rec" data-tier="4" data-item><span class="k">document</span><span class="x">Passport expires 4 Mar 2027</span><span class="w">Sep</span></div>
+            <div class="rec" data-tier="4" data-item><span class="k">item</span><span class="x">Spare keys: hallway drawer</span><span class="w">Aug</span></div>
+            <div class="rec" data-tier="4" data-item><span class="k">habit</span><span class="x">Runs on Sunday mornings</span><span class="w">Jul</span></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- the one live Nexus; flies between the views' .nexus-slot boxes -->
+      <div id="nexus" data-size="lg" aria-hidden="true">
+        <div class="nx-host"></div>
+        <div class="aura"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
+        <div class="meter"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="status"><span class="think-slot"></span><span data-status-text>Standby</span></div>
+      </div>
+
+      <button class="acct" id="acct" aria-haspopup="dialog" aria-controls="panel"><i></i>Account</button>
+
+      <div class="scrim" id="scrim" hidden></div>
+      <aside class="panel" id="panel" role="dialog" aria-label="Account" hidden>
+        <button class="close" data-act="panel" aria-label="Close">×</button>
+        <h2 data-title>Account</h2>
+        <div class="tabs" role="tablist"><button role="tab" aria-selected="true">Settings</button><button role="tab" aria-selected="false">IO configuration</button></div>
+        <div class="set">
+          <label data-item><span>Spoken replies<small>Read answers aloud</small></span><button class="tg" role="switch" aria-checked="true"><i></i></button></label>
+          <label data-item><span>Memory sync<small>Your own Drive app folder</small></span><button class="tg" role="switch" aria-checked="false"><i></i></button></label>
+          <label data-item><span>Web search<small>Self-hosted SearXNG</small></span><button class="tg" role="switch" aria-checked="true"><i></i></button></label>
+          <label data-item><span>Check for updates<small>On launch, then every 6 h</small></span><button class="tg" role="switch" aria-checked="true"><i></i></button></label>
+          <label data-item><span>Agent may edit files<small>Only in folders you grant</small></span><button class="tg" role="switch" aria-checked="false"><i></i></button></label>
+        </div>
+      </aside>
+      <div class="modal" id="tasks" role="dialog" aria-label="Tasks" hidden>
+        <button class="close" data-act="modal" aria-label="Close">×</button>
+        <h2 data-title>Tasks</h2>
+        <div class="task" data-item><i class="cb"></i><span>Ask Sam for the drill</span></div>
+        <div class="task done" data-item><i class="cb"></i><span>Book the dentist</span></div>
+        <div class="task" data-item><i class="cb"></i><span>Renew passport</span></div>
+        <div class="task" data-item><i class="cb"></i><span>Buy Maya's gift</span></div>
+        <div class="task" data-item><i class="cb"></i><span>Call Reyes &amp; Sons back</span></div>
+      </div>
+      <div class="sr" id="live" aria-live="polite"></div>
+    </div>
+
+    <!-- ── controls ───────────────────────────────────────────────── -->
+    <aside class="side">
+      <div class="box"><h2>View</h2>
+        <div class="row">
+          <button class="ctl" data-act="view:home">Home<kbd>1</kbd></button>
+          <button class="ctl" data-act="view:convo">Conversation<kbd>2</kbd></button>
+          <button class="ctl" data-act="view:library">Library<kbd>3</kbd></button>
+          <button class="ctl" data-act="view:memory">Memory<kbd>4</kbd></button>
+        </div></div>
+      <div class="box"><h2>Nexus state</h2>
+        <div class="row">
+          <button class="ctl" data-act="mode:standby">Standby<kbd>Q</kbd></button>
+          <button class="ctl" data-act="mode:listening">Listening<kbd>W</kbd></button>
+          <button class="ctl" data-act="mode:thinking">Thinking<kbd>E</kbd></button>
+          <button class="ctl" data-act="mode:researching">Researching<kbd>R</kbd></button>
+          <button class="ctl" data-act="mode:speaking">Speaking<kbd>T</kbd></button>
+        </div></div>
+      <div class="box"><h2>Surfaces</h2>
+        <div class="row">
+          <button class="ctl" data-act="panel">Account panel<kbd>A</kbd></button>
+          <button class="ctl" data-act="modal">Tasks window<kbd>S</kbd></button>
+          <button class="ctl" data-act="list">Replay list<kbd>L</kbd></button>
+          <button class="ctl" data-act="tour">Play tour<kbd>P</kbd></button>
+        </div></div>
+      <div class="box"><h2>Preview</h2>
+        <div class="row">
+          <button class="ctl" id="reducedBtn" aria-pressed="false">Reduced motion</button>
+          <button class="ctl" id="slowBtn" aria-pressed="false">Slow ×4</button>
+        </div></div>
+      <div class="box"><h2>This theme</h2><dl class="spec" id="spec"></dl></div>
+      <div class="box"><h2>Last transition, frame timing</h2><div class="hud" id="hud">Trigger something.</div></div>
+    </aside>
+  </div>
+</div>
+<script type="module" src="motion/stage.js"></script>
+</body>
+</html>
