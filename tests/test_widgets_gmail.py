@@ -88,8 +88,8 @@ def test_important_returns_sender_and_subject_only(config):
     assert out["items"] == [
         {"id": "m1", "from": "Sana Ahmed", "subject": "Lease renewal", "when_ms": 1790000000000},
         {"id": "m2", "from": "billing", "subject": "(no subject)", "when_ms": 1790000000000}]
-    assert g.msgs.list_kwargs["q"] == "is:unread (is:important OR is:starred)"
-    assert g.msgs.list_kwargs["maxResults"] == 2
+    assert g.msgs.list_kwargs["q"] == "is:unread (is:starred OR (is:important category:primary))"
+    assert g.msgs.list_kwargs["maxResults"] == 25          # over-fetch, then filter down
     assert all(k["format"] == "metadata" for k in g.msgs.get_kwargs)   # never message bodies
 
 
@@ -244,3 +244,20 @@ def test_auth_stores_and_reads_granted_scopes(monkeypatch):
     assert auth.granted_scopes(account="acct") == [MODIFY_SCOPE]
     auth.clear(account="acct")
     assert store == {}
+
+
+def test_the_widget_drops_bulk_automated_and_job_mail(config):
+    g = FakeGmail(["a", "b", "c", "d"], {
+        "a": [{"name": "From", "value": "Shop <deals@shop.example>"},
+              {"name": "Subject", "value": "50% off"},
+              {"name": "List-Unsubscribe", "value": "<mailto:u@shop.example>"}],
+        "b": [{"name": "From", "value": "Acme <acme@greenhouse.io>"},
+              {"name": "Subject", "value": "Thank you for applying"}],
+        "c": [{"name": "From", "value": "Sana Ahmed <sana@gmail.com>"},
+              {"name": "Subject", "value": "Lease renewal"}],
+        "d": [{"name": "From", "value": "Ali <ali@x.example>"},
+              {"name": "Subject", "value": "Keys"}]})
+    c, _ = conn(config, g)
+    out = c.important(1)
+    assert [i["subject"] for i in out["items"]] == ["Lease renewal"]       # first n that pass
+    assert "List-Unsubscribe" in g.msgs.get_kwargs[0]["metadataHeaders"]

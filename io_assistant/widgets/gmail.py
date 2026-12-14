@@ -18,7 +18,10 @@ READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 GMAIL_SCOPES = [MODIFY_SCOPE]
 GMAIL_ACCOUNT = "google-gmail-refresh-token"
-QUERY = "is:unread (is:important OR is:starred)"
+QUERY = "is:unread (is:starred OR (is:important category:primary))"
+FETCH = 25            # over-fetch, then drop bulk / automated / job mail (mail_filter.py)
+_WIDGET_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Id",
+                   "Precedence", "Auto-Submitted"]
 
 
 class MailUnavailable(Exception):
@@ -128,12 +131,18 @@ class GmailConnector:
                     "configured": self.configured, "needs_reconsent": False}
         try:
             msgs = self._service().users().messages()
-            ids = msgs.list(userId="me", q=QUERY, maxResults=n).execute().get("messages", [])
+            from io_assistant.widgets.mail_filter import noise_reason
+
+            ids = msgs.list(userId="me", q=QUERY, maxResults=FETCH).execute().get("messages", [])
             items = []
             for ref in ids:
+                if len(items) >= n:
+                    break
                 m = msgs.get(userId="me", id=ref["id"], format="metadata",
-                             metadataHeaders=["From", "Subject", "Date"]).execute()
+                             metadataHeaders=_WIDGET_HEADERS).execute()
                 h = {x["name"].lower(): x["value"] for x in m.get("payload", {}).get("headers", [])}
+                if noise_reason(h, starred="STARRED" in (m.get("labelIds") or [])):
+                    continue
                 items.append({"id": m["id"], "from": _sender(h.get("from", "")),
                               "subject": h.get("subject") or "(no subject)",
                               "when_ms": int(m.get("internalDate", 0))})

@@ -3,6 +3,14 @@
 Rule: `rules/local-first.md` case 10. Boundary: `rules/llm-boundaries.md` (Mail).
 
 ## Pieces
+- `widgets/mail_filter.py` `noise_reason(headers, starred)` — the Important
+  widget's rules, headers only, no model: query
+  `is:unread (is:starred OR (is:important category:primary))`, fetch 25, drop
+  "bulk" (List-Unsubscribe / List-Id / Precedence bulk / Auto-Submitted),
+  "job" (ATS + job-board domains, careers/recruiting/talent… senders,
+  "your … application" / "thank you for applying" subjects) and "automated"
+  (no-reply / notifications / newsletter… senders); starred always shows.
+  User decision 2026-12-13: job-application updates are not important.
 - `widgets/gmail.py` `GmailConnector` — sign-in state, `GMAIL_SCOPES = [gmail.modify]`,
   `status()` (`configured`, `connected`, `connecting`, `error`, `needs_reconsent`),
   `important()` for the widget (metadata only), `client()` → `GmailClient` or

@@ -32,7 +32,8 @@ Spec `docs/superpowers/specs/2026-09-22-home-widgets-design.md`, plan
 - `gmail.py` — `GmailConnector`: scope `gmail.modify` (chat mail, see
   `knowledge/gmail.md`); the widget still reads **metadata only**. Its own keychain
   entry (`google-gmail-refresh-token`), same OAuth client as `[sync]`. Query
-  `is:unread (is:important OR is:starred)`. `GET /gmail`, `POST /gmail/connect|disconnect`,
+  `is:unread (is:starred OR (is:important category:primary))`, then
+  `mail_filter.noise_reason` drops bulk / automated / job-application mail. `GET /gmail`, `POST /gmail/connect|disconnect`,
   `GET /gmail/important` (+ `needs_reconsent` → "Reconnect Gmail" link). Needs the
   **Gmail API enabled** and `gmail.modify` on the consent screen.
 - Rules: `local-first.md` cases 9 (Open-Meteo) and 10 (Gmail).
