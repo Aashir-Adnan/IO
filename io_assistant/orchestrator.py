@@ -245,6 +245,8 @@ class Orchestrator:
         self._embedder = Embedder(config)
         self._planner = DecidePlanner(self._backend, config)
         self._query = QueryPipeline(self._backend, self._embedder, config.resolver)
+        from io_assistant.galaxy.themes import ThemeStore
+        self._galaxy_themes = ThemeStore(config.ui.galaxy_themes)
 
         self._files = self._file_index = self._indexer = self._gate = None
         self._index_queue = None   # set by the service so _file_open defers indexing
@@ -350,6 +352,10 @@ class Orchestrator:
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
             return HandleResult("unknown", None, reply, intent_kind="answer")
+        if not confirmed:
+            restyle = self._galaxy_precheck(session, text)
+            if restyle is not None:
+                return restyle
         if not confirmed and self._complete_precheck(text):
             done = self._try_complete(session, text, now,
                                       source=source, captured_at=captured_at)
@@ -525,6 +531,7 @@ class Orchestrator:
             "open_folder": self._action_open_folder,
             "show_photos": self._action_show_photos,
             "search_files": self._action_search_files,
+            "theme_planet": self._action_theme_planet,
         }
         if self._config.web.enabled:
             h["web"] = self._action_web
@@ -613,6 +620,78 @@ class Orchestrator:
             f"{pre}{card.count} item{'' if card.count == 1 else 's'}"
             + (f" of {', '.join(terms)}" if terms else ""),
             cards=[gallery_card(card)], intent_kind="gallery", shape="text")
+
+    # --- galaxy map restyle (see io_assistant/galaxy/chat.py) ---------------
+    def _galaxy_precheck(self, session, text: str):
+        """A restyle request ("make the family planet warmer") → handled here,
+        before planning; anything else → None. No model call to decide."""
+        from io_assistant.galaxy.build import planet_index
+        from io_assistant.galaxy.chat import theme_precheck
+
+        planets = planet_index(session)
+        if not theme_precheck(text, planets):
+            return None
+        return self._restyle_planet(text, text, planets)
+
+    def _action_theme_planet(self, session, args, *, text, **_):
+        from io_assistant.galaxy.build import planet_index
+        named = " ".join(str(args.get(k) or "") for k in ("planet", "request")).strip()
+        return self._restyle_planet(named or text, text, planet_index(session))
+
+    def _restyle_planet(self, target_text: str, text: str, planets: list[dict]):
+        """Python picks the planet and parses the request; the model is asked
+        for a *proposal* only when the parser finds nothing. Replies are
+        templates."""
+        from io_assistant.galaxy import chat
+        from io_assistant.galaxy.themes import PRESETS, apply_patch, clamp_patch
+        from io_assistant.models_domain import GalaxyThemeCard
+
+        planet = chat.match_planet(target_text, planets) or chat.match_planet(text, planets)
+        if planet is None:
+            names = ", ".join(p["label"] for p in planets)
+            return HandleResult(
+                "query", None,
+                f"Which planet should I restyle? Your galaxy has: {names}.",
+                intent_kind="unknown",
+            )
+        store, pid, label = self._galaxy_themes, planet["id"], planet["label"]
+        current = store.resolved(pid)
+        if chat.wants_reset(text):
+            store.reset(pid)
+            return HandleResult(
+                "query", None, f"Done — the {label} planet is back to its original look.",
+                cards=[GalaxyThemeCard(planet=pid, label=label, theme=store.resolved(pid))],
+                intent_kind="ack",
+            )
+        _emit("Restyling", f"the {label} planet")
+        # Deterministic first: the parser's table of colour, look and adjective
+        # words handles almost every request with no model call. Only when it
+        # finds nothing does the model get one small structured call, and
+        # Python clamps whatever comes back.
+        patch = chat.keyword_patch(text, current)
+        if not patch:
+            propose = getattr(self._backend, "propose_theme", None)
+            if propose is not None:
+                try:
+                    proposal = clamp_patch(propose(text, label, current, list(PRESETS)))
+                except Exception:       # a bad or missing proposal changes nothing
+                    proposal = {}
+                patch = chat.merge_patches(proposal, {}, text)
+        new = apply_patch(current, patch) if patch else current
+        if new == current:
+            return HandleResult(
+                "query", None,
+                f"I couldn't tell what to change on the {label} planet. I can set a "
+                f"colour, a look ({', '.join(PRESETS)}), rings, glow or atmosphere.",
+                intent_kind="unknown",
+            )
+        store.put(pid, new)
+        return HandleResult(
+            "query", None,
+            f"Done — the {label} planet is now {chat.describe(text, current, new)}.",
+            cards=[GalaxyThemeCard(planet=pid, label=label, theme=new)],
+            intent_kind="ack",
+        )
 
     # --- task completion (see io_assistant/tasks/complete.py) ----------------
     def _complete_precheck(self, text: str) -> str | None:

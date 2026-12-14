@@ -197,6 +197,18 @@ class FakeBackend:
         self.last_files = files
         return self._file_answer
 
+    def set_theme(self, patch):
+        """The galaxy-theme proposal: a dict, or an Exception to raise."""
+        self._theme = patch
+
+    def propose_theme(self, request, planet, current, presets):
+        self.calls.append("propose_theme")
+        self.last_theme_args = (request, planet, current, list(presets))
+        t = getattr(self, "_theme", {})
+        if isinstance(t, Exception):
+            raise t
+        return t
+
 
     def set_composed(self, d):
         self._composed = d

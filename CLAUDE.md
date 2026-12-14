@@ -18,7 +18,7 @@ to a non-local host is a bug.
 ## Memory scaffold
 
 - `.claude/knowledge/` — architecture, data model, extraction, query pipeline, agent loop,
-  local stack, model backends, conventions. Read the relevant file before working
+  local stack, model backends, conventions, galaxy map. Read the relevant file before working
   in that area.
 - `.claude/rules/` — ENFORCED. local-first, llm-boundaries, test-discipline, session-per-task, discuss-first,
   migrations, resource-budget. These override default behavior.

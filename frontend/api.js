@@ -53,6 +53,13 @@ export function Api(base = "") {
       if (domain) q.set("domain", domain);
       return j(await fetch(`${b}/records?${q}`));
     },
+    async galaxy() { return j(await fetch(`${b}/galaxy`)); },
+    async galaxyTheme(id, theme) {
+      return j(await fetch(`${b}/galaxy/theme/${id}`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(theme),
+      }));
+    },
+    async galaxyReset(id) { return j(await fetch(`${b}/galaxy/theme/${id}`, { method: "DELETE" })); },
     async collections() { return j(await fetch(`${b}/collections`)); },
     async editRecord(id, patch) {
       return j(await fetch(`${b}/record/${id}`, {

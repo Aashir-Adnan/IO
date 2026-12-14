@@ -8,6 +8,7 @@ import { mount as mountConversation } from "./views/conversation.js";
 import { mount as mountLibrary } from "./views/library.js";
 import { mount as mountRecords } from "./views/records.js";
 import { mount as mountTasks } from "./views/tasks.js";
+import { mount as mountGalaxy } from "./views/galaxy.js";
 import { Settings } from "./components/settings.js";
 
 const VIEWS = {
@@ -17,6 +18,7 @@ const VIEWS = {
   library: mountLibrary,
   records: mountRecords,
   tasks: mountTasks,
+  galaxy: mountGalaxy,
   // legacy aliases — the library view covers both
   gallery: mountLibrary,
   files: mountLibrary,
@@ -61,7 +63,10 @@ const ctx = {
   store, api,
   get ws() { return ws; },
   speak, stopAudio,
-  goto: (v) => store.set({ view: v }),
+  goto: (v) => {
+    if (v === "galaxy" && store.get().view !== "galaxy") ctx._galaxyFrom = store.get().view;
+    store.set({ view: v });
+  },
   openSettings: () => settings && settings.open(),
   setUpdate: (u) => paintUpdate(u),
   setSync: (s) => paintSync(s),
@@ -95,6 +100,10 @@ async function checkUpdate() {
 }
 
 function handleTurn(frame) {
+  // a planet was restyled: an open galaxy view re-reads its themes
+  for (const c of frame.cards || []) {
+    if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
+  }
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
   ctx.onTurn && ctx.onTurn(frame);
@@ -216,6 +225,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     else if (frame.type === "_close") store.set({ connection: "disconnected" });
     else if (frame.type === "progress") ctx.onProgress && ctx.onProgress(frame);
     else if (frame.type === "answer") handleTurn(frame);
+    else if (frame.type === "error") ctx.onTurnError && ctx.onTurnError(frame);
   });
   try {
     const vh = await api.voiceHealth();

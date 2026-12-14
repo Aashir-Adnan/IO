@@ -204,9 +204,18 @@ class WebCard(BaseModel):
     cached: bool = False
 
 
+class GalaxyThemeCard(BaseModel):
+    """A planet was restyled from chat; the UI shows a swatch + "Open galaxy"
+    and an open galaxy view re-reads its themes."""
+    type: Literal["galaxy_theme"] = "galaxy_theme"
+    planet: str
+    label: str
+    theme: dict
+
+
 Card = (
     RecordCard | TaskListCard | CollectionCard | SourcesCard | FilesCard
-    | GalleryCard | WebCard
+    | GalleryCard | WebCard | GalaxyThemeCard
 )
 
 

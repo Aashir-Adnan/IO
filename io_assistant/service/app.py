@@ -49,6 +49,7 @@ from io_assistant.service.panels import (
 )
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
 from io_assistant.widgets.store import WidgetsDoc
+from io_assistant.galaxy.themes import Theme, ThemeStore
 
 __all__ = ["create_app"]
 
@@ -457,6 +458,29 @@ def create_app(
     def widgets_put(doc: WidgetsDoc):
         widget_store.save(app.state.widgets_path, doc)
         return {"ok": True}
+
+    # --- galaxy map: everything IO knows, as planets (read-only) + themes ---
+    from io_assistant.galaxy.build import build_galaxy
+
+    app.state.galaxy_themes = ThemeStore(config.ui.galaxy_themes)
+
+    @app.get("/galaxy")
+    def galaxy_get():
+        with factory() as s:
+            return build_galaxy(s, themes=app.state.galaxy_themes)
+
+    @app.put("/galaxy/theme/{planet_id:path}")
+    def galaxy_theme_put(planet_id: str, theme: Theme):
+        try:
+            saved = app.state.galaxy_themes.put(planet_id, theme.model_dump())
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {"planet": planet_id, "theme": saved}
+
+    @app.delete("/galaxy/theme/{planet_id:path}")
+    def galaxy_theme_delete(planet_id: str):
+        app.state.galaxy_themes.reset(planet_id)
+        return {"planet": planet_id, "reset": True}
 
     from io_assistant.widgets.weather import WeatherClient
 

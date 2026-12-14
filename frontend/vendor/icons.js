@@ -42,6 +42,8 @@ const PATHS = {
 PATHS.circleNotch = "<path d=\"M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.66-95.27a8,8,0,0,1,6.68,14.54C60.15,65.63,40,97.1,40,128a88,88,0,0,0,176,0c0-30.9-20.15-62.37-51.34-80.73a8,8,0,0,1,6.68-14.54C208.19,49.64,232,87,232,128Z\"/>";
 
 // aliases — the phosphor "caret" family maps onto our chevron paths
+// not from Phosphor: a ringed planet drawn for the galaxy view (IO's own)
+PATHS.planet = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round"><circle cx="128" cy="128" r="60"/><path d="M76 158C38 178 18 198 26 210c12 18 86-2 166-46s130-92 118-110c-7-11-34-8-70 6"/></g>';
 PATHS.caretRight = PATHS.chevronRight;
 PATHS.caretLeft = PATHS.chevronLeft;
 PATHS.arrowLeft = PATHS.chevronLeft;
