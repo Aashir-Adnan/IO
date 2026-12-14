@@ -41,6 +41,8 @@ class PersistResult:
     new_entities: list[tuple[str, str]] = field(default_factory=list)
     gated: bool = False
     gate_reasons: list[str] = field(default_factory=list)
+    # (table, id) of every row this call created — provenance for imports
+    created: list[tuple[str, int]] = field(default_factory=list)
 
 
 _ENTITY_LISTS = (
@@ -174,7 +176,9 @@ def _write(
     entity_aliases: dict,
 ) -> PersistResult:
     new_entities: list[tuple[str, str]] = []
+    created: list[tuple[str, int]] = []
     entity_ids: dict[tuple[str, str], int] = {}
+    _table = {"person": "people", "place": "places", "item": "items"}
 
     # `outcomes` is already deduped by (etype, lowered name), so each unique
     # entity is created at most once and every later reference reuses the id.
@@ -193,6 +197,7 @@ def _write(
                 etype, name, list(entity_aliases[key])
             )
             new_entities.append((etype, name))
+            created.append((_table[etype], entity_ids[key]))
 
     def _ensure(etype: str, raw_name: str) -> int | None:
         """Resolve/create an entity referenced only inside a record (not in the
@@ -210,6 +215,7 @@ def _write(
         else:
             entity_ids[key] = resolver.create(etype, raw_name, [])
             new_entities.append((etype, raw_name))
+            created.append((_table[etype], entity_ids[key]))
         return entity_ids[key]
 
     # Occasions: dedupe by case-insensitive name.
@@ -232,6 +238,7 @@ def _write(
         session.add(obj)
         session.flush()
         occasion_ids[occ.name.lower()] = obj.id
+        created.append(("occasions", obj.id))
 
     from io_assistant.collections.registry import (
         checkable_kinds as _checkable_kinds,
@@ -284,6 +291,7 @@ def _write(
         session.add(row)
         session.flush()
         record_ids.append(row.id)
+        created.append(("records", row.id))
 
         if rec.collection is not None:
             upsert_collection(
@@ -320,4 +328,5 @@ def _write(
         new_entities=new_entities,
         gated=False,
         gate_reasons=[],
+        created=created,
     )

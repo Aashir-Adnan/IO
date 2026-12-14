@@ -319,3 +319,22 @@ def test_unreadable_recurrence_gates(db, config):
         extraction=ext, now=NOW, confidence_gate=0.6)
     assert out.gated is True
     assert any("repeat rule" in r for r in out.gate_reasons)
+
+
+@requires_db
+def test_created_lists_every_new_row_id(db, config):
+    """Provenance for imports: every row persist_store created, by table."""
+    res = EntityResolver(db, StubEmbedder(), config.resolver)
+    out = persist_store(db, StubEmbedder(), res,
+        utterance_text="x", source="text", captured_at=NOW, extraction=_arcadian(),
+        now=NOW, confidence_gate=config.resolver.confidence_gate_threshold)
+    tables = sorted(t for t, _ in out.created)
+    assert tables == ["occasions", "people", "people", "places", "records"]
+    assert ("records", out.record_ids[0]) in out.created
+    pid = db.query(m.Person.id).filter_by(canonical_name="Nafay").scalar()
+    assert ("people", pid) in out.created
+
+    again = persist_store(db, StubEmbedder(), res,
+        utterance_text="x", source="text", captured_at=NOW, extraction=_arcadian(),
+        now=NOW, confidence_gate=config.resolver.confidence_gate_threshold)
+    assert [t for t, _ in again.created] == ["records"]   # entities reused, not new

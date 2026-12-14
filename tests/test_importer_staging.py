@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import datetime as dt
+
+import pytest
+from sqlalchemy import func, select
+
+from io_assistant.backend.interface import BackendParseError
+from io_assistant.db import models as m
+from io_assistant.importer.parsers import Conversation, Export, Turn
+from io_assistant.importer.staging import (
+    BackendUnavailable, commit_job, create_job, next_pending_batch, preview,
+    run_batch, undo_job,
+)
+from io_assistant.models_domain import (
+    ExtractedOccasion, ExtractedPerson, ExtractedPlace, ExtractedRecord, ExtractionResult,
+)
+from io_assistant.persist.writer import persist_store
+from io_assistant.resolve.resolver import EntityResolver
+from tests.conftest import StubEmbedder, requires_db
+
+T = dt.datetime(2024, 3, 1, 10, 0, tzinfo=dt.timezone.utc)
+GATE = 0.6
+
+
+class ScriptBackend:
+    def __init__(self, results):
+        self.results = list(results)
+        self.calls = []
+
+    def extract(self, text, now, *, context=None):
+        self.calls.append((text, now))
+        r = self.results.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def _export(*texts):
+    turns = [Turn(t, T + dt.timedelta(days=i)) for i, t in enumerate(texts)]
+    return Export("chatgpt", [Conversation("c", "t", turns)], len(texts), len(texts))
+
+
+def _family() -> ExtractionResult:
+    return ExtractionResult(
+        people=[ExtractedPerson(name="Sara", aliases=["wife"], confidence=0.9),
+                ExtractedPerson(name="Ali", confidence=0.9)],
+        places=[ExtractedPlace(name="Lahore", confidence=0.9)],
+        occasions=[ExtractedOccasion(name="Ali's birthday", date_phrase="March 3", confidence=0.8)],
+        records=[
+            ExtractedRecord(kind="note", domain="social", title="moved to Lahore with wife Sara",
+                            people=["Sara"], places=["Lahore"], confidence=0.9),
+            ExtractedRecord(kind="note", domain="social", title="brother Ali",
+                            people=["Ali"], occasions=["Ali's birthday"], confidence=0.9),
+            ExtractedRecord(kind="health_note", domain="health", title="allergic to peanuts",
+                            confidence=0.9),
+            ExtractedRecord(kind="task", domain="errand", title="buy a gift for Ali",
+                            due_phrase="tomorrow", people=["Ali"], confidence=0.9),
+        ])
+
+
+def _job(db, backend=None):
+    job = create_job(db, _export(
+        "My wife Sara and I moved to Lahore.",
+        "My brother Ali's birthday is March 3, I need to buy him a gift tomorrow.",
+        "I'm allergic to peanuts.",
+    ), "conversations.json")
+    backend = backend or ScriptBackend([_family()])
+    while (b := next_pending_batch(db, job.id)) is not None:
+        run_batch(db, backend, job, b)
+    return job, backend
+
+
+def _resolver(db, config):
+    return EntityResolver(db, StubEmbedder(), config.resolver)
+
+
+@requires_db
+def test_create_job_stages_batches(db):
+    job = create_job(db, _export("My wife Sara and I moved to Lahore.", "What is 2+2?"), "x.zip")
+    assert job.status == "running" and job.total_batches == 1
+    assert job.stats["kept"] == 1 and job.stats["user_messages"] == 2
+    b = next_pending_batch(db, job.id)
+    assert b.lines[0]["text"] == "My wife Sara and I moved to Lahore."
+
+
+@requires_db
+def test_nothing_personal_is_ready_with_no_calls(db):
+    job = create_job(db, _export("What is 2+2?"), "x.zip")
+    assert job.status == "ready" and job.total_batches == 0
+
+
+@requires_db
+def test_run_batch_one_call_per_batch(db):
+    job, backend = _job(db)
+    assert len(backend.calls) == 1
+    text, now = backend.calls[0]
+    assert text.startswith("- My wife Sara") and now == T + dt.timedelta(days=2)
+    assert job.status == "ready" and job.model_calls == 1 and job.done_batches == 1
+
+
+@requires_db
+def test_parse_error_retries_once_then_marks_failed(db):
+    job, backend = _job(db, ScriptBackend([BackendParseError("x"), BackendParseError("y")]))
+    assert job.model_calls == 2 and job.status == "ready"
+    assert db.execute(select(m.ImportBatch.status)).scalars().all()[-1] == "failed"
+
+
+@requires_db
+def test_backend_down_leaves_batch_pending(db):
+    job = create_job(db, _export("I live in Lahore."), "x")
+    b = next_pending_batch(db, job.id)
+    with pytest.raises(BackendUnavailable):
+        run_batch(db, ScriptBackend([ConnectionError("ollama down")]), job, b)
+    assert next_pending_batch(db, job.id).id == b.id      # resumable
+
+
+@requires_db
+def test_preview_flags_and_matches(db, config):
+    # Ali is already known
+    persist_store(db, StubEmbedder(), _resolver(db, config), utterance_text="Ali",
+                  source="text", captured_at=T, now=T, confidence_gate=GATE,
+                  extraction=ExtractionResult(people=[ExtractedPerson(name="Ali", confidence=1)]))
+    job, _ = _job(db)
+    p = preview(db, job, _resolver(db, config), confidence_gate=GATE)
+    s = p["summary"]
+    assert s["people"] == 2 and s["people_match"] == 1
+    assert s["places"] == 1 and s["facts"] == 4 and s["sensitive"] == 1
+    facts = {f["title"]: f for f in p["groups"]["facts"]}
+    assert facts["allergic to peanuts"]["checked"] is False
+    assert facts["allergic to peanuts"]["reason"] == "health or money"
+    assert facts["buy a gift for Ali"]["reason"] == "old to-do"
+    assert facts["moved to Lahore with wife Sara"]["checked"] is True
+    assert facts["moved to Lahore with wife Sara"]["source"] == "My wife Sara and I moved to Lahore."
+    ali = next(x for x in p["groups"]["people"] if x["name"] == "Ali")
+    assert ali["status"] == "match" and ali["match"] == "Ali"
+
+
+@requires_db
+def test_commit_defaults_tags_provenance_and_grounds_dates(db, config):
+    job, _ = _job(db)
+    counts = commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+    assert counts["records"] == 2              # health + old to-do left out
+    assert counts["people"] == 2 and counts["places"] == 1 and counts["occasions"] == 1
+    assert job.status == "committed"
+    utt = db.execute(select(m.Utterance).where(m.Utterance.source == "import:chatgpt")).scalar_one()
+    assert utt.captured_at == T + dt.timedelta(days=2)
+    tables = dict(db.execute(select(m.ImportRow.table_name, func.count())
+                             .where(m.ImportRow.job_id == job.id)
+                             .group_by(m.ImportRow.table_name)).all())
+    assert tables == {"utterances": 1, "records": 2, "people": 2, "places": 1, "occasions": 1}
+    occ = db.execute(select(m.Occasion).where(m.Occasion.name == "Ali's birthday")).scalar_one()
+    # "March 3" grounded against the line's 2024 time, not today
+    assert occ.date == dt.date(2024, 3, 3)
+
+
+@requires_db
+def test_commit_respects_exclusions_and_sensitive_toggle(db, config):
+    job, _ = _job(db)
+    commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE,
+               excluded=["person:sara", "r0.0"], include_sensitive=True,
+               picked=["r0.0", "r0.1", "r0.2", "r0.3"])
+    titles = set(db.execute(select(m.Record.title)).scalars())
+    assert "allergic to peanuts" in titles and "buy a gift for Ali" in titles
+    assert "moved to Lahore with wife Sara" not in titles
+    assert db.execute(select(m.Person).where(m.Person.canonical_name == "Sara")).first() is None
+    task = db.execute(select(m.Record).where(m.Record.title == "buy a gift for Ali")).scalar_one()
+    # "tomorrow" said on day 1 (2024-03-02) -> 2024-03-03
+    assert task.due_at.date() == dt.date(2024, 3, 3)
+
+
+@requires_db
+def test_undo_removes_everything_it_added(db, config):
+    before = {t: db.execute(select(func.count()).select_from(t)).scalar()
+              for t in (m.Record, m.Person, m.Place, m.Occasion, m.Utterance)}
+    job, _ = _job(db)
+    commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+    out = undo_job(db, job)
+    assert out["removed"]["records"] == 2 and out["kept"] == 0
+    after = {t: db.execute(select(func.count()).select_from(t)).scalar() for t in before}
+    assert after == before
+    assert job.status == "undone"
+    # deletes went through the ORM, so sync has tombstones for them
+    assert db.execute(select(func.count()).select_from(m.SyncTombstone)).scalar() >= 5
+
+
+@requires_db
+def test_undo_keeps_entities_used_elsewhere(db, config):
+    job, _ = _job(db)
+    commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+    # a later chat mentions Sara
+    persist_store(db, StubEmbedder(), _resolver(db, config), utterance_text="Sara called",
+                  source="text", captured_at=T, now=T, confidence_gate=GATE,
+                  extraction=ExtractionResult(records=[ExtractedRecord(
+                      kind="event", title="Sara called", people=["Sara"], confidence=0.9)]))
+    out = undo_job(db, job)
+    assert out["kept"] == 1
+    assert db.execute(select(m.Person).where(m.Person.canonical_name == "Sara")).first() is not None
+    assert db.execute(select(m.Record).where(m.Record.title == "Sara called")).first() is not None
+
+
+@requires_db
+def test_commit_twice_or_undo_uncommitted_refused(db, config):
+    job, _ = _job(db)
+    with pytest.raises(ValueError):
+        undo_job(db, job)
+    commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+    with pytest.raises(ValueError):
+        commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
