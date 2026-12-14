@@ -103,13 +103,16 @@ jobs:
       - name: Smoke test - Python environment from the staged files
         shell: powershell
         run: |
+          # absolute paths: uv resolves a relative UV_PROJECT_ENVIRONMENT against
+          # the project, and PowerShell won't run ".venv\..." without ".\"
+          $stage = (Resolve-Path build\windows\stage).Path
           $env:UV_PYTHON_INSTALL_DIR = "$env:RUNNER_TEMP\py"
           $env:UV_PYTHON_PREFERENCE = "only-managed"
-          $env:UV_PROJECT_ENVIRONMENT = "build\windows\stage\.venv"
-          build\windows\stage\bin\uv.exe sync --frozen --no-dev --python 3.12 --project build\windows\stage
+          $env:UV_PROJECT_ENVIRONMENT = "$stage\.venv"
+          & "$stage\bin\uv.exe" sync --frozen --no-dev --python 3.12 --project $stage
           if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
-          Push-Location build\windows\stage
-          .venv\Scripts\python.exe -c "import io_assistant.cli, io_assistant.service.app, webview; print('ok')"
+          Push-Location $stage
+          & "$stage\.venv\Scripts\python.exe" -c "import io_assistant.cli, io_assistant.service.app, webview; print('ok')"
           if ($LASTEXITCODE -ne 0) { throw "import failed" }
           Pop-Location
       - uses: actions/upload-artifact@v4
