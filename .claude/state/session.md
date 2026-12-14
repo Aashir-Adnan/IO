@@ -7,7 +7,7 @@
 - Built: Linux `.run`/`.tar.gz` wizard, Windows Inno Setup + `setup-deps.ps1`,
   `.github/workflows/release.yml`, release-based updates
   (`io_assistant/updates/release.py`), README rewrite with screenshots
-  (`docs/design/screenshots/`), local-first case 7 extended.
+  (`docs/media/`: demo.webp hero + home.png), local-first case 7 extended.
 - Linux verified locally end to end (install, launch, update rc1→rc2, uninstall).
   Windows: not runnable here; CI compiles it once a branch/tag is pushed.
 - Pushed. **`v0.1.0-rc3` is the first published pre-release** (rc1: Inno `#13#10`

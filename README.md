@@ -1,15 +1,23 @@
+<div align="center">
+
 # IO
 
-IO is a private assistant that runs on your own computer. You tell it things
-("I had coffee with Maya, she just started at the library", "remind me to renew
-the car insurance on Friday") and ask about them later. It keeps a to-do list,
-answers questions about your files, and can look through folders you allow.
-The model, the database and your memories all stay on your machine. It only
-goes online for features you turn on.
+**A private assistant that lives on your computer and remembers for you.**
 
-![IO's home screen: clock, to-do, Important and time-zone widgets, and the ask bar](docs/design/screenshots/home.png)
+[![Latest release](https://img.shields.io/github/v/release/Aashir-Adnan/IO?include_prereleases&label=download&color=7c3aed)](https://github.com/Aashir-Adnan/IO/releases)
+[![Release build](https://img.shields.io/github/actions/workflow/status/Aashir-Adnan/IO/release.yml?label=installers)](https://github.com/Aashir-Adnan/IO/actions/workflows/release.yml)
+![Windows and Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux-3b0764)
+![Local first](https://img.shields.io/badge/your%20data-stays%20local-111827)
 
-![A conversation: IO answers "What do I need to do this week?" from its memory, with the tasks it used](docs/design/screenshots/chat.png)
+<img src="docs/media/demo.webp" width="860" alt="IO's home screen with a violet black hole, clock, to-do, weather and time-zone widgets. Someone types 'What's on my plate this week?'; IO searches its memory and answers with coffee with Maya, dry cleaning, car insurance and calling Mom, plus a card of the open tasks.">
+
+</div>
+
+You tell IO things ("I had coffee with Maya, she just started at the library",
+"remind me to renew the car insurance on Friday") and ask about them later. It
+keeps a to-do list, answers questions about your files, and can look through
+folders you allow. The model, the database and your memories all stay on your
+machine. It only goes online for features you turn on.
 
 ## What it does today
 
@@ -29,10 +37,14 @@ goes online for features you turn on.
 - **Optional:** web answers through your own SearXNG, memory sync through your
   own Google Drive or a folder, and an Android app (`phone/`).
 
+<img align="right" src="docs/media/home.png" width="320" alt="IO's home screen: clock, the day's agenda, to-do, weather and time-zone widgets, and the ask bar.">
+
 The model (local Qwen3 4B through Ollama by default, or Anthropic's Claude if
 you opt in) is only used to understand and phrase. SQL, dates, matching
 "Sarah" to the right person, filtering and ranking are all ordinary Python, so
 a smaller model can understand less but can't corrupt your data.
+
+<br clear="right">
 
 ## System requirements
 
