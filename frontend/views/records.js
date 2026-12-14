@@ -22,7 +22,7 @@ export function mount(root, ctx) {
       <div class="records-head">
         <button class="records-back" aria-label="Back to chat">${icon("chatDots", { size: 18 })}</button>
         <h1>Memory</h1>
-        <span class="records-count mono"></span>
+        <span class="records-count lbl"></span>
         <div class="records-filters"></div>
         <div class="records-collections"></div>
       </div>

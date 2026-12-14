@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import os
@@ -94,15 +95,29 @@ def waiting_html() -> str:
         nexus = nexus.replace("</script", "<\\/script")
     except OSError:
         nexus = ""
+    # html= pages can't load /app/ fonts by URL, so inline the bundled Sora as a
+    # data: URI (offline, ~150 KB). Unbounded (~1 MB as base64) is left out to
+    # stay well under Qt WebEngine's 2 MB setHtml limit.
+    try:
+        sora = base64.b64encode(
+            (project_root() / "frontend" / "vendor" / "fonts" / "Sora-VF.ttf").read_bytes()
+        ).decode()
+        font_face = (
+            '@font-face{font-family:"Sora";font-weight:100 800;'
+            f'src:url("data:font/ttf;base64,{sora}") format("truetype")}}'
+        )
+    except OSError:
+        font_face = ""
     steps = json.dumps(_STEP_TEXT)
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>IO</title>
 <style>
+  {font_face}
   html,body{{margin:0;height:100%;background:#000;color:#ece9f5;overflow:hidden;
-    font:300 14px/1.5 Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}}
+    font:300 14px/1.5 "Sora",sans-serif;-webkit-user-select:none;user-select:none}}
   #stage{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:18px}}
   #nexus{{position:relative;width:min(86vw,720px);height:min(40vh,340px)}}
-  #msg{{letter-spacing:.14em;text-transform:uppercase;font-size:11px;color:#8a84a3}}
+  #msg{{letter-spacing:.14em;text-transform:uppercase;font-size:11px;font-weight:500;color:#8a84a3}}
   #err{{display:none;max-width:520px;text-align:center;color:#b4aec8;white-space:pre-wrap}}
   body.failed #msg{{color:#f0a6b8}} body.failed #err{{display:block}}
   #drag{{position:absolute;top:0;left:0;right:0;height:40px;-webkit-app-region:drag}}

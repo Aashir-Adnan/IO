@@ -37,7 +37,7 @@ export async function mount(root, ctx) {
         <div class="convo-head">
           <span class="ch-orb"></span>
           <span class="ch-title"></span>
-          <span class="ch-meta mono"></span>
+          <span class="ch-meta lbl"></span>
         </div>
         <div class="thread" id="thread"></div>
         <div class="convo-composer"></div>
@@ -166,7 +166,7 @@ function startProgress(thread, live) {
     <button class="tp-head" type="button" aria-expanded="false">
       <span class="tp-glyph"></span>
       <span class="tp-stage shimmer">${live ? "Working on it…" : "Thinking…"}</span>
-      <span class="tp-elapsed mono"></span>
+      <span class="tp-elapsed lbl"></span>
       <span class="tp-chev">${icon("caretRight", { size: 12 })}</span>
     </button>
     <div class="tp-log" hidden></div>`;

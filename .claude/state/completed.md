@@ -1,5 +1,11 @@
 # Completed (newest first)
 
+## 2026-12-13 — No system font anywhere in the UI
+Branch `claude/fix-generic-fonts-dd6945`. Form controls and placeholders now
+inherit Sora (they were falling back to Arial, e.g. the folder-path input).
+Plain labels moved off IBM Plex Mono to Unbounded or Sora (the `.mono` class was
+renamed `.lbl`). The launch screen inlines Sora. See conventions.md "UI look".
+
 ## 2026-12-13 — Agent in chat, ready-on-launch, persona, one-look UI
 Branch `feat/agent-writes-nexus-fast-start` (`ced12d4`, `c84e822`, + uncommitted).
 - **Agent phase 2:** writes, per-run folder grants, pause/resume, undo

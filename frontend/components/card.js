@@ -40,7 +40,7 @@ export function renderCard(card, ctx) {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
     const w = when(card.when || card.due);
     el.innerHTML = `
-      <div class="card-h mono">
+      <div class="card-h lbl">
         <span class="card-glyph">${KIND_GLYPH[card.kind] || "·"}</span>
         <span>${meta}</span>${w ? `<span class="sep">—</span><span class="card-when">${w}</span>` : ""}
       </div>
@@ -60,7 +60,7 @@ export function renderCard(card, ctx) {
           ${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" })}
         </button>
         <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
-        <span class="mono task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
+        <span class="lbl task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
       </div>`).join("")}</div>`;
     if (ctx) {
       wireChecks(el, ctx);
@@ -68,7 +68,7 @@ export function renderCard(card, ctx) {
   } else if (card.type === "collection") {
     el.className = "card card-collection";
     el.innerHTML = `
-      <div class="cc-head">${escape(card.name)}<span class="mono">${card.items.length}</span></div>
+      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length}</span></div>
       <div class="cc-list">${card.items.map((it) => `
         <div class="task-row" data-id="${it.record_id}">
           ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14 })}</button>` : `<span class="cc-dot"></span>`}
@@ -84,11 +84,11 @@ export function renderCard(card, ctx) {
       });
     }
   } else if (card.type === "sources") {
-    el.className = "card-sources mono";
+    el.className = "card-sources lbl";
     el.innerHTML = `${icon("brain", { size: 13 })}<span>${card.count} ${card.count === 1 ? "MEMORY" : "MEMORIES"} USED</span>` +
       (card.labels || []).map((l) => `<span class="sep">·</span><span>${escape(l).toUpperCase()}</span>`).join("");
   } else if (card.type === "web") {
-    el.className = "card card-web mono";
+    el.className = "card card-web lbl";
     const tier = card.cached ? "CACHED" : (card.tier === "a" ? "INSTANT" : "WEB");
     el.innerHTML =
       `${icon("globe", { size: 13 })}<span>${tier} · ${escape(card.kind || "").toUpperCase()}</span>` +
@@ -99,7 +99,7 @@ export function renderCard(card, ctx) {
       }).join("");
   } else if (card.type === "files") {
     el.className = "card card-files";
-    el.innerHTML = `<div class="card-h mono"><span>${card.searched || 0} FILES SEARCHED</span></div>`;
+    el.innerHTML = `<div class="card-h lbl"><span>${card.searched || 0} FILES SEARCHED</span></div>`;
     for (const h of card.hits || []) {
       const base = h.path.split(/[\\/]/).pop();
       const row = document.createElement("button");
@@ -107,7 +107,7 @@ export function renderCard(card, ctx) {
       row.innerHTML =
         `${icon(h.media_kind ? "file" : "fileText", { size: 14, cls: "file-i" })}` +
         `<span class="file-title">${escape(h.title || base)}</span>` +
-        `<span class="file-path mono">${escape(h.path)}</span>` +
+        `<span class="file-path">${escape(h.path)}</span>` +
         `<span class="file-why">${escape(h.why || "")}</span>`;
       row.addEventListener("click", async () => {
         if (!ctx || !ctx.api) return;

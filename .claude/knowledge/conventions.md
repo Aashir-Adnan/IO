@@ -38,3 +38,19 @@ Settings and IO configuration. The configuration tab edits a whitelist
 config.local.toml; database URL, service host/token, OAuth secrets and update
 repo are never UI-editable. Changes apply on the next launch. Widget rows grow
 to fit their content (`minmax(124px, auto)`); only the to-do list scrolls.
+
+**No system font anywhere** (`tests/test_frontend_fonts.py` guards it):
+- Form controls don't inherit font by default (the browser gives them Arial /
+  system-ui). `app.css` sets `button, input, textarea, select, option, optgroup,
+  ::placeholder { font: inherit }`; a class rule with its own `font:` still wins.
+- Never name `Inter`, `system-ui`, `sans-serif`, `monospace` or `Arial` in a
+  `font:` rule or a JS template. Use the variables.
+- Which font: uppercase tracked micro-labels (kickers, section/widget labels,
+  counts, timers, tags) → `var(--font-heading)` (Unbounded, weight 500,
+  8.5–9.5px), or the `.lbl` utility class. Mixed-case small metadata (dates,
+  stats, places, breadcrumbs, progress lines) → `var(--font-body)` (Sora).
+  `var(--font-mono)` only for literal code, file paths, file contents and commit
+  subjects; the allowed selectors are listed in the test.
+- The launch screen (`runner.waiting_html()`, an `html=` page) can't load `/app/`
+  fonts, so it inlines `Sora-VF.ttf` as a base64 `data:` `@font-face` (~150 KB).
+  Unbounded is left out to stay under Qt's 2 MB `setHtml` limit.
