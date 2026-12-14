@@ -60,3 +60,14 @@ def test_plain_note_ack(db, config, fake_backend, monkeypatch):
                         confidence=0.9)]))
     res = o.handle("the wifi password is on the fridge", captured_at=NOW)
     assert res.message == "Noted: wifi password is on the fridge."
+
+
+@requires_db
+def test_event_ack_names_people_not_in_the_title(db, config, fake_backend, monkeypatch):
+    from io_assistant.models_domain import ExtractedPerson
+    o = _orch(db, config, fake_backend, monkeypatch, ExtractionResult(
+        people=[ExtractedPerson(name="Nafay", confidence=0.95)],
+        records=[ExtractedRecord(kind="event", title="dinner", when_phrase="yesterday",
+                                 people=["Nafay"], confidence=0.9)]))
+    res = o.handle("had dinner with Nafay yesterday", captured_at=NOW)
+    assert res.message == "Noted: dinner with Nafay, yesterday."

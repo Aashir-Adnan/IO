@@ -58,9 +58,14 @@ def _record_clause(session, rec, now: datetime) -> str:
             name += " list"
         return f"Added {title} to your {name}."
     tail = ""
+    low = title.lower()
+    people = [n for n in _names(session, m.RecordPerson, m.RecordPerson.person_id,
+                                m.Person.id, m.Person.canonical_name, rec.id)
+              if n.lower() not in low]
+    if people:
+        tail += " with " + ", ".join(people)
     places = _names(session, m.RecordPlace, m.RecordPlace.place_id, m.Place.id,
                     m.Place.name, rec.id)
-    low = title.lower()
     places = [p for p in places if p.lower() not in low]
     if places:
         tail += " at " + ", ".join(places)

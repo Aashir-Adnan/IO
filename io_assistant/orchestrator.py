@@ -363,6 +363,12 @@ class Orchestrator:
             if listed is not None:
                 return listed
 
+        if not confirmed:
+            known = self._known_query(session, text, now,
+                                      source=source, captured_at=captured_at)
+            if known is not None:
+                return known
+
         _emit("Planning your request")
         from io_assistant.collections.registry import routing_preamble
         decide_ctx = routing_preamble(session) + (history or "") or None
@@ -918,6 +924,29 @@ class Orchestrator:
             "file", None, answer.text, cards=[files_card(answer)],
             intent_kind="files", shape=answer.shape, miss=not answer.hits,
         )
+
+    def _known_query(self, session, text, now, *, source, captured_at) -> HandleResult | None:
+        """Common questions (tasks today, what's on this week, birthdays, last
+        saw X, how many tasks) — keyword match + SQL + template, no model."""
+        from io_assistant.query.intents import answer_intent, match_query_intent
+        from io_assistant.query.pipeline import QueryAnswer, RecordRef
+
+        qi = match_query_intent(text)
+        if qi is None:
+            return None
+        _emit("Searching your memory", text)
+        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query"))
+        session.flush()
+        resolver = EntityResolver(session, self._embedder, self._config.resolver)
+        ans = answer_intent(session, qi, now, resolver=resolver)
+        refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
+                          status=r.status, when=r.occurred_at, due=r.due_at)
+                for r in (session.get(m.Record, i) for i in ans.record_ids) if r is not None]
+        qa = QueryAnswer(text=ans.text, shape="markdown", n_rows=len(refs),
+                         source_record_ids=[r.record_id for r in refs], list_records=refs)
+        return HandleResult("query", None, ans.text, cards=query_cards(session, qa),
+                            intent_kind="answer", shape="markdown")
 
     def _list_folder(self, session, text: str) -> HandleResult | None:
         """Deterministic folder listing ("what's in my Downloads?") — no
