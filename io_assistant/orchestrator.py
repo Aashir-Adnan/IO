@@ -358,6 +358,11 @@ class Orchestrator:
                 return res
             # web couldn't help — fall through to normal planning
 
+        if not confirmed and self._gate is not None:
+            listed = self._list_folder(session, text)
+            if listed is not None:
+                return listed
+
         _emit("Planning your request")
         from io_assistant.collections.registry import routing_preamble
         decide_ctx = routing_preamble(session) + (history or "") or None
@@ -913,6 +918,27 @@ class Orchestrator:
             "file", None, answer.text, cards=[files_card(answer)],
             intent_kind="files", shape=answer.shape, miss=not answer.hits,
         )
+
+    def _list_folder(self, session, text: str) -> HandleResult | None:
+        """Deterministic folder listing ("what's in my Downloads?") — no
+        route, no agent. None when it isn't one or the folder isn't found."""
+        from io_assistant.files.listing import list_folder_reply, listing_folder_phrase
+
+        phrase = listing_folder_phrase(text)
+        if phrase is None:
+            return None
+        from io_assistant.agent.fs import FsTools
+        from io_assistant.files.store import FileIndex
+
+        index = FileIndex(lambda: session)
+        tools = FsTools(self._gate, self._config.files, self._config.agent,
+                        registered_keys=lambda: index.authorized_keys(session))
+        reply = list_folder_reply(phrase, tools=tools, session=session,
+                                  gate=self._gate, files_cfg=self._config.files)
+        if reply is None:
+            return None
+        _emit("Reading your files", phrase)
+        return HandleResult("file", None, reply, intent_kind="answer", shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────
     def _agent_turn(self, text: str, history: str | None) -> HandleResult:
