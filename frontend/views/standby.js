@@ -59,7 +59,7 @@ export function mount(root, ctx) {
           <div class="askbar-live" aria-hidden="true">
             <span class="askbar-bars">${"<i></i>".repeat(6)}</span>
             <span class="askbar-live-label">Listening…</span>
-            <span class="askbar-elapsed mono">0:00</span>
+            <span class="askbar-elapsed lbl">0:00</span>
           </div>
         </form>
       </div>
