@@ -1,7 +1,7 @@
 """One chat turn about mail: deterministic lookups + templated replies.
 
-The model is called only in `_compose` (an email's text) and `_summarize`
-(message bodies → a summary). Sending, archiving and mark-read are proposed as
+The model is called in `_compose` (an email's text), `_summarize` (message
+bodies → a summary) and `_ask` (the read-only question loop, mail/agent.py). Sending, archiving and mark-read are proposed as
 a `PendingMail` the user must Allow; the approved draft is held server-side
 and re-checked (digest, expiry) before it goes out. Drafts are saved without a
 gate and the reply says nothing was sent. Nothing here touches IO's database."""
@@ -17,7 +17,7 @@ from io_assistant.mail.intent import MailIntent
 from io_assistant.mail.recipients import addresses_in, check
 
 APPROVAL_TTL_S = 15 * 60
-LIST_MAX, SUMMARY_MAX, ABOUT_MAX, CHANGE_MAX = 8, 8, 3, 25
+LIST_MAX, SUMMARY_MAX, CHANGE_MAX = 8, 8, 25
 
 UNAVAILABLE = {
     "not_set_up": ("Gmail isn't set up yet: IO needs your Google OAuth client in "
@@ -134,12 +134,18 @@ class MailTurn:
             return MailReply(f"No {'unread ' if i.unread else ''}emails{_scope(i)} to summarise.")
         return MailReply(self._backend.summarize_mail(text, self._read(c, found)).strip())
 
-    def _about(self, c, i, text):
-        found = c.search(self._query(i), ABOUT_MAX)
-        self.last_ids = [x.id for x in found]
-        if not found:
-            return MailReply(f"I couldn't find an email{_scope(i)}.")
-        return MailReply(self._backend.summarize_mail(text, self._read(c, found)).strip())
+    def _ask(self, c, i, text):
+        """A question about the mail's content: the read-only tool loop."""
+        from io_assistant.mail.agent import MailQuestion
+
+        loop = MailQuestion(c, self._backend, today=self._today())
+        answer = loop.answer(text, self._query(i))
+        self.last_ids = list(loop.seen_ids)
+        return MailReply(answer)
+
+    @staticmethod
+    def _today() -> dt.date:
+        return dt.date.today()
 
     # --- write -----------------------------------------------------------------
     def _reply(self, c, i, text):

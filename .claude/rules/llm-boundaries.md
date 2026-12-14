@@ -19,10 +19,15 @@ deterministic.
 **Mail (`io_assistant/mail/`).** Deterministic first: mail requests are
 recognised by patterns + the people table (`mail/intent.py`), Gmail queries are
 built in Python (`mail/client.build_query`), answers / counts / "nothing
-found" / gate wording are templates (`mail/turn.py`). The model makes at most
-one call per turn: `compose_mail` (an email's subject + body, in the user's
-voice, no persona) or `summarize_mail` (bodies → summary). It never picks a
-recipient, a reply subject, or whether to send.
+found" / gate wording are templates (`mail/turn.py`). The model writes an
+email's text (`compose_mail`, user's voice, no persona) or summarises bodies
+(`summarize_mail`), one call each. A *question about mail content* ("what was
+the last update from X regarding Y") runs a small read-only tool loop
+(`mail/agent.py`, user decision 2026-12-13): Python seeds the first search,
+the model may `search_mail` (validated fields → `build_query`) or `read_mail`
+(only ids a search returned), within Python step/read budgets; no mail found at
+all ⇒ a template, not the model's guess. The model never picks a recipient, a
+reply subject, or whether to send.
 
 **Persona and grounding.** IO's voice (`prompts/persona.txt`) is phrasing only and
 is prepended to the voiced prompts (respond, acknowledge, file_answer,

@@ -86,6 +86,23 @@ def test_summary_is_one_model_call_over_bodies(config, fake_backend, db, svc):
     assert fake_backend.last_mail[0]["body"].startswith("See you at 8?")
 
 
+def test_a_mail_question_runs_the_read_loop_and_answers(config, fake_backend, db):
+    from io_assistant.agent.types import AgentTurn, ToolCall
+    marjo = message("e1", frm="Marjo Virtanen <marjo@s3.example>", subject="Your contract",
+                    body="Your contract is extended to June 2027.")
+    svc = FakeGmailService([marjo])
+    fake_backend.set_agent_turns([
+        AgentTurn(text="", tool_calls=[ToolCall(id="c1", name="read_mail", args={"id": "e1"})]),
+        AgentTurn(text="Marjo says your contract is extended to June 2027."),
+    ])
+    r = ask(orch(config, fake_backend, db, FakeConnector(svc)),
+            "What was the last email update from Marjo from S3 regarding my employment")
+    assert r.intent == "mail" and r.intent_kind == "answer"
+    assert r.message == "Marjo says your contract is extended to June 2027."
+    assert fake_backend.calls == ["agent_step", "agent_step"]     # no route / plan / decide
+    assert "full" in svc.get_formats
+
+
 def test_not_connected_says_how_to_fix_it(config, fake_backend, db):
     for reason, words in [("not_connected", "Connect"), ("reconnect", "Reconnect"),
                           ("not_set_up", "config.local.toml")]:

@@ -4,6 +4,7 @@
 - Scope `gmail.modify` with granted-scope tracking + reconnect; chat mail
   (list / summarise / "what did X say" / reply / send / draft / archive /
   mark read), deterministic first; send / archive / mark-read gated by Allow.
+- Mail questions run a read-only search/open loop until the answer is built.
 - Account & sync Gmail row; widget reconnect link. `knowledge/gmail.md`.
 - User set up the Google Cloud client (Testing mode); verified live incl. one
   approved send to their own address.

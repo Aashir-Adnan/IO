@@ -133,6 +133,8 @@ class FakeBackend:
     def agent_step(self, messages, tools):
         from io_assistant.agent.types import AgentTurn
         self.calls.append("agent_step")
+        self.last_agent_messages = [dict(x) for x in messages]
+        self.last_agent_tools = list(tools)
         turns = getattr(self, "_agent_turns", [])
         return turns.pop(0) if turns else AgentTurn(text=self._answer, tool_calls=[])
 

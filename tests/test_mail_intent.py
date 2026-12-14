@@ -37,8 +37,26 @@ def test_summaries_and_about():
     i = p("summarise my unread emails")
     assert (i.action, i.unread) == ("summarize", True)
     i = p("what did Sana say about the lease in her email?")
-    assert (i.action, i.sender, i.topic) == ("about", "Sana Ahmed", ["the lease"])
-    assert p("what did Sana email me about").action == "about"
+    assert (i.action, i.sender, i.topic) == ("ask", "Sana Ahmed", ["the lease"])
+    assert p("what did Sana email me about").action == "ask"
+
+
+@pytest.mark.parametrize("text,sender,topic", [
+    ("What was the last email update from Marjo from S3 regarding my employment", "Marjo", ["my employment"]),
+    ("when is the dentist appointment in my email", None, []),
+    ("has the bank emailed about my card?", "bank", ["my card"]),
+    ("tell me what the landlord's last email said", None, []),
+])
+def test_mail_questions_go_to_the_question_loop(text, sender, topic):
+    i = p(text)
+    assert i.action == "ask" and i.topic == topic
+    if sender:
+        assert sender.lower() in (i.sender or "").lower()
+
+
+def test_listing_stays_a_list():
+    for t in ("any email from Sana?", "did I get mail from the bank", "show my unread emails"):
+        assert p(t).action == "list"
 
 
 def test_writes():

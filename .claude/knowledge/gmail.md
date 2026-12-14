@@ -23,6 +23,12 @@ Rule: `rules/local-first.md` case 10. Boundary: `rules/llm-boundaries.md` (Mail)
 - `mail/turn.py` — `MailTurn.handle` / `resolve`, templates, `PendingMail`.
   `last_ids` (memory only) backs "archive that". Gmail errors → "Gmail error: …";
   insufficient-scope → reconnect text.
+- `mail/agent.py` `MailQuestion` — action `ask` (question-shaped mail text:
+  what/when/did/has/was…, not "any/show/check/did I get" which stay `list`).
+  Seed search: sender+words → sender only → words only. Tools `search_mail`
+  (sender, words, unread, days) and `read_mail(id)`; max 6 steps, 5 reads,
+  4000 chars a body, repeat calls refused, forced no-tool answer at the budget.
+  Prompt `mail_agent.txt` (voiced). Uses `Backend.agent_step`, like the agent.
 - `mail/model.py` + prompts `mail_compose.txt` (not voiced) / `mail_summary.txt`
   (voiced) — the only two model calls; every backend implements
   `compose_mail` / `summarize_mail` (hybrid → cloud).
@@ -46,6 +52,8 @@ and send emails".
 ## Verified live 2026-12-13
 Connect, widget feed, "show my unread emails" (no model call), a draft (ungated,
 nothing sent), and one send to the user's own second address after Allow.
+"What was the last email update from Marjo from S3 regarding my employment"
+→ the loop opened the right email and answered (~3 s, local model).
 
 ## Not yet
 Labels other than archive/read; attachments; forwarding; contact addresses on
