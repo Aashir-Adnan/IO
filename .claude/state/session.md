@@ -1,5 +1,14 @@
 # Current session
 
+## 2026-12-13 (night) — motion theme lab (branch `claude/motion-theme-demos-78ef03`)
+
+- DONE: `frontend/lab/motion.html` with six themes (Orbit, Liquid, Depth, Instrument,
+  Breath, Kinetic type), research `docs/superpowers/specs/2026-12-13-motion-themes-research.md`,
+  frames + timing + recommendation in `docs/design/motion/` (README, index.html,
+  frame-timing.json). Harness: `scripts/motion_lab_capture.py` (Qt WebEngine = IO's engine).
+- User likes Orbit + Kinetic; their gripe (Nexus read as a rectangle) is fixed in the lab:
+  transparent Nexus + `.horizon` disc. Applying it to the app is in backlog.md.
+
 ## 2026-12-13 (evening) — agent in chat, launch, persona, UI (branch `feat/agent-writes-nexus-fast-start`)
 
 - Committed: `ced12d4` (phase 2 writes/undo, Linux launcher, Nexus, concurrent

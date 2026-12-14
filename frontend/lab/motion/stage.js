@@ -38,7 +38,11 @@ function makeNexus() {
   // demo toggle simulates the OS setting by answering that query.
   const real = window.matchMedia;
   if (kit.reduced) window.matchMedia = q => /reduced-motion/.test(q) ? { matches: true, addEventListener() {} } : real.call(window, q);
-  nexus = BlackHole(host, { variant: "nexus", fill: true, mode: st.mode, fps: 30 });
+  // transparent: alpha follows brightness, so there is no dark rectangle —
+  // only the glowing disk adds light over the page. The shadow is then
+  // see-through, so .horizon (a black core under the canvas) occludes what
+  // falls in, which is what makes it read as a hole rather than an image.
+  nexus = BlackHole(host, { variant: "nexus", fill: true, transparent: true, mode: st.mode, fps: 30 });
   window.matchMedia = real;
 }
 
@@ -102,11 +106,10 @@ const ctx = {
 
 // ── actions ──────────────────────────────────────────────────────────────
 let queue = Promise.resolve();
-function run(label, fn) {
+function run(label, fn, tail) {
   queue = queue.then(() => measure(`${st.theme.name}: ${label}`, async () => {
-    if (kit.speed !== 1) requestAnimationFrame(() => document.getAnimations().forEach(a => { a.playbackRate = 1 / kit.speed; }));
     await fn();
-  }).then(showHud)).catch(e => console.error(e));
+  }, tail).then(showHud)).catch(e => console.error(e));
   return queue;
 }
 
@@ -231,7 +234,7 @@ $("#themes").addEventListener("click", e => { const b = e.target.closest("button
 function act(a) {
   const [k, v] = a.split(":");
   if (k === "view") return run(`view → ${v}`, () => goView(v));
-  if (k === "mode") return run(`mode → ${v}`, () => setMode(v));
+  if (k === "mode") return run(`mode → ${v}`, () => setMode(v), 900);   // CSS-driven state transitions run ~0.6–1.2 s
   if (k === "panel" || k === "modal") return run(`${k === "panel" ? "Account panel" : "Tasks window"} ${st[k] ? "close" : "open"}`, () => toggleSurface(k));
   if (k === "list") return run("list entrance", replayList);
   if (k === "tour") return run("tour", tour);

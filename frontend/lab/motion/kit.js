@@ -117,14 +117,14 @@ export const wait = ms => new Promise(r => setTimeout(r, ms * kit.speed));
 // ── frame timing ──────────────────────────────────────────────────────────
 // Records rAF deltas while `work` runs (+ a short tail). Jank = frames over
 // 25 ms (a dropped frame at 60 Hz is ~33 ms; 25 catches near-misses).
-export async function measure(label, work) {
+export async function measure(label, work, tail = 60) {
   const deltas = [];
   let last = performance.now(), on = true;
   const tick = now => { deltas.push(now - last); last = now; if (on) requestAnimationFrame(tick); };
   requestAnimationFrame(t => { last = t; requestAnimationFrame(tick); });
   const t0 = performance.now();
   try { await work(); } finally {
-    await new Promise(r => setTimeout(r, 60));
+    await new Promise(r => setTimeout(r, tail));
     on = false;
   }
   const dur = performance.now() - t0;

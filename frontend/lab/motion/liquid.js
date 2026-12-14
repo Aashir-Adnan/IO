@@ -15,7 +15,7 @@ const canVT = () => !!document.startViewTransition && !kit.reduced;
 function init() {
   const r = document.documentElement.style;
   r.setProperty("--lq-spring", morph.easing);
-  r.setProperty("--lq-dur", `${morph.duration * kit.speed}ms`);
+  r.setProperty("--lq-dur", `${morph.duration}ms`);
   if (!document.getElementById("lq-goo")) {
     document.body.insertAdjacentHTML("beforeend",
       `<svg id="lq-goo" width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="goo">
@@ -27,6 +27,10 @@ function init() {
 async function vt(update, types = []) {
   init();
   const t = document.startViewTransition({ update, types });
+  // slow-mo (lab): the ::view-transition-* animations are CSS, so scale them here
+  if (kit.speed !== 1) t.ready.then(() => document.getAnimations()
+    .filter(a => a.effect?.pseudoElement?.startsWith("::view-transition"))
+    .forEach(a => { a.playbackRate = 1 / kit.speed; })).catch(() => {});
   await t.finished.catch(() => {});
 }
 

@@ -29,7 +29,7 @@ function cascadeTitle(scope, delay) {
   return stagger(letters, [
     { transform: "translateY(.55em)", opacity: 0, fontVariationSettings: `"wght" 820` },
     { transform: "none", opacity: 1, fontVariationSettings: `"wght" ${w}` },
-  ], { duration: 520, easing: OUT, step: 22, cap: 24, delay }).then(() => unsplit(t));
+  ], { duration: 480, easing: OUT, step: 14, cap: 24, delay }).then(() => unsplit(t));
 }
 
 const rise = (els, o = {}) => stagger(els, [{ transform: "translateY(22px)", opacity: 0 }, { transform: "none", opacity: 1 }],
@@ -42,7 +42,7 @@ export default {
   thinking: [..."thinking"].map((c, i) => `<b style="--i:${i}">${c}</b>`).join(""),
   spec: [
     ["Easing", "expo-out cubic-bezier(.16,1,.3,1); weight 820 → rest on letters"],
-    ["View", "old rows lift out 200 ms; new rows rise 22 px, 460 ms by tier; the title cascades letter by letter, 22 ms apart"],
+    ["View", "old rows lift out 200 ms; new rows rise 22 px, 460 ms by tier; the title cascades letter by letter, 14 ms apart"],
     ["State", "status word re-cascades; waves (weight 300 ↔ 800) while thinking or searching; weight follows voice level while listening; clock weight 200 / 300 / 500 by state"],
     ["Panel", "slides in 360 ms; heading cascades; rows rise"],
     ["List", "rows rise 22 px, 30 ms stagger"],

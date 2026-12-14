@@ -233,6 +233,14 @@
   Open: on-device embedder, local store, API-key storage on device (amends
   "credential never stored by IO").
 
-## Motion themes (2026-12-13, branch claude/motion-theme-demos-78ef03)
-- Finish the lab: measure frame timing in Qt WebEngine (visible window, real iGPU), save screenshot sequences to `docs/design/motion/`, write `docs/design/motion/README.md` (summary of each theme + recommendation). Six themes are built in `frontend/lab/motion.html`. A smoke run with every trigger passed for orbit/liquid/depth/instrument; breath and kinetic are not yet verified.
-- Apply the chosen motion theme: move `frontend/lab/motion/kit.js` + `<theme>.js/.css` into the app (`frontend/app.css` view transitions, `components/settings.js` panel, `progress.personaMode` hook for state changes, `components/blackhole.js` host). Research: `docs/superpowers/specs/2026-12-13-motion-themes-research.md`.
+## Apply the chosen motion theme (lab done 2026-12-13, branch claude/motion-theme-demos-78ef03)
+- User leans Orbit + Kinetic type (2026-12-13). Recommendation in `docs/design/motion/README.md`:
+  Orbit for views/panels/lists, Kinetic for the status word, titles and clock weight.
+- Nexus app-wide: `BlackHole(..., {transparent: true})` + an event-horizon disc under the
+  canvas (`frontend/lab/motion/stage.css` `#nexus .horizon`), so content falls into a hole
+  instead of vanishing at a rectangle edge.
+- Files: lift `frontend/lab/motion/kit.js` + `orbit.js/.css` + `kinetic.js/.css`; replace
+  `#view.leaving/.entering` in `frontend/app.css`; panel open/close in
+  `components/settings.js`; state changes from `progress.personaMode` (deterministic turn
+  stages only, never the model); Nexus hosts in `views/` (home + conversation header).
+- Re-measure with `scripts/motion_lab_capture.py --perf` against the real app views.
