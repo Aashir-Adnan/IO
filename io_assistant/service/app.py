@@ -100,6 +100,10 @@ def create_app(
     app.state.voice = voice or VoiceModels(config)
     app.state.pending: dict[str, PendingStore | PendingComplete] = {}
     app.state.recall_ms = 0
+    from io_assistant.importer.worker import TurnGate
+
+    # chat turns in flight; the import worker waits for them (resource budget)
+    app.state.turn_gate = TurnGate()
 
     def _run(body: UtteranceIn, on_progress=None) -> TurnResponse:
         import time
@@ -118,14 +122,15 @@ def create_app(
         history = format_context(store.recent_turns(conv_id))
 
         t0 = time.perf_counter()
-        if pending is not None:
-            result = orchestrator.handle(text_arg, pending=pending,
-                                         history=history, on_progress=on_progress)
-        else:
-            result = orchestrator.handle(
-                body.text, source=body.source, history=history,
-                on_progress=on_progress,
-            )
+        with app.state.turn_gate.busy():
+            if pending is not None:
+                result = orchestrator.handle(text_arg, pending=pending,
+                                             history=history, on_progress=on_progress)
+            else:
+                result = orchestrator.handle(
+                    body.text, source=body.source, history=history,
+                    on_progress=on_progress,
+                )
         if result.intent == "query":
             ms = int((time.perf_counter() - t0) * 1000)
             prev = app.state.recall_ms
@@ -523,6 +528,13 @@ def create_app(
         sync.start()
 
         stoppers.append(sync.stop)   # stopped together at shutdown
+
+    # ── Import: ChatGPT / Claude / Gemini exports (Account → Import)
+    from io_assistant.service import imports as _imports
+
+    # the worker thread only in production (create_app owns its engine)
+    _imports.register(app, factory, orchestrator, config,
+                      gate=app.state.turn_gate, start=engine is None)
 
     @app.get("/sync")
     def sync_status():
