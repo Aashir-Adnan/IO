@@ -26,7 +26,7 @@ export function mountAlerts(el, ctx, { size = "M" }) {
         mail.innerHTML = `<p class="w-note" title="Add [sync] client_id and client_secret (a Google OAuth desktop client) to config.local.toml">Gmail not set up</p>`;
         return;
       }
-      mail.innerHTML = `<button class="w-link" type="button" data-act="connect" title="Unread important mail: sender and subject only">Connect Gmail</button>
+      mail.innerHTML = `<button class="w-link" type="button" data-act="connect" title="Unread important mail here; ask IO about your mail in chat">Connect Gmail</button>
         ${g.error ? `<p class="w-note bad">${esc(g.error)}</p>` : ""}`;
       mail.querySelector('[data-act="connect"]').onclick = async () => {
         await ctx.api.gmailConnect().catch(() => {});
@@ -38,12 +38,17 @@ export function mountAlerts(el, ctx, { size = "M" }) {
       };
       return;
     }
-    if (g.error) { mail.innerHTML = `<p class="w-note">Mail: ${esc(g.error)}</p>`; return; }
+    if (g.error) { mail.innerHTML = `<p class="w-note bad">Mail: ${esc(g.error)}</p>`; return; }
+    // the old read-only grant still feeds the widget; chat mail needs a reconnect
+    const recon = g.needs_reconsent
+      ? `<button class="w-link" type="button" data-act="reconnect" title="Let IO read, draft and send (you approve every send)">Reconnect Gmail</button>` : "";
     mail.innerHTML = g.items.length
       ? `<div class="al-h">Mail</div>` + g.items.map((m) => `<div class="al-row mail">
           <span class="al-ic">${icon("chatDots", { size: 15 })}</span>
-          <span class="al-text">${esc(m.subject)}<small>${esc(m.from)}</small></span></div>`).join("")
-      : `<div class="al-h">Mail</div><div class="al-row quiet"><span class="al-text">No unread important mail</span></div>`;
+          <span class="al-text">${esc(m.subject)}<small>${esc(m.from)}</small></span></div>`).join("") + recon
+      : `<div class="al-h">Mail</div><div class="al-row quiet"><span class="al-text">No unread important mail</span></div>` + recon;
+    const rb = mail.querySelector('[data-act="reconnect"]');
+    if (rb) rb.onclick = async () => { rb.disabled = true; await ctx.api.gmailConnect().catch(() => {}); };
   };
 
   const loadOwn = () => ctx.api.alerts().then((a) => alive && paintOwn(a)).catch(() => alive && (own.innerHTML = `<p class="w-note">Couldn't load alerts.</p>`));

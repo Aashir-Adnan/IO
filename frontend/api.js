@@ -95,6 +95,7 @@ export function Api(base = "") {
     async weather(lat, lon) { return j(await fetch(`${b}/weather?lat=${lat}&lon=${lon}`)); },
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
+    async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
     async gmailImportant() { return j(await fetch(`${b}/gmail/important`)); },
     async sync() { return j(await fetch(`${b}/sync`)); },
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },

@@ -288,7 +288,12 @@ function renderAssistant(thread, frame, ctx, after) {
     const choiceRe = /^\s*(\d+)\.\s+(.+?)\s*$/gm;
     let m;
     while ((m = choiceRe.exec(frame.text))) choices.push({ n: m[1], title: m[2] });
-    if (choices.length >= 2) {
+    if (frame.intent === "mail") {
+      // a send / archive / mark-read proposal: nothing happens without Allow
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
+    } else if (choices.length >= 2) {
       bar.innerHTML =
         choices
           .map((c) => `<button class="btn gate-choice" data-n="${esc(c.n)}">${esc(c.title)}</button>`)
