@@ -10,7 +10,7 @@ from io_assistant.backend.factory import build_backend
 from io_assistant.config import Config
 from io_assistant.db import models as m
 from io_assistant.decide.planner import DecidePlanner
-from io_assistant.extract.acknowledge import build_fact_list
+from io_assistant.extract.ack_template import ack_text
 from io_assistant.models_domain import ExtractionResult, Intent, Plan, Step
 from io_assistant.orchestrator_cards import query_cards, store_cards
 from io_assistant.persist.writer import PersistError, PersistResult, persist_store
@@ -18,6 +18,7 @@ from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now
+from io_assistant.smalltalk import smalltalk_reply
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete", "PendingStore"]
 
@@ -336,6 +337,9 @@ class Orchestrator:
         now = captured_at
 
         _emit("Understanding what you said")
+        # deterministic first: whole-message small talk is a template
+        if not confirmed and (reply := smalltalk_reply(text)) is not None:
+            return HandleResult("unknown", None, reply, intent_kind="answer")
         if not confirmed and self._complete_precheck(text):
             done = self._try_complete(session, text, now,
                                       source=source, captured_at=captured_at)
@@ -876,12 +880,8 @@ class Orchestrator:
                 ),
             )
 
-        facts = build_fact_list(session, result, extraction, now)
-        try:
-            message = self._backend.acknowledge(facts, context=history)
-        except Exception:
-            message = "Stored: " + self._summarize(session, result)
-        message = (message or "").strip() or "Stored: " + self._summarize(session, result)
+        # deterministic first: the ack is a template over the persisted rows
+        message = ack_text(session, result, extraction, now)
         return HandleResult(
             "store", result, message,
             cards=store_cards(session, result), intent_kind="ack",

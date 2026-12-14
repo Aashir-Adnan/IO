@@ -17,7 +17,7 @@ def _stub_embedder(monkeypatch):
 
 
 @requires_db
-def test_store_uses_acknowledge_and_builds_cards(db, config, fake_backend, monkeypatch):
+def test_store_ack_is_templated_and_builds_cards(db, config, fake_backend, monkeypatch):
     _stub_embedder(monkeypatch)
     fake_backend.set_intent("store")
     fake_backend.set_ack("Logged dinner with Nafay at Arcadian this evening.")
@@ -31,9 +31,10 @@ def test_store_uses_acknowledge_and_builds_cards(db, config, fake_backend, monke
     res = o.handle("dinner with Nafay at Arcadian",
                    history="you: hi\nio: hello", captured_at=NOW)
 
-    assert res.message == "Logged dinner with Nafay at Arcadian this evening."
+    # deterministic-first: the ack is a template, the model isn't called
+    assert res.message == "Noted: dinner with Nafay at Arcadian, today."
     assert res.intent_kind == "ack"
-    assert "hi" in fake_backend.last_context
+    assert "acknowledge" not in fake_backend.calls
     assert [c.type for c in res.cards] == ["record"]
     card = res.cards[0]
     assert card.title == "dinner with Nafay"
