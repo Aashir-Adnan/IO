@@ -10,7 +10,7 @@ from io_assistant.backend.factory import build_backend
 from io_assistant.config import Config
 from io_assistant.db import models as m
 from io_assistant.decide.planner import DecidePlanner
-from io_assistant.extract.acknowledge import build_fact_list
+from io_assistant.extract.ack_template import ack_text
 from io_assistant.models_domain import ExtractionResult, Intent, Plan, Step
 from io_assistant.orchestrator_cards import query_cards, store_cards
 from io_assistant.persist.writer import PersistError, PersistResult, persist_store
@@ -18,6 +18,7 @@ from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now
+from io_assistant.smalltalk import smalltalk_reply
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete", "PendingStore"]
 
@@ -336,6 +337,9 @@ class Orchestrator:
         now = captured_at
 
         _emit("Understanding what you said")
+        # deterministic first: whole-message small talk is a template
+        if not confirmed and (reply := smalltalk_reply(text)) is not None:
+            return HandleResult("unknown", None, reply, intent_kind="answer")
         if not confirmed and self._complete_precheck(text):
             done = self._try_complete(session, text, now,
                                       source=source, captured_at=captured_at)
@@ -353,6 +357,17 @@ class Orchestrator:
             if res is not None:
                 return res
             # web couldn't help — fall through to normal planning
+
+        if not confirmed and self._gate is not None:
+            listed = self._list_folder(session, text)
+            if listed is not None:
+                return listed
+
+        if not confirmed:
+            known = self._known_query(session, text, now,
+                                      source=source, captured_at=captured_at)
+            if known is not None:
+                return known
 
         _emit("Planning your request")
         from io_assistant.collections.registry import routing_preamble
@@ -876,12 +891,8 @@ class Orchestrator:
                 ),
             )
 
-        facts = build_fact_list(session, result, extraction, now)
-        try:
-            message = self._backend.acknowledge(facts, context=history)
-        except Exception:
-            message = "Stored: " + self._summarize(session, result)
-        message = (message or "").strip() or "Stored: " + self._summarize(session, result)
+        # deterministic first: the ack is a template over the persisted rows
+        message = ack_text(session, result, extraction, now)
         return HandleResult(
             "store", result, message,
             cards=store_cards(session, result), intent_kind="ack",
@@ -913,6 +924,50 @@ class Orchestrator:
             "file", None, answer.text, cards=[files_card(answer)],
             intent_kind="files", shape=answer.shape, miss=not answer.hits,
         )
+
+    def _known_query(self, session, text, now, *, source, captured_at) -> HandleResult | None:
+        """Common questions (tasks today, what's on this week, birthdays, last
+        saw X, how many tasks) — keyword match + SQL + template, no model."""
+        from io_assistant.query.intents import answer_intent, match_query_intent
+        from io_assistant.query.pipeline import QueryAnswer, RecordRef
+
+        qi = match_query_intent(text)
+        if qi is None:
+            return None
+        _emit("Searching your memory", text)
+        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query"))
+        session.flush()
+        resolver = EntityResolver(session, self._embedder, self._config.resolver)
+        ans = answer_intent(session, qi, now, resolver=resolver)
+        refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
+                          status=r.status, when=r.occurred_at, due=r.due_at)
+                for r in (session.get(m.Record, i) for i in ans.record_ids) if r is not None]
+        qa = QueryAnswer(text=ans.text, shape="markdown", n_rows=len(refs),
+                         source_record_ids=[r.record_id for r in refs], list_records=refs)
+        return HandleResult("query", None, ans.text, cards=query_cards(session, qa),
+                            intent_kind="answer", shape="markdown")
+
+    def _list_folder(self, session, text: str) -> HandleResult | None:
+        """Deterministic folder listing ("what's in my Downloads?") — no
+        route, no agent. None when it isn't one or the folder isn't found."""
+        from io_assistant.files.listing import list_folder_reply, listing_folder_phrase
+
+        phrase = listing_folder_phrase(text)
+        if phrase is None:
+            return None
+        from io_assistant.agent.fs import FsTools
+        from io_assistant.files.store import FileIndex
+
+        index = FileIndex(lambda: session)
+        tools = FsTools(self._gate, self._config.files, self._config.agent,
+                        registered_keys=lambda: index.authorized_keys(session))
+        reply = list_folder_reply(phrase, tools=tools, session=session,
+                                  gate=self._gate, files_cfg=self._config.files)
+        if reply is None:
+            return None
+        _emit("Reading your files", phrase)
+        return HandleResult("file", None, reply, intent_kind="answer", shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────
     def _agent_turn(self, text: str, history: str | None) -> HandleResult:
