@@ -24,3 +24,6 @@ assets/io.ico
 assets/io-512.png
 build/
 dist/
+
+# Claude Code scaffold (knowledge/rules/skills/state, worktrees): local only
+/.claude/
