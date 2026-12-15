@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import secrets
 import sys
@@ -49,6 +50,8 @@ from io_assistant.service.panels import (
 )
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
 from io_assistant.widgets.store import WidgetsDoc
+
+log = logging.getLogger(__name__)
 
 __all__ = ["create_app"]
 
@@ -272,7 +275,7 @@ def create_app(
 
     @app.post("/conversation", response_model=NewConversationOut)
     def conversation_new():
-        return NewConversationOut(conversation_id=store.create())
+        return NewConversationOut(conversation_id=store.fresh())
 
     @app.get("/conversation", response_model=ConversationOut)
     def conversation_get(id: int | None = None, before: int | None = None):
@@ -840,7 +843,17 @@ def create_app(
                     stage, detail = evq.get_nowait()
                     await sock.send_json({"type": "progress",
                                           "stage": stage, "detail": detail})
-                turn = task.result()
+                try:
+                    turn = task.result()
+                except Exception:
+                    # one failed turn must not kill the socket; the chat shows
+                    # a calm line (the detail goes to the log, not the UI)
+                    log.exception("chat turn failed")
+                    await sock.send_json({
+                        "type": "error",
+                        "message": "Something went wrong on my side. Try that again in a moment.",
+                    })
+                    continue
                 await sock.send_json({"type": "answer", **turn.model_dump()})
         except WebSocketDisconnect:
             return

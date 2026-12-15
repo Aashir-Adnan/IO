@@ -679,7 +679,15 @@ a:hover { color: var(--color-accent-300); }
 .msg.io .io-cards { display: none; flex-direction: column; gap: 10px; }
 .msg.io .io-cards.has { display: flex; }
 .msg.io .io-actions:empty { display: none; }
-.msg.io.error { color: var(--ink-2); }
+.msg.io.error {
+  display: flex; align-items: baseline; gap: 9px;
+  font: 300 13.5px/1.5 var(--font-body); color: var(--ink-2);
+}
+.msg.io.error .err-dot {
+  flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: color-mix(in srgb, var(--rec) 70%, transparent);
+  transform: translateY(-1px);
+}
 .io-body pre.mermaid-src {
   background: var(--wash); padding: 10px; border-radius: 8px;
   font-size: 11px; color: var(--ink-2);

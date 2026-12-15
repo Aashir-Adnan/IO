@@ -19,6 +19,26 @@ class ConversationStore:
             s.commit()
             return conv.id
 
+    def fresh(self) -> int:
+        """A conversation for "New chat": an existing one with no messages yet
+        is reused (and made the active one) rather than piling up empties."""
+        with self._sf() as s:
+            empty = s.execute(
+                select(m.Conversation)
+                .where(~select(m.Message.id)
+                       .where(m.Message.conversation_id == m.Conversation.id)
+                       .exists())
+                .order_by(m.Conversation.last_at.desc(), m.Conversation.id.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if empty is None:
+                empty = m.Conversation()
+                s.add(empty)
+            else:
+                empty.last_at = func.now()
+            s.commit()
+            return empty.id
+
     def active_id(self) -> int | None:
         with self._sf() as s:
             return s.execute(
@@ -98,7 +118,9 @@ class ConversationStore:
                     m.Conversation.id, m.Conversation.title, m.Conversation.last_at,
                     func.count(m.Message.id),
                 )
-                .outerjoin(m.Message, m.Message.conversation_id == m.Conversation.id)
+                # an inner join: a conversation with no messages (a "New
+                # chat" nobody wrote in yet) is not shown in the history
+                .join(m.Message, m.Message.conversation_id == m.Conversation.id)
                 .group_by(m.Conversation.id)
                 .order_by(m.Conversation.last_at.desc())
                 .limit(limit)

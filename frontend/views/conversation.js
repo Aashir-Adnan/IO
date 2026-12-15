@@ -8,6 +8,7 @@ import { HistoryList } from "../components/history.js";
 import { icon } from "../vendor/icons.js";
 import { thoughtLabel, personaMode } from "../progress.js";
 import { BlackHole } from "../components/blackhole.js";
+import { titleAfter, provisionalTitle, errorLine } from "../turns.js";
 
 let session = { recalls: 0, writes: 0 };
 
@@ -50,8 +51,6 @@ export async function mount(root, ctx) {
   persona?.destroy();
   persona = BlackHole(root.querySelector(".ch-orb"),
     { variant: "nexus", mode: "standby", fill: true, transparent: true });
-  root._cleanup = () => { persona?.destroy(); persona = null; };
-
   const titleEl = root.querySelector(".ch-title");
   const metaEl = root.querySelector(".ch-meta");
   const setTitle = () => { titleEl.textContent = ctx.store.get().conversationTitle || "New conversation"; };
@@ -62,6 +61,17 @@ export async function mount(root, ctx) {
   };
   setTitle();
   setMeta();
+  // the header always shows the current conversation's title, whatever
+  // changed it (a reply, a new chat, picking one from the history)
+  let shownTitle = ctx.store.get().conversationTitle;
+  const unsubTitle = ctx.store.subscribe((st) => {
+    if (st.conversationTitle !== shownTitle) { shownTitle = st.conversationTitle; setTitle(); }
+  });
+  root._cleanup = () => {
+    persona?.destroy(); persona = null;
+    unsubTitle();
+    if (ctx.onStale === onStale) ctx.onStale = null;
+  };
 
   // the search field is presentational for now — no backend search endpoint
   root.querySelector(".history-search input").addEventListener("keydown", (e) => {
@@ -104,8 +114,24 @@ export async function mount(root, ctx) {
   hydrate();
 
   const history = HistoryList(root.querySelector(".history-mount"), ctx, {
-    onPick: () => { hydrate(); setTitle(); setMeta(); },
+    // another chat is current now: drop the old one's in-flight UI with it
+    onPick: () => {
+      ctx._cancelReveal && ctx._cancelReveal();
+      ctx._composer && ctx._composer.setBusy(false);
+      setPersona("standby");
+      hydrate(); setTitle(); setMeta();
+    },
   });
+  // a reply for a chat the user has left: it's saved there; just refresh
+  const onStale = () => {
+    history.refresh();
+    if (!ctx.turns || !ctx.turns.pendingHere()) {
+      clearProgress(thread);
+      ctx._composer && ctx._composer.setBusy(false);
+      setPersona("standby");
+    }
+  };
+  ctx.onStale = onStale;
 
   ctx.onTurn = (frame) => renderAssistant(thread, frame, ctx, () => { setMeta(); history.refresh(); setTitle(); });
   ctx.onProgress = (f) => {
@@ -134,12 +160,17 @@ export async function mount(root, ctx) {
 export function sendTurn(ctx, text, { confirmToken } = {}) {
   const thread = document.getElementById("thread");
   if (thread) { thread.appendChild(userBubble(text)); scroll(thread); }
-  ctx.store.update((s) => ({ transcript: [...s.transcript, { role: "user", text }] }));
+  ctx.store.update((s) => ({
+    transcript: [...s.transcript, { role: "user", text }],
+    // a brand-new chat is titled by its first message (the service's rule)
+    conversationTitle: s.conversationTitle || provisionalTitle(text),
+  }));
 
   const frame = { text, source: "text", conversation_id: ctx.store.get().conversationId };
   if (confirmToken) frame.confirm_token = confirmToken;
 
   const viaWs = ctx.ws && ctx.ws.send(frame);
+  const turn = ctx.turns ? ctx.turns.sent(frame.conversation_id) : null;
   setPersona("thinking");
   if (thread) startProgress(thread, viaWs);
   if (ctx._composer) {
@@ -148,10 +179,11 @@ export function sendTurn(ctx, text, { confirmToken } = {}) {
   }
   if (!viaWs) {
     ctx.api.sendText({ text, conversationId: frame.conversation_id, confirmToken })
-      .then((r) => (ctx.handleTurn || ctx.onTurn)({ ...r, type: "answer" }))
+      .then((r) => (ctx.handleTurn || ctx.onTurn)({ ...r, type: "answer" }, turn))
       .catch(() => {
-        clearProgress(thread); ctx._composer && ctx._composer.setBusy(false); renderError(thread);
-        setPersona("standby");
+        const err = { type: "error", message: null };
+        if (ctx.handleError) ctx.handleError(err, turn);
+        else ctx.onTurn && ctx.onTurn(err);
       });
   }
 }
@@ -233,7 +265,7 @@ function renderAssistant(thread, frame, ctx, after) {
   ctx.store.set({
     conversationId: frame.conversation_id,
     // the header shows THIS conversation's title (its first message)
-    conversationTitle: frame.conversation_title || ctx.store.get().conversationTitle,
+    conversationTitle: titleAfter(ctx.store.get(), frame),
   });
   if (frame.intent === "query") session.recalls++;
   if (frame.kind === "ack") session.writes++;
@@ -354,9 +386,12 @@ function appendIoInstant(thread, m, ctx) {
 }
 
 function renderError(thread, msg) {
+  if (!thread) return;
   const d = document.createElement("div");
   d.className = "msg io error";
-  d.textContent = "⚠ " + (msg || "something went wrong");
+  d.setAttribute("role", "status");
+  d.innerHTML = `<span class="err-dot" aria-hidden="true"></span><span></span>`;
+  d.lastElementChild.textContent = errorLine(msg);
   thread.appendChild(d);
   scroll(thread);
 }

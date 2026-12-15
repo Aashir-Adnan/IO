@@ -53,12 +53,17 @@ export function HistoryList(el, ctx, { onPick } = {}) {
       </div>
       <button class="history-new">${icon("plus", { size: 14 })} New chat</button>`;
 
+    // New chat takes effect at once: a reply still on its way finishes into
+    // its own conversation (turns.js marks it stale) and the next question
+    // goes to the new one.
     el.querySelector(".history-new").onclick = async () => {
       try {
         const { conversation_id } = await ctx.api.newConversation();
+        ctx.turns && ctx.turns.switchChat();
         ctx.store.set({ conversationId: conversation_id, conversationTitle: null, transcript: [], view: "standby" });
       } catch { /* ignore */ }
     };
+    const byId = new Map(convs.map((c) => [c.id, c]));
     el.querySelectorAll(".history-item").forEach((b) => {
       b.onclick = async () => {
         const id = +b.dataset.id;
@@ -68,8 +73,9 @@ export function HistoryList(el, ctx, { onPick } = {}) {
             role: m.role === "assistant" ? "io" : m.role,
             text: m.text, shape: "text", cards: [],
           }));
-          const title = (el.querySelector(`.history-item[data-id="${id}"] .hi-title`) || {}).textContent;
-          ctx.store.set({ conversationId: id, conversationTitle: title || null, transcript, view: "conversation" });
+          if (id !== ctx.store.get().conversationId) ctx.turns && ctx.turns.switchChat();
+          const title = (byId.get(id) || {}).title || null;
+          ctx.store.set({ conversationId: id, conversationTitle: title, transcript, view: "conversation" });
           render();
           onPick && onPick();
         } catch { /* ignore */ }

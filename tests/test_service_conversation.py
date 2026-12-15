@@ -84,3 +84,35 @@ def test_no_id_after_a_long_gap_starts_a_new_conversation(config, fake_backend, 
         b = c.post("/utterance", json={"text": "hi"}).json()
     assert b["conversation_id"] != a["conversation_id"]
     assert b["conversation_title"] == "hi"
+
+
+@requires_db
+def test_ws_turn_failure_sends_an_error_frame_and_keeps_the_socket(config, fake_backend, db, monkeypatch):
+    _stub(monkeypatch)
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    store = ConversationStore(lambda: db)
+    app = create_app(config, orchestrator=o, engine=db.get_bind(), conversations=store)
+    calls = {"n": 0}
+    real = o.handle
+
+    def boom(*a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("model fell over")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(o, "handle", boom)
+    fake_backend.set_intent("query")
+    fake_backend.set_plan({"subqueries": [], "answer_shape": "text"})
+    with TestClient(app) as c, c.websocket_connect("/ws") as ws:
+        ws.send_json({"text": "where did I see Nafay?"})
+        frame = ws.receive_json()
+        while frame["type"] == "progress":
+            frame = ws.receive_json()
+        assert frame["type"] == "error"
+        assert "model fell over" not in frame["message"]       # no raw exception
+        ws.send_json({"text": "and last week?"})               # socket still works
+        frame = ws.receive_json()
+        while frame["type"] == "progress":
+            frame = ws.receive_json()
+        assert frame["type"] == "answer"

@@ -10,6 +10,7 @@ import { mount as mountRecords } from "./views/records.js";
 import { mount as mountTasks } from "./views/tasks.js";
 import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
+import { createTurns } from "./turns.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -58,8 +59,11 @@ function stopAudio() {
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 }
 
+// in-flight chat turns; a reply for a chat the user has left is "stale"
+const turns = createTurns();
+
 const ctx = {
-  store, api,
+  store, api, turns,
   get ws() { return ws; },
   speak, stopAudio,
   goto: (v) => store.set({ view: v }),
@@ -95,12 +99,31 @@ async function checkUpdate() {
   try { paintUpdate(await api.update()); } catch { /* offline, or an older server */ }
 }
 
-function handleTurn(frame) {
+// A reply belongs to the chat it was sent from. If the user has since started
+// or opened another chat, the service has already saved it in its own
+// conversation: refresh the history, never render it here or adopt its id.
+function isStale(turn, frame) {
+  if (!turns.isStale(turn)) return false;
+  const cid = frame && frame.conversation_id;
+  return !(cid != null && cid === store.get().conversationId);
+}
+
+// `turn` is passed by the HTTP fallback; /ws frames close the oldest turn.
+function handleTurn(frame, turn) {
+  const t = turns.finish(turn);
+  if (isStale(t, frame)) { ctx.onStale && ctx.onStale(frame); return; }
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
   ctx.onTurn && ctx.onTurn(frame);
 }
 ctx.handleTurn = handleTurn;
+
+function handleError(frame, turn) {
+  const t = turns.finish(turn);
+  if (isStale(t, null)) { ctx.onStale && ctx.onStale(frame); return; }
+  ctx.onTurn && ctx.onTurn({ ...frame, type: "error" });
+}
+ctx.handleError = handleError;
 
 let viewAnimTimer = null;
 function route() {
@@ -225,9 +248,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   ws = api.connectWs((frame) => {
     if (frame.type === "_open") store.set({ connection: "connected" });
-    else if (frame.type === "_close") store.set({ connection: "disconnected" });
-    else if (frame.type === "progress") ctx.onProgress && ctx.onProgress(frame);
+    else if (frame.type === "_close") {
+      store.set({ connection: "disconnected" });
+      // nothing in flight will be answered on a dropped socket
+      if (turns.clear()) ctx.onTurn && ctx.onTurn({ type: "error", message: "Lost the connection to IO. Try that again in a moment." });
+    }
+    else if (frame.type === "progress") {
+      if (!turns.isStale(turns.head())) ctx.onProgress && ctx.onProgress(frame);
+    }
     else if (frame.type === "answer") handleTurn(frame);
+    else if (frame.type === "error") handleError(frame);
   });
   try {
     const vh = await api.voiceHealth();
