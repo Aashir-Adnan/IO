@@ -131,3 +131,21 @@ def test_backend_down_pauses_then_resume(config, fake_backend, db, monkeypatch):
         assert c.post(f"/import/{job['id']}/resume").json()["status"] == "running"
         _drain(app)
         assert c.get(f"/import/{job['id']}").json()["status"] == "ready"
+
+
+@requires_db
+def test_paste_text_flow(config, fake_backend, db, monkeypatch):
+    app = _app(config, fake_backend, db, monkeypatch)
+    with TestClient(app) as c:
+        h = c.get("/import/help").json()
+        assert "one fact per line" in h["prompt"]
+        r = c.post("/import/text", json={"text": "- My wife is Sara.\n- I live in Lahore."})
+        assert r.status_code == 200, r.text
+        job = r.json()
+        assert job["service"] == "paste" and job["stats"]["kept"] == 2
+        _drain(app)
+        c.post(f"/import/{job['id']}/commit", json={})
+        utt = db.execute(select(m.Utterance).where(m.Utterance.source == "import:paste")).scalar_one()
+        assert "Sara" in utt.text
+        assert c.post("/import/text", json={"text": "   "}).status_code == 400
+        assert c.post("/import/text", json={"text": "x" * 2_000_001}).status_code == 413

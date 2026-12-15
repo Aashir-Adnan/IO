@@ -117,7 +117,11 @@ def _norm(s: str) -> str:
     return " ".join(_NORM.sub(" ", s.lower()).split())
 
 
-def reduce_export(exp: Export) -> Reduction:
+def reduce_export(exp: Export, *, require_personal: bool | None = None) -> Reduction:
+    """`require_personal` defaults to True for chat exports and False for a
+    pasted summary, where every line is already about the user."""
+    if require_personal is None:
+        require_personal = exp.service != "paste"
     st = {
         "conversations": len(exp.conversations),
         "total_messages": exp.total_messages,
@@ -151,7 +155,7 @@ def reduce_export(exp: Export) -> Reduction:
         kept_any = False
         for sent in _SENT.split(prose):
             sent = " ".join(sent.split())
-            if len(sent) < 8 or not is_personal(sent):
+            if len(sent) < 8 or (require_personal and not is_personal(sent)):
                 continue
             sent = sent[:SENTENCE_CAP]
             n = _norm(sent)

@@ -1401,3 +1401,15 @@ a:hover { color: var(--color-accent-300); }
 .imp-item span { flex: 1; min-width: 0; }
 .imp-item em { flex: none; font-style: normal; font-size: 11px; color: var(--ink-3); }
 .imp-item.off { opacity: .45; cursor: default; }
+.imp-paste { margin-top: 12px; border-bottom: 1px solid var(--hair); }
+.imp-prompt {
+  margin: 8px 0; padding: 10px 12px; max-height: 150px; overflow-y: auto; white-space: pre-wrap;
+  border-radius: var(--radius-md); background: var(--pearl-2); color: var(--ink-2);
+  font: 11.5px/1.5 var(--font-body); user-select: text;
+}
+.imp-text {
+  width: 100%; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; resize: vertical;
+  border-radius: var(--radius-md); border: 1px solid var(--hair-strong); background: var(--pearl-2);
+  color: var(--ink); font: 12.5px/1.45 var(--font-body);
+}
+.imp-text:focus { outline: none; border-color: var(--color-accent-600); }

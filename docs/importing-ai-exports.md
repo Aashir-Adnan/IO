@@ -120,3 +120,21 @@ The parsing and reduction steps are all deterministic (`io_assistant/importer/`)
    utterance is tagged `import:<service>`.
 8. **Undo import** deletes exactly those rows. It keeps an entity that something
    outside the import now points to.
+
+## Or paste what an assistant already knows (the quick way)
+
+The official exports can take hours to arrive. The faster route is
+**Account → Import → "Or paste what an AI already knows about you"**:
+
+1. Copy the prompt shown there (`io_assistant/importer/help.py: PROMPT`) and send
+   it to Claude, ChatGPT or Gemini with memory turned on. It asks for one
+   first-person fact per line, inside a code block, with no guesses.
+2. Paste the whole answer into the box and press **Read this**.
+
+`parse_text` reads only the code block when there is one, strips bullets and
+headings, and treats every line as a statement about you, so the
+personal-pattern filter is skipped. Code, URLs and duplicates are still
+dropped. After that it is the same pipeline as an export: batches, the
+background extraction, the hallucination guard, preview, commit and undo
+(source `import:paste`). The model's summary can still be wrong, so check the
+preview before committing.

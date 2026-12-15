@@ -12,8 +12,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from io_assistant.db import models as m
-from io_assistant.importer.help import HELP
-from io_assistant.importer.parsers import ImportFormatError, load_export
+from io_assistant.importer.help import HELP, PROMPT
+from io_assistant.importer.parsers import ImportFormatError, load_export, parse_text
 from io_assistant.importer.safezip import MAX_UPLOAD, ExportTooLarge
 from io_assistant.importer.staging import (
     commit_job, create_job, job_summary, preview, undo_job,
@@ -22,6 +22,14 @@ from io_assistant.importer.worker import ImportWorker
 from io_assistant.resolve.resolver import EntityResolver
 
 __all__ = ["register"]
+
+
+class TextIn(BaseModel):
+    text: str
+    name: str = "pasted text"
+
+
+MAX_TEXT = 2_000_000
 
 
 class CommitIn(BaseModel):
@@ -48,7 +56,7 @@ def register(app: FastAPI, factory, orchestrator, config, *, gate, start: bool) 
 
     @app.get("/import/help")
     def import_help():
-        return {"services": HELP}
+        return {"services": HELP, "prompt": PROMPT}
 
     @app.get("/imports")
     def imports_list():
@@ -73,22 +81,35 @@ def register(app: FastAPI, factory, orchestrator, config, *, gate, start: bool) 
                 raise HTTPException(status_code=413, detail=str(e))
             except ImportFormatError as e:
                 raise HTTPException(status_code=400, detail=str(e))
-            with factory() as s:
-                busy = s.execute(select(m.ImportJob.id).where(
-                    m.ImportJob.status.in_(("running", "paused")))).first()
-                if busy:
-                    raise HTTPException(status_code=409,
-                                        detail="another import is still running; cancel it or wait")
-                job = create_job(s, exp, Path(file.filename or "export").name)
-                s.commit()
-                out = job_summary(job)
-            worker.wake()
-            return out
+            return _start(exp, Path(file.filename or "export").name)
         finally:
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
+
+    def _start(exp, name: str) -> dict:
+        with factory() as s:
+            busy = s.execute(select(m.ImportJob.id).where(
+                m.ImportJob.status.in_(("running", "paused")))).first()
+            if busy:
+                raise HTTPException(status_code=409,
+                                    detail="another import is still running; cancel it or wait")
+            job = create_job(s, exp, name)
+            s.commit()
+            out = job_summary(job)
+        worker.wake()
+        return out
+
+    @app.post("/import/text")
+    def import_text(body: TextIn):
+        """Approach A: what an assistant wrote about the user, pasted in."""
+        if len(body.text) > MAX_TEXT:
+            raise HTTPException(status_code=413, detail="that text is over 2 MB")
+        exp = parse_text(body.text)
+        if not exp.conversations[0].turns:
+            raise HTTPException(status_code=400, detail="there's no text to read")
+        return _start(exp, body.name[:200])
 
     @app.get("/import/{job_id}")
     def import_status(job_id: int):
