@@ -18,7 +18,10 @@ records: [{"kind": str, "domain": str|null, "title": str, "body": str|null,
            "attributes": {}, "confidence": 0..1,
            "collection": {"name": str, "item_noun": str, "synonyms": [str], "checkable": bool} | null}]
 kind: "event" (it happened), "task" (one-off to-do), "chore" (recurring to-do),
-      or a short coined slug like "gym_session" / "job_meeting" / "expense".
+      "note" (a fact: who/what/where), or a short coined slug like
+      "gym_session" / "job_meeting" / "expense".
+      Only a to-do the user asked for is a task; facts and things that already
+      happened are never tasks and get "status": null and no due_phrase.
 domain: one of social, job, home, health, finance, learning, errand, other.
 collection: set ONLY when this record is an item the user is adding to a
       personal list that is not event/task/chore (movies/shows to watch, books
@@ -69,6 +72,47 @@ _EXAMPLES = [
          "records": [{"kind": "gym_session", "domain": "health", "title": "chest and triceps",
                       "body": "bench up to 80kg", "when_phrase": "today",
                       "attributes": {"lifts": {"bench_kg": 80}}, "confidence": 0.85}]},
+    ),
+    (
+        "Sam is on my team, he plays guitar",
+        {"people": [{"name": "Sam", "aliases": [], "confidence": 0.9}],
+         "places": [], "items": [], "occasions": [],
+         "records": [{"kind": "note", "domain": "job", "title": "Sam is on my team",
+                      "people": ["Sam"], "attributes": {}, "confidence": 0.9},
+                     {"kind": "note", "domain": "social", "title": "Sam plays guitar",
+                      "people": ["Sam"], "attributes": {}, "confidence": 0.9}]},
+    ),
+    (
+        "Had lunch with Omar today, he just started a new job at the bank",
+        {"people": [{"name": "Omar", "aliases": [], "confidence": 0.9}],
+         "places": [{"name": "the bank", "aliases": [], "confidence": 0.7}],
+         "items": [], "occasions": [],
+         "records": [{"kind": "event", "domain": "social", "title": "lunch with Omar",
+                      "when_phrase": "today", "people": ["Omar"],
+                      "attributes": {"meal": "lunch"}, "confidence": 0.9},
+                     {"kind": "note", "domain": "job",
+                      "title": "Omar started a new job at the bank",
+                      "people": ["Omar"], "places": ["the bank"],
+                      "attributes": {}, "confidence": 0.85}]},
+    ),
+    (
+        "Ali's birthday is June 5th",
+        {"people": [{"name": "Ali", "aliases": [], "confidence": 0.9}],
+         "places": [], "items": [],
+         "occasions": [{"name": "Ali's birthday", "date_phrase": "June 5th", "confidence": 0.9}],
+         "records": [{"kind": "note", "domain": "social", "title": "Ali's birthday is June 5th",
+                      "people": ["Ali"], "occasions": ["Ali's birthday"],
+                      "attributes": {}, "confidence": 0.9}]},
+    ),
+    (
+        "My spare keys are in the blue box",
+        {"people": [], "places": [{"name": "blue box", "aliases": [], "confidence": 0.8}],
+         "items": [{"name": "spare keys", "aliases": [], "confidence": 0.9}],
+         "occasions": [],
+         "records": [{"kind": "note", "domain": "home",
+                      "title": "spare keys are in the blue box",
+                      "places": ["blue box"], "items": ["spare keys"],
+                      "attributes": {}, "confidence": 0.9}]},
     ),
     (
         "add Dune Part Two to my list of movies I want to watch",

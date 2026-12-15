@@ -24,6 +24,9 @@ I had lunch with Ali at noon -> STORE
 Remind me to call the dentist tomorrow -> STORE
 Add milk to my shopping list -> STORE
 I go to the gym every Tuesday -> STORE
+My passport is in the top drawer -> STORE
+Ali's birthday is June 5th -> STORE
+Sam is on my team, he plays guitar -> STORE
 What do I need to do today? -> QUERY
 What's on my plate this week? -> QUERY
 When did I last see Ali? -> QUERY

@@ -357,7 +357,12 @@ class Orchestrator:
         _emit("Planning your request")
         from io_assistant.collections.registry import routing_preamble
         decide_ctx = routing_preamble(session) + (history or "") or None
-        plan = self._planner.plan(text, now, context=decide_ctx)
+        from io_assistant.route.store_precheck import is_store_statement
+        if not confirmed and is_store_statement(text):
+            # deterministic first: a plain possession/date fact skips the router
+            plan = self._planner.store_plan(text, now, context=decide_ctx)
+        else:
+            plan = self._planner.plan(text, now, context=decide_ctx)
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
         results = [
@@ -426,6 +431,12 @@ class Orchestrator:
                 "store", None, "I couldn't make sense of that to store it.",
                 intent_kind="error",
             )
+        # deterministic check: only a to-do cue in the user's words makes an
+        # open task (extract/validate.py); the model is not asked
+        from io_assistant.collections.registry import collection_kinds
+        from io_assistant.extract.validate import enforce_task_cues
+        extraction = enforce_task_cues(extraction, text,
+                                       list_kinds=collection_kinds(session))
         if not confirmed:
             spec = self._speculative_complete(session, text, now,
                                               source=source, captured_at=captured_at)
