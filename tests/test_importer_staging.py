@@ -341,3 +341,17 @@ def test_import_still_matches_what_io_already_knew(db, config):
         run_batch(db, backend, job, b)
     commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
     assert db.execute(select(func.count()).select_from(m.Place)).scalar() == 1
+
+
+def test_verbatim_facts_drop_model_aliases():
+    """'Westland' with alias 'Canton' would merge two towns: aliases are an
+    identity call, and the model doesn't make those."""
+    from io_assistant.importer.staging import verbatim_facts
+    lines = [{"text": "I live in Westland, and used to be near Canton.", "at": None, "section": "Home"}]
+    ext = {"places": [{"name": "Westland", "aliases": ["Canton"], "confidence": 0.9},
+                      {"name": "Canton", "aliases": [], "confidence": 0.9}],
+           "people": [{"name": "Sara", "aliases": ["Sis"], "confidence": 0.9}],
+           "items": [{"name": "TUF Dash", "aliases": ["laptop"], "confidence": 0.9}]}
+    out = verbatim_facts(ext, lines)
+    assert all(e["aliases"] == [] for k in ("places", "people", "items") for e in out[k])
+    assert out["records"][0]["places"] == ["Westland", "Canton"]

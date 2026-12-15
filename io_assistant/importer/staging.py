@@ -198,6 +198,9 @@ def verbatim_facts(ext: dict, lines: list[dict]) -> dict:
     items = [i for i in ext.get("items", []) or [] if re.search(r"[A-Z0-9]", i.get("name") or "")]
     occasions = [o for o in ext.get("occasions", []) or [] if _OCCASION.search(o.get("name") or "")]
     places = list(ext.get("places", []) or [])
+    # A model alias is an identity call ("Westland" aka "Canton" merges two
+    # towns), and identity is the resolver's job: keep the names, drop aliases.
+    people, places, items = ([{**e, "aliases": []} for e in group] for group in (people, places, items))
     pn = [p["name"] for p in people]
     pl = [p["name"] for p in places]
     it = [i["name"] for i in items]
