@@ -30,6 +30,7 @@ from io_assistant.resolve.dates import ground
 
 __all__ = [
     "BackendUnavailable", "commit_job", "create_job", "ground_to_lines", "is_sensitive",
+    "verbatim_facts",
     "job_summary",
     "next_pending_batch", "preview", "run_batch", "undo_job",
 ]
@@ -82,8 +83,8 @@ def create_job(session, exp: Export, filename: str) -> m.ImportJob:
     for i, b in enumerate(batches):
         session.add(m.ImportBatch(
             job_id=job.id, seq=i, status="pending",
-            lines=[{"text": c.text, "at": c.at.isoformat() if c.at else None}
-                   for c in b.lines],
+            lines=[{"text": c.text, "at": c.at.isoformat() if c.at else None,
+                    "section": c.conversation} for c in b.lines],
         ))
     session.flush()
     return job
@@ -134,7 +135,11 @@ def run_batch(session, backend, job: m.ImportJob, batch: m.ImportBatch) -> None:
 
 
 def record_batch(session, job, batch, dump, calls, err) -> None:
-    batch.extraction = ground_to_lines(dump, batch.lines) if dump is not None else None
+    if dump is not None:
+        dump = ground_to_lines(dump, batch.lines)
+        if job.service == "paste":
+            dump = verbatim_facts(dump, batch.lines)
+    batch.extraction = dump
     batch.status = "done" if dump is not None else "failed"
     batch.error = err
     job.done_batches = (job.done_batches or 0) + 1
@@ -142,6 +147,71 @@ def record_batch(session, job, batch, dump, calls, err) -> None:
     if job.done_batches >= job.total_batches and job.status == "running":
         job.status = "ready"
     session.flush()
+
+
+# --- pasted summaries: the lines ARE the facts ----------------------------------------
+
+_SECTION_DOMAINS = (
+    ("social", r"people|family|friend|relationship"),
+    ("learning", r"educat|school|stud|universit|course|learn"),
+    ("job", r"work|job|career|employ|project|stack|skill|tech"),
+    ("health", r"health|fitness"),
+    ("finance", r"financ|money"),
+    ("home", r"home|live|hardware|setup|house"),
+)
+_ORG = re.compile(r"\b(?:solutions|technologies|technology|inc|llc|ltd|corp|corporation|"
+                  r"company|labs|systems|group|university|bank)\b\.?$", re.IGNORECASE)
+_OCCASION = re.compile(r"birthday|anniversary|wedding|graduation|memorial|\bday\b", re.IGNORECASE)
+_MY_NAME = re.compile(r"\bmy name is ([^.,;]+)", re.IGNORECASE)
+
+
+def section_domain(section: str | None) -> str:
+    s = (section or "").lower()
+    for domain, pat in _SECTION_DOMAINS:
+        if re.search(pat, s):
+            return domain
+    return "other"
+
+
+def _names_in(line: str, names: list[str]) -> list[str]:
+    low = line.lower()
+    out = []
+    for n in names:
+        if re.search(r"(?<![\w])" + re.escape(n.lower()) + r"(?![\w])", low):
+            out.append(n)
+    return out
+
+
+def verbatim_facts(ext: dict, lines: list[dict]) -> dict:
+    """A pasted summary is already one first-person fact per line, so each
+    line becomes a `fact` record word for word, domain from its section
+    heading. The model's own records are discarded (a small model rewrites
+    past facts as to-dos); only its names are used, and only these:
+    people who aren't the user (from "My name is ...") and aren't
+    organisations, things with a proper name (a capital or digit), and
+    occasions that are real dates (birthday, anniversary, ...). Each fact
+    links to the names it literally contains."""
+    me = {m.group(1).strip().lower() for ln in lines for m in [_MY_NAME.search(ln["text"])] if m}
+    people = [p for p in ext.get("people", []) or []
+              if (p.get("name") or "").strip().lower() not in me
+              and not _ORG.search((p.get("name") or "").strip())]
+    items = [i for i in ext.get("items", []) or [] if re.search(r"[A-Z0-9]", i.get("name") or "")]
+    occasions = [o for o in ext.get("occasions", []) or [] if _OCCASION.search(o.get("name") or "")]
+    places = list(ext.get("places", []) or [])
+    pn = [p["name"] for p in people]
+    pl = [p["name"] for p in places]
+    it = [i["name"] for i in items]
+    oc = [o["name"] for o in occasions]
+    records = []
+    for ln in lines:
+        records.append({
+            "kind": "fact", "domain": section_domain(ln.get("section")),
+            "title": ln["text"], "confidence": 1.0, "attributes": {},
+            "people": _names_in(ln["text"], pn), "places": _names_in(ln["text"], pl),
+            "items": _names_in(ln["text"], it), "occasions": _names_in(ln["text"], oc),
+        })
+    return {"people": people, "places": places, "items": items,
+            "occasions": occasions, "records": records}
 
 
 # --- preview ----------------------------------------------------------------------

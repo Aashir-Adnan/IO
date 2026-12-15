@@ -348,10 +348,20 @@ def parse_text(text: str, *, at: datetime | None = None) -> Export:
     blocks = _FENCE_BLOCK.findall(text)
     if blocks:
         text = "\n".join(blocks)
-    conv = Conversation("paste", "Pasted text")
-    for line in text.splitlines():
-        line = _BULLET.sub("", line).strip()
-        if not line or line.startswith("#") or (line.endswith(":") and len(line) < 60):
+    convs: list[Conversation] = []
+    conv = Conversation("paste-0", "")
+    for raw in text.splitlines():
+        line = _BULLET.sub("", raw).strip()
+        if not line:
+            continue
+        if line.startswith("#") or (line.endswith(":") and len(line) < 60):
+            # a heading starts a section; its title sets the facts' domain
+            if conv.turns:
+                convs.append(conv)
+            conv = Conversation(f"paste-{len(convs) + 1}", line.lstrip("#").rstrip(":").strip())
             continue
         conv.turns.append(Turn(line, at))
-    return Export("paste", [conv], len(conv.turns), len(conv.turns))
+    if conv.turns:
+        convs.append(conv)
+    n = sum(len(c.turns) for c in convs)
+    return Export("paste", convs or [Conversation("paste-0", "")], n, n)

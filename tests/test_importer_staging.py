@@ -240,3 +240,65 @@ def test_fitness_is_not_sensitive_but_medical_is():
     assert is_sensitive({"domain": "health", "kind": "health_note", "title": "peanut allergy"})
     assert is_sensitive({"domain": "finance", "kind": "note", "title": "paid for lunch"})
     assert is_sensitive({"domain": "job", "kind": "note", "title": "salary is 90k"})
+
+
+def test_paste_sections_carry_to_batch_lines(db):
+    from io_assistant.importer.parsers import parse_text
+    job = create_job(db, parse_text("# Work history\nI joined Acme in June 2024.\n# People\nMy sister is Sara."), "p")
+    b = next_pending_batch(db, job.id)
+    assert [(ln["text"], ln["section"]) for ln in b.lines] == [
+        ("I joined Acme in June 2024.", "Work history"), ("My sister is Sara.", "People")]
+
+
+def test_verbatim_facts_from_paste():
+    from io_assistant.importer.staging import verbatim_facts
+    lines = [
+        {"text": "My name is Aashir Adnan.", "at": None, "section": "Identity and contact"},
+        {"text": "I joined Granjur Technologies in Lahore as a backend intern.", "at": None, "section": "Work history"},
+        {"text": "I had an interview with ML Stack Solutions.", "at": None, "section": "Job search"},
+        {"text": "My laptop is an ASUS TUF Dash F15.", "at": None, "section": "Hardware and setup"},
+        {"text": "I made address labels for Mehnaz Afzal.", "at": None, "section": "People"},
+        {"text": "My sister Sara's birthday is 3 March.", "at": None, "section": "People"},
+    ]
+    ext = {
+        "people": [{"name": n, "aliases": [], "confidence": 0.9} for n in
+                   ("Aashir Adnan", "ML Stack Solutions", "Mehnaz Afzal", "Sara")],
+        "places": [{"name": "Lahore", "aliases": [], "confidence": 0.9}],
+        "items": [{"name": n, "aliases": [], "confidence": 0.9} for n in
+                  ("ASUS TUF Dash F15", "laptop", "address labels")],
+        "occasions": [{"name": "Sara's birthday", "date_phrase": "3 March", "confidence": 0.9},
+                      {"name": "December 2026", "date_phrase": "December 2026", "confidence": 0.9}],
+        "records": [{"kind": "task", "title": "make address labels", "confidence": 0.9}],
+    }
+    out = verbatim_facts(ext, lines)
+    assert [p["name"] for p in out["people"]] == ["Mehnaz Afzal", "Sara"]
+    assert [i["name"] for i in out["items"]] == ["ASUS TUF Dash F15"]
+    assert [o["name"] for o in out["occasions"]] == ["Sara's birthday"]
+    recs = out["records"]
+    assert [r["title"] for r in recs] == [ln["text"] for ln in lines]
+    assert {r["kind"] for r in recs} == {"fact"} and all(r["confidence"] == 1.0 for r in recs)
+    assert [r["domain"] for r in recs] == ["other", "job", "job", "home", "social", "social"]
+    assert recs[1]["places"] == ["Lahore"]
+    assert recs[3]["items"] == ["ASUS TUF Dash F15"]
+    assert recs[4]["people"] == ["Mehnaz Afzal"]
+    assert recs[5]["people"] == ["Sara"] and recs[5]["occasions"] == ["Sara's birthday"]
+
+
+@requires_db
+def test_paste_job_commits_verbatim_facts(db, config):
+    from io_assistant.importer.parsers import parse_text
+    job = create_job(db, parse_text("# People\nI made address labels for Mehnaz Afzal.\n"
+                                    "# Work history\nI left Granjur Technologies in September 2026."), "p")
+    backend = ScriptBackend([ExtractionResult(
+        people=[ExtractedPerson(name="Mehnaz Afzal", confidence=0.9)],
+        records=[ExtractedRecord(kind="task", title="make address labels", confidence=0.9)])])
+    while (b := next_pending_batch(db, job.id)) is not None:
+        run_batch(db, backend, job, b)
+    p = preview(db, job, _resolver(db, config), confidence_gate=GATE)
+    assert [f["title"] for f in p["groups"]["facts"]] == [
+        "I made address labels for Mehnaz Afzal.", "I left Granjur Technologies in September 2026."]
+    assert all(f["checked"] for f in p["groups"]["facts"])
+    commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+    rec = db.execute(select(m.Record).where(m.Record.title.like("I made address%"))).scalar_one()
+    assert rec.kind == "fact" and rec.status is None and rec.due_at is None
+    assert db.query(m.RecordPerson).filter_by(record_id=rec.id).count() == 1
