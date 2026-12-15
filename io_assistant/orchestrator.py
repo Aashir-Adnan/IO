@@ -20,7 +20,8 @@ from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now
 from io_assistant.smalltalk import smalltalk_reply
 
-__all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete", "PendingStore"]
+__all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
+           "PendingConfirmDone", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -102,6 +103,68 @@ _COMPLETE_TAIL = re.compile(
 # Beyond this, an utterance is prose that merely mentions finishing something;
 # leave it to the planner rather than eating a note.
 _COMPLETE_MAX_WORDS = 12
+
+# --- speculative-completion guard (regex, no model) ---------------------------
+# `_speculative_complete` fuzzy-matches the whole utterance against open task
+# titles to catch a past-tense restatement ("I called the dentist") that the
+# regex precheck misses. A new task that *names* an open one ("note a task:
+# call mum about christmas" vs "Call mum") matches just as well, so any
+# utterance about new or future work skips the check entirely and stores.
+_SPEC_NEW_WORK = re.compile(
+    r"\b(?:note|notes|add|create|remind|reminder|remember|task|tasks)\b"
+    r"|\bto-?\s?dos?\b",
+    re.I,
+)
+_SPEC_MODAL = re.compile(
+    r"\b(?:need|needs|have|has|got|want|wants|going|plan|planning|ought|"
+    r"supposed|meant)\s+to\b"
+    r"|\b(?:gotta|gonna|wanna|hafta|should|shall|must|will|would like to)\b"
+    r"|\b\w+'ll\b",
+    re.I,
+)
+_WEEKDAY = (r"(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)"
+            r"(?:day)?")
+_MONTH = (r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*")
+_SPEC_FUTURE = re.compile(
+    r"\b(?:tomorrow|tmrw|tonight|later|soon|upcoming|someday|eventually)\b"
+    rf"|\bnext\s+(?:week|month|year|time|weekend|{_WEEKDAY})\b"
+    rf"|\bon\s+(?:the\s+)?(?:{_WEEKDAY}|\d{{1,2}}(?:st|nd|rd|th)?|{_MONTH})\b"
+    rf"|\bby\s+(?:the\s+)?(?:\d|{_WEEKDAY}\b|{_MONTH}\b|tomorrow|tonight|"
+    r"next|end|eod|eow|noon|midnight|then)"
+    r"|\bin\s+(?:a|an|\d+|a\s+few|a\s+couple(?:\s+of)?)\s+"
+    r"(?:min(?:ute)?s?|hours?|days?|weeks?|months?|years?)\b"
+    r"|\bthis\s+(?:evening|afternoon|weekend)\b",
+    re.I,
+)
+
+
+def _speculative_guard(text: str) -> bool:
+    """True when the utterance is about new or future work, so the
+    speculative completion check must not run. Deterministic, no model."""
+    t = (text or "").strip()
+    return bool(_SPEC_NEW_WORK.search(t) or _SPEC_MODAL.search(t)
+                or _SPEC_FUTURE.search(t))
+
+
+def _first_word(s: str) -> str:
+    m_ = re.match(r"\s*([a-z']+)", (s or "").lower())
+    return m_.group(1) if m_ else ""
+
+
+def _restates_task_verb(text: str, rows) -> bool:
+    """'buy groceries for the party' vs open 'Buy groceries': the message opens
+    with the task's own verb, unchanged — an instruction, not a report that
+    it's done (that would be 'bought groceries')."""
+    head = _first_word(text)
+    return bool(head) and any(_first_word(r.title) == head for r in rows)
+
+
+# A reply to "Did you finish X?". Anything not clearly yes stores the note.
+_CONFIRM_YES = re.compile(
+    r"^\s*(?:y|yes|yeah|yea|yep|yup|ya|sure|correct|right|done|i did|did|"
+    r"ok|okay|affirmative|definitely|absolutely)\b", re.I)
+_CONFIRM_NO = re.compile(r"^\s*(?:n|no|nope|nah|not|none|neither|never)\b", re.I)
+
 
 _ORDINAL_WORDS = (
     (r"first|1st|top", 1),
@@ -205,6 +268,22 @@ class PendingComplete:
 
 
 @dataclass
+class PendingConfirmDone:
+    """The speculative check thinks this store turn reports a task done, and
+    asked "Did you finish X?". Yes closes it; anything else stores the
+    original utterance exactly as if the check had never fired. The field is
+    `utterance_text`, not `text`: the service replays a pending's `.text` as
+    the turn's input, and here the reply ("yes"/"no") must be the input."""
+
+    candidate_ids: list[int]
+    utterance_id: int
+    extraction: ExtractionResult
+    utterance_text: str
+    source: str
+    captured_at: datetime
+
+
+@dataclass
 class PendingAgent:
     """An agent run paused on a folder grant. Holds the live loop and its own
     session (audit rows) until the user answers in chat."""
@@ -221,13 +300,17 @@ class HandleResult:
     intent: Intent
     stored: PersistResult | None
     message: str
-    pending: PendingStore | PendingComplete | PendingAgent | None = None
+    pending: PendingStore | PendingComplete | PendingAgent | PendingConfirmDone | None = None
     cards: list = field(default_factory=list)
     intent_kind: str = "unknown"   # answer | ack | gate | unknown | error
     shape: str = "text"
     # the file index couldn't satisfy this (folder not found / no hits):
     # the agent may take it instead
     miss: bool = False
+    # Which gate, so the UI can label its buttons: "confirm_done" is the
+    # yes/no "Did you finish X?" — its "no" must reach the server (it files
+    # the note), unlike a store gate's "Rephrase" which just dismisses.
+    gate_kind: str | None = None
 
 
 # the agent's tool steps, as chat progress (drives Nexus: reading = researching)
@@ -272,7 +355,7 @@ class Orchestrator:
         source: str = "text",
         captured_at: datetime | None = None,
         confirmed: bool = False,
-        pending: PendingStore | PendingComplete | None = None,
+        pending: PendingStore | PendingComplete | PendingConfirmDone | None = None,
         history: str | None = None,
         on_progress=None,
     ) -> HandleResult:
@@ -313,7 +396,7 @@ class Orchestrator:
         source: str,
         captured_at: datetime | None,
         confirmed: bool,
-        pending: PendingStore | PendingComplete | None,
+        pending: PendingStore | PendingComplete | PendingConfirmDone | None,
         history: str | None = None,
     ) -> HandleResult:
         if isinstance(pending, PendingAgent):
@@ -330,6 +413,10 @@ class Orchestrator:
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
+        if isinstance(pending, PendingConfirmDone):
+            # Reply to "Did you finish X?" — no Route, no Extract.
+            return self._resolve_confirm_done(session, pending, text,
+                                              history=history)
         if pending is not None:
             # Replay of a gated store: no Route, no Extract, no new utterance.
             return self._store(
@@ -465,7 +552,8 @@ class Orchestrator:
             )
         if not confirmed:
             spec = self._speculative_complete(session, text, now,
-                                              source=source, captured_at=captured_at)
+                                              source=source, captured_at=captured_at,
+                                              extraction=extraction)
             if spec is not None:
                 return spec
         n_rec = len(getattr(extraction, "records", []) or [])
@@ -748,41 +836,90 @@ class Orchestrator:
                             intent_kind="ack")
 
     def _speculative_complete(self, session, text, now, *, source,
-                              captured_at) -> HandleResult | None:
+                              captured_at, extraction) -> HandleResult | None:
         """Second-chance completion check for phrasing `_complete_precheck`
         misses (e.g. the task's own verb restated in past tense: "I called
         the dentist"). Runs only for a turn the regex precheck already let
-        through to `store`. Reuses close_record's existing WRatio
-        floor/margin unchanged, so the false-positive rate matches the
-        primary completion path, not a looser one. Returns None on a clean
-        "none" result so the caller stores the utterance normally — unlike
-        `_try_complete`, this path never swallows an utterance with no
-        match."""
-        from io_assistant.tasks.complete import close_record, set_record_status
+        through to `store`, and never closes anything itself: on a match it
+        asks "Did you finish X?" (`PendingConfirmDone`). Skipped outright for
+        new/future work (`_speculative_guard`) and for a message that opens
+        with the matched task's own verb unchanged. Returns None so the
+        caller stores normally."""
+        from io_assistant.tasks.complete import close_record
 
+        if _speculative_guard(text):
+            return None
         out = close_record(session, text, now,
                            checkable_kinds=self._checkable_kinds(session),
                            target_status="done")
         if out.status == "matched":
-            set_record_status(session, out.record, "done", now)
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="complete"))
-            session.flush()
-            return HandleResult("store", None, _closed_message("done", out.record),
-                                intent_kind="ack", cards=[_status_card(out.record)])
-        if out.status == "ambiguous":
+            rows = [out.record]
+        elif out.status == "ambiguous":
             rows = sorted(out.candidates, key=lambda r: r.id)
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="complete"))
+        else:
+            return None
+        if _restates_task_verb(text, rows):
+            return None
+        # Keep the verbatim utterance now, so an unanswered question never
+        # loses what the user said; "no" files the note against this row.
+        utt = m.Utterance(text=text, source=source, captured_at=captured_at,
+                          resolved_intent="store", marker="confirm_done")
+        session.add(utt)
+        session.flush()
+        pending = PendingConfirmDone(
+            candidate_ids=[r.id for r in rows], utterance_id=utt.id,
+            extraction=extraction, utterance_text=text, source=source,
+            captured_at=captured_at,
+        )
+        if len(rows) == 1:
+            message = (f"Did you finish \u201c{rows[0].title}\u201d? Say yes to "
+                       f"mark it done, or no and I'll save what you said as is.")
+        else:
+            message = (f"Did you finish one of these?\n{_numbered(rows)}\n"
+                       f"Pick one, or say no and I'll save what you said as is.")
+        return HandleResult("store", None, message, intent_kind="gate",
+                            pending=pending, gate_kind="confirm_done")
+
+    def _resolve_confirm_done(self, session, pending: PendingConfirmDone,
+                              reply_text: str, *, history=None) -> HandleResult:
+        """Yes (or a pick) closes the task; anything else stores the original
+        utterance as if the speculative check had never fired. Pure Python."""
+        from io_assistant.tasks.complete import set_record_status
+
+        rows = [r for r in (session.get(m.Record, i) for i in pending.candidate_ids)
+                if r is not None and r.status == "open"]
+        reply = (reply_text or "").strip()
+        pick = None
+        if rows and not _CONFIRM_NO.search(reply):
+            if len(rows) == 1:
+                pick = rows[0] if _CONFIRM_YES.search(reply) else None
+            else:
+                pick = _pick_candidate(reply, rows)
+                if pick is None and _CONFIRM_YES.search(reply):
+                    return HandleResult(
+                        "store", None,
+                        f"Which one did you finish?\n{_numbered(rows)}\n"
+                        f"Or say no and I'll save what you said as is.",
+                        intent_kind="gate", pending=pending,
+                        gate_kind="confirm_done")
+        utt = session.get(m.Utterance, pending.utterance_id)
+        if pick is not None:
+            set_record_status(session, pick, "done", session_now(session))
+            if utt is not None:
+                utt.marker = "complete"
             session.flush()
-            return HandleResult(
-                "store", None,
-                f"Which one do you mean?\n{_numbered(rows)}",
-                intent_kind="gate",
-                pending=PendingComplete(candidate_ids=[r.id for r in rows],
-                                        target_status="done"),
-            )
-        return None
+            return HandleResult("store", None, _closed_message("done", pick),
+                                intent_kind="ack", cards=[_status_card(pick)])
+        if utt is not None:
+            utt.marker = None
+            session.flush()
+        return self._store(
+            session, text=pending.utterance_text, source=pending.source,
+            captured_at=pending.captured_at, now=pending.captured_at,
+            extraction=pending.extraction, confirmed=False,
+            existing_utterance_id=utt.id if utt is not None else None,
+            history=history,
+        )
 
     def _resolve_completion(self, session, pending: PendingComplete,
                             reply_text: str) -> HandleResult:

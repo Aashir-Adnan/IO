@@ -157,6 +157,7 @@ def create_app(
             shape=result.shape,
             cards=[c.model_dump(mode="json") for c in result.cards],
             pending_token=token,
+            gate_kind=result.gate_kind if token else None,
             conversation_id=conv_id,
             conversation_title=store.title(conv_id),
             message_id=msg_id,
