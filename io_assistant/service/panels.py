@@ -118,8 +118,12 @@ def records_list(session, *, limit: int = 200, kind: str | None = None,
     return [record_brief(session, r) for r in session.execute(q).scalars().all()]
 
 
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
 def standby_panel(session, config, recall_ms: int) -> dict:
-    now = dt.datetime.now(dt.timezone.utc)
+    now = _now()
     name = (
         config.ui.name
         or os.environ.get("USERNAME")
