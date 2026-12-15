@@ -15,6 +15,9 @@ from io_assistant.db.base import make_engine, make_session_factory, Base
 from io_assistant.db import models  # noqa: F401 — register mappers
 from sqlalchemy import text
 
+from tests._hygiene import (  # noqa: F401 — re-exported for tests
+    ContainerGuardError, _guard_command, assert_test_database_url)
+
 
 @pytest.fixture
 def config() -> Config:
@@ -42,6 +45,34 @@ def config() -> Config:
 
 TEST_DB_URL = os.environ.get("IO_TEST_DATABASE_URL")
 requires_db = pytest.mark.skipif(not TEST_DB_URL, reason="IO_TEST_DATABASE_URL not set")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_container_management():
+    if os.environ.get("IO_DOCKER_TESTS") == "1":
+        yield
+        return
+    import subprocess
+
+    real_popen, real_system = subprocess.Popen, os.system
+
+    class GuardedPopen(real_popen):
+        def __init__(self, args, *a, **k):
+            _guard_command(args)
+            super().__init__(args, *a, **k)
+
+    def guarded_system(cmd):
+        _guard_command(cmd)
+        return real_system(cmd)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "Popen", GuardedPopen)
+        mp.setattr(os, "system", guarded_system)
+        yield
+
+
+if TEST_DB_URL:
+    assert_test_database_url(TEST_DB_URL)
 
 
 def _alembic_config():
