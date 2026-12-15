@@ -13,7 +13,8 @@ from io_assistant.importer.staging import (
     run_batch, undo_job,
 )
 from io_assistant.models_domain import (
-    ExtractedOccasion, ExtractedPerson, ExtractedPlace, ExtractedRecord, ExtractionResult,
+    ExtractedItem, ExtractedOccasion, ExtractedPerson, ExtractedPlace, ExtractedRecord,
+    ExtractionResult,
 )
 from io_assistant.persist.writer import persist_store
 from io_assistant.resolve.resolver import EntityResolver
@@ -302,3 +303,41 @@ def test_paste_job_commits_verbatim_facts(db, config):
     rec = db.execute(select(m.Record).where(m.Record.title.like("I made address%"))).scalar_one()
     assert rec.kind == "fact" and rec.status is None and rec.due_at is None
     assert db.query(m.RecordPerson).filter_by(record_id=rec.id).count() == 1
+
+
+@requires_db
+def test_import_never_merges_lookalikes_it_created_itself(db, config):
+    """Canton must not become Westland (vector lookalike) and Discord must not
+    become 'Discord bot' (fuzzy subset) inside one import."""
+    from io_assistant.importer.parsers import parse_text
+    vec = [1.0] + [0.0] * 767
+    emb = StubEmbedder({"Westland": vec, "Canton": vec})
+    filler = "".join(f"I like thing number {i}.\n" for i in range(18))
+    # 20 lines per batch: Westland + Discord bot land in batch 0, Canton + Discord in batch 1
+    job = create_job(db, parse_text("# Home\nI live in Westland.\nI built a Discord bot.\n" + filler
+                                    + "I used to live near Canton.\nI use Discord daily."), "p")
+    assert job.total_batches == 2
+    backend = ScriptBackend([
+        ExtractionResult(places=[ExtractedPlace(name="Westland", confidence=0.9)],
+                         items=[ExtractedItem(name="Discord bot", confidence=0.9)]),
+        ExtractionResult(places=[ExtractedPlace(name="Canton", confidence=0.9)],
+                         items=[ExtractedItem(name="Discord", confidence=0.9)])])
+    while (b := next_pending_batch(db, job.id)) is not None:
+        run_batch(db, backend, job, b)
+    commit_job(db, job, emb, EntityResolver(db, emb, config.resolver), confidence_gate=GATE)
+    assert sorted(db.execute(select(m.Place.name)).scalars()) == ["Canton", "Westland"]
+    assert sorted(db.execute(select(m.Item.name)).scalars()) == ["Discord", "Discord bot"]
+
+
+@requires_db
+def test_import_still_matches_what_io_already_knew(db, config):
+    from io_assistant.importer.parsers import parse_text
+    persist_store(db, StubEmbedder(), _resolver(db, config), utterance_text="x", source="text",
+                  captured_at=T, now=T, confidence_gate=GATE,
+                  extraction=ExtractionResult(places=[ExtractedPlace(name="Westland", confidence=1)]))
+    job = create_job(db, parse_text("# Home\nI live in westland."), "p")
+    backend = ScriptBackend([ExtractionResult(places=[ExtractedPlace(name="westland", confidence=0.9)])])
+    while (b := next_pending_batch(db, job.id)) is not None:
+        run_batch(db, backend, job, b)
+    commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
+    assert db.execute(select(func.count()).select_from(m.Place)).scalar() == 1

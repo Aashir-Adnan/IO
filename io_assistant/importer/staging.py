@@ -380,6 +380,41 @@ def _entity_name(session, etype: str, eid: int) -> str | None:
 
 # --- commit -----------------------------------------------------------------------
 
+class _ImportResolver:
+    """The resolver as an import uses it. A chat store asks before accepting a
+    near-match; an import's commit can't, so it is stricter:
+      - a vector-only lookalike is never merged (Canton is not Westland):
+        it becomes a new entity;
+      - an entity this same import created matches only by exact name or
+        alias ("Discord" is not the "Discord bot" made two batches earlier).
+    Exact and fuzzy matches to what IO already knew still merge, as the
+    preview showed. Identity stays deterministic either way."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._mine: dict[tuple[str, int], set[str]] = {}
+
+    def resolve(self, etype, name, aliases):
+        from io_assistant.resolve.resolver import ResolveOutcome
+
+        out = self._inner.resolve(etype, name, aliases)
+        new = ResolveOutcome(None, True, False, None, None)
+        if out.ambiguous:
+            return new
+        names = self._mine.get((etype, out.entity_id)) if out.entity_id is not None else None
+        if names is not None and not ({name.lower(), *(a.lower() for a in aliases)} & names):
+            return new
+        return out
+
+    def create(self, etype, name, aliases):
+        eid = self._inner.create(etype, name, aliases)
+        self._mine[(etype, eid)] = {name.lower(), *(a.lower() for a in aliases)}
+        return eid
+
+    def __getattr__(self, attr):
+        return getattr(self._inner, attr)
+
+
 def _filtered(ext: dict, seq: int, excluded: set[str], include_sensitive: bool,
               confidence_gate: float, picked: set[str] | None) -> ExtractionResult:
     """The batch's extraction minus everything the user unticked (and minus
@@ -457,6 +492,7 @@ def commit_job(session, job: m.ImportJob, embedder, resolver, *, confidence_gate
     of fact keys to keep (it overrides the default-unticked rules)."""
     if job.status != "ready":
         raise ValueError(f"import {job.id} is {job.status}, not ready")
+    resolver = _ImportResolver(resolver)
     excluded = set(excluded)
     picked_set = set(picked) if picked is not None else None
     counts = {"records": 0, "people": 0, "places": 0, "items": 0, "occasions": 0}
