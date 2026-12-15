@@ -65,6 +65,12 @@ enabled = true
 max_steps = 24
 num_ctx = 16384
 
+[importer]
+# Model for importing AI exports / a pasted summary. "" = the instruct model.
+# Always local (imports never use the cloud backend). "qwen3:8b" labels names
+# better; it loads only while an import runs and is unloaded 30 s after.
+model = ""
+
 [web]
 # Opt-in web-backed answers ("what's the news on Korea?", "USD to PKR").
 # Disabled by default: general-knowledge questions stay unanswered, as before.

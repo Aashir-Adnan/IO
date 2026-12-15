@@ -27,7 +27,7 @@ def _app(config, fake_backend, db, monkeypatch):
         records=[ExtractedRecord(kind="note", domain="social", title="wife Sara",
                                  people=["Sara"], confidence=0.9)]))
     o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
-    return create_app(config, orchestrator=o, engine=db.get_bind())
+    return create_app(config, orchestrator=o, engine=db.get_bind(), import_backend=fake_backend)
 
 
 def _drain(app):
@@ -149,3 +149,15 @@ def test_paste_text_flow(config, fake_backend, db, monkeypatch):
         assert "Sara" in utt.text
         assert c.post("/import/text", json={"text": "   "}).status_code == 400
         assert c.post("/import/text", json={"text": "x" * 2_000_001}).status_code == 413
+
+
+def test_imports_always_use_the_local_model(config):
+    """Imports never go to the cloud, whatever the chat backend is."""
+    from io_assistant.backend.local import LocalBackend
+    from io_assistant.service.imports import make_import_backend
+    for provider in ("local", "anthropic", "hybrid"):
+        cfg = config.model_copy(update={"backend": config.backend.model_copy(update={"provider": provider})})
+        b = make_import_backend(cfg)
+        assert isinstance(b, LocalBackend) and b._model == cfg.backend.instruct_model
+    cfg = config.model_copy(update={"importer": config.importer.model_copy(update={"model": "qwen3:8b"})})
+    assert make_import_backend(cfg)._model == "qwen3:8b"

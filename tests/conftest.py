@@ -157,6 +157,14 @@ class FakeBackend:
         self.calls.append("route")
         return self._intent
 
+    def label_names(self, names, text):
+        """Labels from the scripted extraction's people/places/items."""
+        self.calls.append("label_names")
+        kinds = {**{p.name: "person" for p in self._extraction.people},
+                 **{p.name: "place" for p in self._extraction.places},
+                 **{i.name: "thing" for i in self._extraction.items}}
+        return {n: kinds.get(n, "other") for n in names}
+
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult:
         self._ctx(context)
         self.calls.append("extract")

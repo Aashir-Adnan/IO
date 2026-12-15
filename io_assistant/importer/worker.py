@@ -17,7 +17,7 @@ from sqlalchemy import select, update
 
 from io_assistant.db import models as m
 from io_assistant.importer.staging import (
-    BackendUnavailable, _batch_now, _batch_text, extract_batch, next_pending_batch,
+    BackendUnavailable, _batch_now, batch_names, _batch_text, extract_batch, next_pending_batch,
     record_batch,
 )
 
@@ -112,8 +112,9 @@ class ImportWorker:
             job_id, batch_id = job.id, batch.id
             text = _batch_text(batch)
             now = _batch_now(batch, job.created_at or datetime.now(timezone.utc))
+            names = batch_names(s, job, batch)
         try:
-            dump, calls, err = extract_batch(self._backend, text, now)   # no DB held
+            dump, calls, err = extract_batch(self._backend, text, now, names=names)   # no DB held
         except BackendUnavailable as e:
             with self._sf() as s:
                 job = s.get(m.ImportJob, job_id)

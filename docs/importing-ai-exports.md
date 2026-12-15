@@ -131,10 +131,26 @@ The official exports can take hours to arrive. The faster route is
    first-person fact per line, inside a code block, with no guesses.
 2. Paste the whole answer into the box and press **Read this**.
 
-`parse_text` reads only the code block when there is one, strips bullets and
-headings, and treats every line as a statement about you, so the
-personal-pattern filter is skipped. Code, URLs and duplicates are still
-dropped. After that it is the same pipeline as an export: batches, the
-background extraction, the hallucination guard, preview, commit and undo
-(source `import:paste`). The model's summary can still be wrong, so check the
-preview before committing.
+`parse_text` reads only the code block when there is one, strips bullets, and
+treats every line as a statement about you, so the personal-pattern filter is
+skipped. A `#` heading starts a section. Duplicates and URL-only lines are
+dropped; a URL inside a sentence is kept, because there a link is a fact.
+
+What is deterministic, and the one model call that is left:
+
+| Step | How |
+|---|---|
+| Facts | Each line becomes a `fact` record **word for word** (`verbatim_facts`). The domain comes from its section heading ("Work history" → job, "People" → social). Nothing is reworded, nothing becomes a to-do, no dates are guessed. |
+| Finding names | Code (`importer/names.py`): capitalised runs ("Mutual of Omaha"), model numbers ("512 GB SSD"), quoted titles, a word after "named"/"called". Same text → same list. |
+| Known names | A name IO already has (exact name or alias) keeps its type and is never sent to the model (`known_labels`), so a re-import types it the same way. |
+| Typing names | **The model**, one call per batch (`LocalBackend.label_names`): each name gets person / place / thing / organisation / other. Ollama decodes to a JSON schema that lists exactly those names, so the model can't add, drop or rename one. Temperature 0 and a fixed seed make it nearly repeatable (GPU arithmetic still flips the odd label between runs, which is why known names skip the model). Organisations and "other" aren't stored (no table for them); the facts still say them. |
+| Identity | The resolver. Model aliases are ignored; a vector lookalike is never merged during an import; a name this import created matches only exactly. |
+| Linking | Each fact links to the people, places and things whose names it contains. |
+
+Why one model call remains: telling a person from a place from a product
+("Deadlock" the game, "Canton" the town, "Quo" the company) needs world
+knowledge a lookup table won't have.
+
+**Model.** Imports always use a local model, even when chat uses the Anthropic
+backend. `[importer] model` picks it ("" = the instruct model); `"qwen3:8b"`
+labels better and loads only while an import runs (unloaded 30 s after).

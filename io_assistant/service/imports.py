@@ -38,8 +38,18 @@ class CommitIn(BaseModel):
     include_sensitive: bool = False
 
 
-def register(app: FastAPI, factory, orchestrator, config, *, gate, start: bool) -> ImportWorker:
-    backend = getattr(orchestrator, "_backend", None)
+def make_import_backend(config):
+    """Imports always run on the local model (config [importer].model, else
+    the instruct model), even when chat uses the Anthropic backend: a whole
+    history of someone's chats never leaves the machine."""
+    from io_assistant.backend.local import LocalBackend
+
+    return LocalBackend(config, model=config.importer.model or None)
+
+
+def register(app: FastAPI, factory, orchestrator, config, *, gate, start: bool,
+             backend=None) -> ImportWorker:
+    backend = backend or make_import_backend(config)
     embedder = getattr(orchestrator, "_embedder", None)
     worker = ImportWorker(factory, backend, gate)
     app.state.import_worker = worker

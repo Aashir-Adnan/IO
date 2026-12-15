@@ -15,7 +15,9 @@ from io_assistant.backend.interface import (  # single shared class
     render_context,
 )
 
-__all__ = ["LocalBackend", "LocalBackendError", "BackendParseError"]
+__all__ = ["LocalBackend", "LocalBackendError", "BackendParseError", "NAME_LABELS"]
+
+NAME_LABELS = ("person", "place", "thing", "organisation", "other")
 
 
 class LocalBackendError(Exception):
@@ -38,17 +40,21 @@ def _resolve_threads(n: int) -> int:
 
 
 class LocalBackend:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, *, model: str | None = None):
         self._url = config.backend.ollama_url.rstrip("/") + "/api/chat"
-        self._model = config.backend.instruct_model
-        self._keep_alive = config.backend.ollama_keep_alive
+        self._model = model or config.backend.instruct_model
+        # A second model (the import model) is let go quickly so the chat
+        # model gets the GPU back; only one model is loaded at a time.
+        self._keep_alive = (config.backend.ollama_keep_alive
+                            if self._model == config.backend.instruct_model else "30s")
         self._num_thread = _resolve_threads(config.backend.num_thread)
         # ONE context size for every call: Ollama reloads the model whenever
         # num_ctx changes, so planner and agent calls must agree (~4 s each).
         self._agent_ctx = config.agent.num_ctx
 
     def _options(self) -> dict:
-        return {"num_thread": self._num_thread, "temperature": 0,
+        # temperature 0 + a fixed seed: the same prompt gives the same answer
+        return {"num_thread": self._num_thread, "temperature": 0, "seed": 7,
                 "num_ctx": self._agent_ctx}
 
     def _post(self, body: dict, timeout: float = 120) -> dict:
@@ -75,7 +81,7 @@ class LocalBackend:
         except httpx.HTTPError:
             pass
 
-    def _chat(self, system: str, user: str, *, json_mode: bool) -> str:
+    def _chat(self, system: str, user: str, *, json_mode: bool | dict) -> str:
         body = {
             "model": self._model,
             "messages": [
@@ -87,7 +93,9 @@ class LocalBackend:
             "think": False,   # hybrid (Qwen3) models: no hidden reasoning pass
             "options": self._options(),
         }
-        if json_mode:
+        if isinstance(json_mode, dict):
+            body["format"] = json_mode        # a JSON schema: Ollama decodes to it exactly
+        elif json_mode:
             body["format"] = "json"
         try:
             with httpx.Client(timeout=120) as client:
@@ -158,6 +166,34 @@ class LocalBackend:
             return ExtractionResult.model_validate_json(out)
         except Exception as e:
             raise BackendParseError(str(e)) from e
+
+    def label_names(self, names: list[str], text: str) -> dict[str, str]:
+        """Label each name (found by code, importer/names.py) as one of
+        NAME_LABELS. The output schema lists exactly these names, each with
+        that enum, so the model can't add, drop or rename one. Anything off
+        the list is ignored; an unknown label becomes "other"."""
+        if not names:
+            return {}
+        schema = {
+            "type": "object",
+            "properties": {n: {"type": "string", "enum": list(NAME_LABELS)} for n in names},
+            "required": list(names),
+            "additionalProperties": False,
+        }
+        out = self._chat(
+            "You label names found in a text. Output one JSON object only.",
+            _load_prompt("label_names.txt").format(
+                text=text, names="\n".join(f"- {n}" for n in names)),
+            json_mode=schema,
+        )
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"labels are not an object: {out!r}")
+        return {n: (data.get(n) if data.get(n) in NAME_LABELS else "other")
+                for n in names if n in data}
 
     def plan(
         self, question: str, now: datetime, *, context: str | None = None

@@ -153,3 +153,40 @@ def test_release_unloads_the_model(config, monkeypatch):
     LocalBackend(config).release()
     assert fc.last["model"] == config.backend.instruct_model
     assert fc.last["keep_alive"] == 0
+
+
+def test_every_call_is_seeded_for_repeatable_output(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, "STORE")
+    LocalBackend(config).route("x")
+    assert fc.last["options"]["temperature"] == 0 and isinstance(fc.last["options"]["seed"], int)
+
+
+def test_label_names_constrains_output_to_the_names_asked(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, '{"Sara": "person", "Lahore": "place", "Ghost": "person", "TUF": "weird"}')
+    out = LocalBackend(config).label_names(["Sara", "Lahore", "TUF"], "My sister Sara lives in Lahore.")
+    assert out == {"Sara": "person", "Lahore": "place", "TUF": "other"}
+    schema = fc.last["format"]
+    assert schema["required"] == ["Sara", "Lahore", "TUF"] and schema["additionalProperties"] is False
+    assert set(schema["properties"]["Sara"]["enum"]) == {"person", "place", "thing", "organisation", "other"}
+    assert "Sara" in fc.last["messages"][1]["content"]
+
+
+def test_label_names_with_nothing_to_label_makes_no_call(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, "{}")
+    fc.last = None
+    assert LocalBackend(config).label_names([], "text") == {}
+    assert fc.last is None
+
+
+def test_bad_label_json_raises(config, monkeypatch):
+    _patch_chat(monkeypatch, "nope")
+    with pytest.raises(BackendParseError):
+        LocalBackend(config).label_names(["Sara"], "Sara")
+
+
+def test_model_override_and_short_keep_alive_for_a_second_model(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, "{}")
+    LocalBackend(config, model="qwen3:8b").label_names(["A"], "A")
+    assert fc.last["model"] == "qwen3:8b" and fc.last["keep_alive"] == "30s"
+    LocalBackend(config, model=config.backend.instruct_model).route("x")
+    assert fc.last["keep_alive"] == config.backend.ollama_keep_alive

@@ -22,6 +22,7 @@ from io_assistant.backend.interface import BackendParseError
 from io_assistant.db import models as m
 from io_assistant.extract.scrub import scrub_roles
 from io_assistant.importer.batching import make_batches
+from io_assistant.importer.names import find_candidates
 from io_assistant.importer.parsers import Export
 from io_assistant.importer.prefilter import reduce_export
 from io_assistant.models_domain import ExtractionResult, normalize_domain, normalize_kind
@@ -109,14 +110,70 @@ def next_pending_batch(session, job_id: int) -> m.ImportBatch | None:
     ).scalars().first()
 
 
-def extract_batch(backend, text: str, now: datetime) -> tuple[dict | None, int, str | None]:
+_LABEL_GROUP = {"person": "people", "place": "places", "thing": "items"}
+
+
+def labels_to_extraction(labels: dict[str, str]) -> dict:
+    """The model's labels as an extraction dump. Organisations and "other"
+    are dropped: IO has no table for them, and the facts keep their words."""
+    out: dict = {"people": [], "places": [], "items": [], "occasions": [], "records": []}
+    for name, label in labels.items():
+        if label in _LABEL_GROUP:
+            out[_LABEL_GROUP[label]].append({"name": name, "aliases": [], "confidence": 1.0})
+    return out
+
+
+_KNOWN = (("person", m.Person, m.Person.canonical_name), ("place", m.Place, m.Place.name),
+          ("item", m.Item, m.Item.name))
+_KNOWN_LABEL = {"person": "person", "place": "place", "item": "thing"}
+
+
+def known_labels(session, names: list[str]) -> dict[str, str]:
+    """Names IO already has, by exact name or alias (any case), with their
+    type. These never go to the model: the same name always gets the same
+    type, whatever the model would say this time."""
+    low = {n.lower(): n for n in names}
+    out: dict[str, str] = {}
+    if not low:
+        return out
+    for etype, model, col in _KNOWN:
+        rows = session.execute(select(col, model.aliases)).all()
+        for name, aliases in rows:
+            for k in [name, *(aliases or [])]:
+                if k and k.lower() in low and low[k.lower()] not in out:
+                    out[low[k.lower()]] = _KNOWN_LABEL[etype]
+    return out
+
+
+def batch_names(session, job: m.ImportJob, batch: m.ImportBatch
+                ) -> tuple[list[str], dict[str, str]] | None:
+    """For a pasted summary: (names for the model to label, names already
+    known with their label). None for a chat export, which still goes
+    through the extract prompt."""
+    if job.service != "paste":
+        return None
+    names = find_candidates(batch.lines)
+    known = known_labels(session, names)
+    return [n for n in names if n not in known], known
+
+
+def extract_batch(backend, text: str, now: datetime, *,
+                  names: tuple[list[str], dict[str, str]] | None = None
+                  ) -> tuple[dict | None, int, str | None]:
     """(extraction dump or None, model calls made, error). One call, plus one
-    retry on unparseable JSON. A backend that can't be reached raises
+    retry on unparseable JSON. With `names` (a pasted summary) the call only
+    labels those names. A backend that can't be reached raises
     BackendUnavailable so the job pauses instead of losing the batch."""
     calls = 0
     for attempt in (1, 2):
         calls += 1
         try:
+            if names is not None:
+                ask, known = names
+                labels = backend.label_names(ask, text) if ask else {}
+                if not ask:
+                    calls -= 1                    # nothing new: no model call
+                return labels_to_extraction({**labels, **known}), calls, None
             res = scrub_roles(backend.extract(text, now, context=None))
             return res.model_dump(mode="json"), calls, None
         except BackendParseError as e:
@@ -130,7 +187,8 @@ def extract_batch(backend, text: str, now: datetime) -> tuple[dict | None, int, 
 def run_batch(session, backend, job: m.ImportJob, batch: m.ImportBatch) -> None:
     """Extract one batch and store the result in the staging area."""
     dump, calls, err = extract_batch(
-        backend, _batch_text(batch), _batch_now(batch, job.created_at or _utc_now()))
+        backend, _batch_text(batch), _batch_now(batch, job.created_at or _utc_now()),
+        names=batch_names(session, job, batch))
     record_batch(session, job, batch, dump, calls, err)
 
 
@@ -165,6 +223,11 @@ _OCCASION = re.compile(r"birthday|anniversary|wedding|graduation|memorial|\bday\
 _MY_NAME = re.compile(r"\bmy name is ([^.,;]+)", re.IGNORECASE)
 
 
+def _flat(name: str) -> str:
+    """"Aashir-Adnan" / "aashir_adnan" / "Aashir Adnan" -> "aashir adnan"."""
+    return " ".join(re.sub(r"[-_.]+", " ", name).lower().split())
+
+
 def section_domain(section: str | None) -> str:
     s = (section or "").lower()
     for domain, pat in _SECTION_DOMAINS:
@@ -191,9 +254,9 @@ def verbatim_facts(ext: dict, lines: list[dict]) -> dict:
     organisations, things with a proper name (a capital or digit), and
     occasions that are real dates (birthday, anniversary, ...). Each fact
     links to the names it literally contains."""
-    me = {m.group(1).strip().lower() for ln in lines for m in [_MY_NAME.search(ln["text"])] if m}
+    me = {_flat(m.group(1)) for ln in lines for m in [_MY_NAME.search(ln["text"])] if m}
     people = [p for p in ext.get("people", []) or []
-              if (p.get("name") or "").strip().lower() not in me
+              if _flat(p.get("name") or "") not in me
               and not _ORG.search((p.get("name") or "").strip())]
     items = [i for i in ext.get("items", []) or [] if re.search(r"[A-Z0-9]", i.get("name") or "")]
     occasions = [o for o in ext.get("occasions", []) or [] if _OCCASION.search(o.get("name") or "")]

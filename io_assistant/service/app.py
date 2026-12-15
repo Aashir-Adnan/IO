@@ -60,6 +60,7 @@ def create_app(
     engine=None,
     conversations: ConversationStore | None = None,
     voice=None,
+    import_backend=None,
 ) -> FastAPI:
     app = FastAPI(title="io", version="0.1.0")
 
@@ -534,7 +535,8 @@ def create_app(
 
     # the worker thread only in production (create_app owns its engine)
     _imports.register(app, factory, orchestrator, config,
-                      gate=app.state.turn_gate, start=engine is None)
+                      gate=app.state.turn_gate, start=engine is None,
+                      backend=import_backend)
 
     @app.get("/sync")
     def sync_status():
