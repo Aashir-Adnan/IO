@@ -338,3 +338,17 @@ def test_created_lists_every_new_row_id(db, config):
         utterance_text="x", source="text", captured_at=NOW, extraction=_arcadian(),
         now=NOW, confidence_gate=config.resolver.confidence_gate_threshold)
     assert [t for t, _ in again.created] == ["records"]   # entities reused, not new
+
+
+@requires_db
+def test_two_names_for_one_entity_link_once(db, config):
+    """'Detroit' and 'Detroit area' resolve to the same place: one link, no crash."""
+    res = EntityResolver(db, StubEmbedder(), config.resolver)
+    ext = ExtractionResult(
+        places=[ExtractedPlace(name="Detroit", confidence=0.9)],
+        records=[ExtractedRecord(kind="fact", title="hybrid near Detroit",
+                                 places=["Detroit", "Detroit area", "detroit"], confidence=1.0)])
+    out = persist_store(db, StubEmbedder(), res, utterance_text="x", source="text",
+                        captured_at=NOW, extraction=ext, now=NOW,
+                        confidence_gate=config.resolver.confidence_gate_threshold, confirmed=True)
+    assert db.query(m.RecordPlace).filter_by(record_id=out.record_ids[0]).count() == 1

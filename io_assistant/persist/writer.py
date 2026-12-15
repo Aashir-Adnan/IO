@@ -302,24 +302,25 @@ def _write(
                 now=now,
             )
 
-        for pname in rec.people:
-            pid = _ensure("person", pname)
-            if pid is not None:
-                session.add(m.RecordPerson(record_id=row.id, person_id=pid))
-        for plname in rec.places:
-            plid = _ensure("place", plname)
-            if plid is not None:
-                session.add(m.RecordPlace(record_id=row.id, place_id=plid))
-        for iname in rec.items:
-            iid = _ensure("item", iname)
-            if iid is not None:
-                session.add(m.RecordItem(record_id=row.id, item_id=iid))
+        # Two names can resolve to one entity ("Detroit" / "Detroit area"):
+        # link each entity once per record (the link tables' primary key).
+        for names, etype, link, col in (
+            (rec.people, "person", m.RecordPerson, "person_id"),
+            (rec.places, "place", m.RecordPlace, "place_id"),
+            (rec.items, "item", m.RecordItem, "item_id"),
+        ):
+            linked: set[int] = set()
+            for name in names:
+                eid = _ensure(etype, name)
+                if eid is not None and eid not in linked:
+                    linked.add(eid)
+                    session.add(link(record_id=row.id, **{col: eid}))
+        linked_occ: set[int] = set()
         for oname in rec.occasions:
             oid = occasion_ids.get(oname.lower())
-            if oid is not None:
-                session.add(
-                    m.RecordOccasion(record_id=row.id, occasion_id=oid)
-                )
+            if oid is not None and oid not in linked_occ:
+                linked_occ.add(oid)
+                session.add(m.RecordOccasion(record_id=row.id, occasion_id=oid))
         session.flush()
 
     return PersistResult(
