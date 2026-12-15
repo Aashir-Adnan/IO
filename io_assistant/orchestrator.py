@@ -55,9 +55,18 @@ _WEB_DELTA = re.compile(
 # light profile) has no action steps yet, so there they fall through to store.
 _DONE_VERB = (r"finished|completed|did|done with|wrapped up|took care of|"
               r"knocked out|sorted out|handled|dealt with")
+# Consuming a list item ("I watched X", "I read X") closes it — watchlist and
+# reading-list titles are proper names, so no definite article is required.
+# These need an explicit "I": a bare "read the report" / "play the song" is a
+# request. A miss in close_record falls through to the store path, so a wrong
+# guess costs nothing but one lexical SELECT.
+_MEDIA_VERB = r"watched|read|listened\s+to|played|visited"
+_MEDIA_DONE = r"(?:finished|completed)\s+(?:watching|reading|listening\s+to|playing)"
 _MARK_VERB = r"mark(?:ed)?|set|check(?:ed)?|tick(?:ed)?|cross(?:ed)?|scratch(?:ed)?"
 _DROP_VERB = r"cancel(?:l?ed)?|drop(?:ped)?|scrap(?:ped)?|skip(?:ped)?|forget"
-_I_PREFIX = r"(?:i\s+(?:just\s+)?|i(?:'ve|\s+have)\s+(?:just\s+)?)?"
+# "I", "I've"/"ive", "I have", "I'm"/"im" (+ "just"); straight or curly apostrophe.
+_I_SUBJ = r"(?:i(?:['\u2019]?ve|['\u2019]?m|\s+have)?\s+(?:just\s+)?)"
+_I_PREFIX = rf"{_I_SUBJ}?"
 # A completion refers to something IO already knows about, so the object has to
 # be definite: "I finished the report" closes a task, "I finished a book last
 # night" is new information and belongs to the planner.
@@ -65,6 +74,8 @@ _DEFINITE = r"(?:the|my|our|that|this|those|these|it|them|him|her)\b"
 
 _COMPLETE_DONE = re.compile(
     rf"^\s*{_I_PREFIX}(?:{_DONE_VERB})\s+(?:up\s+|off\s+|with\s+)?{_DEFINITE}"
+    rf"|^\s*(?:{_I_SUBJ}(?:{_MEDIA_VERB})|{_I_PREFIX}{_MEDIA_DONE})\s+"
+    r"(?!(?:a|an|some|another|that|about)\b)\w"
     rf"|^\s*(?:i\s+)?(?:{_MARK_VERB})\b.*\b(?:done|complete|completed|finished|off)\b"
     r"|^\s*(?:that'?s|it'?s|this is|those are)\s+(?:all\s+)?"
     r"(?:done|finished|handled|sorted|taken care of)\b",
@@ -89,12 +100,13 @@ _COMPLETE_QUESTION = re.compile(
 # Reduce an utterance to the bit that names the task, so the lexical match in
 # close_record isn't skewed by the completion verb itself.
 _COMPLETE_STRIP = re.compile(
-    rf"^\s*{_I_PREFIX}(?:{_DONE_VERB}|{_MARK_VERB}|{_DROP_VERB})\s+"
+    rf"^\s*{_I_PREFIX}(?:{_MEDIA_DONE}|{_DONE_VERB}|{_MEDIA_VERB}|{_MARK_VERB}|{_DROP_VERB})\s+"
     r"(?:off\s+|about\s+)?",
     re.I,
 )
 _COMPLETE_TAIL = re.compile(
-    r"[\s,]*\b(?:as\s+)?(?:done|complete|completed|finished|off)\b"
+    # whitespace (not just \b) before the word: "the write-off" keeps its "-off"
+    r"(?:^|[\s,]+)(?:as\s+)?(?:done|complete|completed|finished|off)\b"
     r"(?:\s+(?:the|my)\s+(?:list|to-?do(?:\s+list)?))?[\s.!]*$",
     re.I,
 )
@@ -107,6 +119,12 @@ _ORDINAL_WORDS = (
     (r"second|2nd", 2),
     (r"third|3rd", 3),
 )
+
+
+@dataclass(frozen=True)
+class _NoOpenMatch:
+    """_try_complete found no open task: store the turn as news instead."""
+    utterance_id: int
 
 
 def _completion_phrase(text: str) -> str:
@@ -336,13 +354,16 @@ class Orchestrator:
         now = captured_at
 
         _emit("Understanding what you said")
+        reuse_uid = None     # utterance a missed completion already flushed
         if not confirmed and self._complete_precheck(text):
-            done = self._try_complete(session, text, now,
-                                      source=source, captured_at=captured_at)
-            if done is not None:
+            done = self._try_complete(session, text, now, source=source,
+                                      captured_at=captured_at, fallthrough=True)
+            if isinstance(done, _NoOpenMatch):
+                reuse_uid = done.utterance_id
+            elif done is not None:
                 return done
 
-        web_kind = self._web_precheck(text)
+        web_kind = None if reuse_uid else self._web_precheck(text)
         if web_kind == "track" and not confirmed:
             return self._action_track(session, {"label": text}, text=text)
         if web_kind in ("news", "fact") and not confirmed:
@@ -360,18 +381,26 @@ class Orchestrator:
         plan = self._planner.plan(text, now, context=decide_ctx)
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
+        steps = plan.steps or [Step(kind="unknown")]
+        reuse_at = next((i for i, st in enumerate(steps) if st.kind == "store"), None)
+        if reuse_uid is not None and reuse_at is None:
+            # nothing will store it: the other paths record their own utterance
+            session.delete(session.get(m.Utterance, reuse_uid))
+            session.flush()
         results = [
             self._dispatch_step(
                 session, step,
                 text=text, source=source, captured_at=captured_at, now=now,
                 confirmed=confirmed, history=history,
+                reuse_utterance_id=reuse_uid if i == reuse_at else None,
             )
-            for step in (plan.steps or [Step(kind="unknown")])
+            for i, step in enumerate(steps)
         ]
         return self._merge_results(results)
 
     def _dispatch_step(
         self, session, step: Step, *, text, source, captured_at, now, confirmed, history,
+        reuse_utterance_id: int | None = None,
     ) -> HandleResult:
         if step.kind == "unknown" and self._config.agent.enabled:
             return self._agent_turn(text, history)
@@ -419,14 +448,17 @@ class Orchestrator:
         # step.kind == "store"
         extraction = step.extraction
         if extraction is None:
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="extraction_failed"))
+            if reuse_utterance_id is not None:
+                session.get(m.Utterance, reuse_utterance_id).marker = "extraction_failed"
+            else:
+                session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                        resolved_intent="store", marker="extraction_failed"))
             session.flush()
             return HandleResult(
                 "store", None, "I couldn't make sense of that to store it.",
                 intent_kind="error",
             )
-        if not confirmed:
+        if not confirmed and reuse_utterance_id is None:   # None: close_record already missed
             spec = self._speculative_complete(session, text, now,
                                               source=source, captured_at=captured_at)
             if spec is not None:
@@ -438,6 +470,7 @@ class Orchestrator:
         return self._store(
             session, text=text, source=source, captured_at=captured_at, now=now,
             extraction=extraction, confirmed=confirmed, history=history,
+            existing_utterance_id=reuse_utterance_id,
         )
 
     @staticmethod
@@ -603,17 +636,21 @@ class Orchestrator:
         return {"task", "chore"} | checkable_kinds(session)
 
     def _try_complete(self, session, text, now, *, source, captured_at,
-                      phrase: str | None = None) -> HandleResult:
+                      phrase: str | None = None, fallthrough: bool = False):
         """Close the open task `text` (or `phrase`, when the decide model named
-        it) refers to. Always returns a HandleResult — falling through to the
-        store path would file a duplicate of the task being closed."""
+        it) refers to. Matched or ambiguous -> a HandleResult (falling through
+        would file a duplicate of the task being closed). No open match ->
+        with `fallthrough` (the regex pre-check path), a _NoOpenMatch carrying
+        the flushed utterance so the caller stores it as news ("I finished the
+        marathon"); otherwise an ack."""
         from io_assistant.tasks.complete import close_record, set_record_status
 
         target = self._complete_precheck(text) or "done"
         match_on = (phrase.strip() if isinstance(phrase, str) else "") \
             or _completion_phrase(text)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="store", marker="complete"))
+        utt = m.Utterance(text=text, source=source, captured_at=captured_at,
+                          resolved_intent="store", marker="complete")
+        session.add(utt)
         session.flush()
         out = close_record(session, match_on, now,
                            checkable_kinds=self._checkable_kinds(session),
@@ -634,6 +671,10 @@ class Orchestrator:
                 pending=PendingComplete(candidate_ids=[r.id for r in rows],
                                         target_status=target),
             )
+        if fallthrough:
+            utt.marker = None
+            session.flush()
+            return _NoOpenMatch(utt.id)
         return HandleResult("store", None, "I don't see an open task like that.",
                             intent_kind="ack")
 
