@@ -260,6 +260,7 @@ function renderAssistant(thread, frame, ctx, after) {
     clearProgress(thread);
     ctx._composer && ctx._composer.setBusy(false);
     renderError(thread, frame.message);
+    after && after();          // the user's message is saved: show the chat in the rail
     return;
   }
   ctx.store.set({
