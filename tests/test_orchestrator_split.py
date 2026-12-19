@@ -244,3 +244,37 @@ def test_parts_plan_concurrently_only_on_cloud_backends(config):
     assert _parallel_parts_allowed(config) is True
     config.backend.provider = "hybrid"
     assert _parallel_parts_allowed(config) is True
+
+
+@requires_db
+def test_missed_completion_inside_a_part_is_stored_on_the_one_row(config, db, fake_backend):
+    """A part that reads as a completion but matches no open task ("I finished
+    the marathon") is stored as news, reusing the compound message's row —
+    which keeps its marker and is never deleted."""
+    text = "I finished the marathon this morning and remind me to call Sam tomorrow"
+    p1, p2 = "I finished the marathon this morning", "remind me to call Sam tomorrow"
+    fake_backend.set_split([p1, p2])
+    fake_backend.set_turns({p1: _note("finished the marathon"), p2: _task("call Sam")})
+
+    res = _orch(config, db, fake_backend).handle(text, captured_at=NOW)
+
+    assert res.intent_kind == "ack", res.message
+    full = db.query(m.Utterance).filter_by(text=text).one()
+    assert full.marker == "compound"
+    assert db.query(m.Utterance).filter(m.Utterance.text != "x").count() == 1
+    for title in ("finished the marathon", "call Sam"):
+        assert db.query(m.Record).filter_by(title=title).one().source_utterance_id == full.id
+
+
+@requires_db
+def test_missed_completion_part_that_turns_out_a_question_keeps_the_row(config, db, fake_backend):
+    text = "I finished the marathon this morning and remind me to call Sam tomorrow"
+    p1, p2 = "I finished the marathon this morning", "remind me to call Sam tomorrow"
+    fake_backend.set_split([p1, p2])
+    fake_backend.set_turns({p1: ("query", ExtractionResult()), p2: _task("call Sam")})
+    fake_backend.set_answer("ok")
+
+    _orch(config, db, fake_backend).handle(text, captured_at=NOW)
+
+    assert db.query(m.Utterance).filter_by(text=text).count() == 1
+    assert db.query(m.Record).filter_by(title="call Sam").count() == 1

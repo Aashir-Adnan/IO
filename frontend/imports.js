@@ -1,7 +1,7 @@
 // What Account → Import says, given GET /import/{id} and its preview.
 // Pure so it can be tested (tests/test_frontend_imports.py).
 
-const SERVICE = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+const SERVICE = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", paste: "pasted text" };
 
 export function serviceName(s) { return SERVICE[s] || s || "export"; }
 
@@ -30,7 +30,7 @@ export function jobMessage(j) {
     case "running": {
       const pct = j.total_batches ? Math.round((100 * j.done_batches) / j.total_batches) : 0;
       return {
-        text: `Reading your ${name} export: ${j.done_batches} of ${plural(j.total_batches, "batch", "batches")} done.`,
+        text: `Reading ${j.service === "paste" ? "the pasted text" : `your ${name} export`}: ${j.done_batches} of ${plural(j.total_batches, "batch", "batches")} done.`,
         busy: true, pct, canCancel: true,
       };
     }

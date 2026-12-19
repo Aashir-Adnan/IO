@@ -8,6 +8,11 @@ from io_assistant.models_domain import AnswerShape, ExtractionResult, Intent
 __all__ = ["Backend", "BackendParseError", "parse_split", "render_context"]
 
 
+class ModelCallPreempted(Exception):
+    """A background (import) model call was aborted because a chat turn
+    started: the work is retried later, never counted as a failure."""
+
+
 class BackendParseError(Exception):
     """Raised by any backend when the model's extract output can't be parsed
     into an ExtractionResult. Single shared class; re-exported by local.py and

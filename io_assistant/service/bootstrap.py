@@ -66,8 +66,11 @@ def ensure_database(config: Config, *, start_container: bool = True) -> None:
         compose = project_root() / "docker-compose.yml"
         try:
             subprocess.run(
+                # --no-recreate: started from another checkout (a worktree, a
+                # scratch clone) the bind-mount paths differ, and a plain `up`
+                # would recreate the user's running container under them.
                 ["docker", "compose", "-p", "io", "-f", str(compose),
-                 "up", "-d", "db"],
+                 "up", "-d", "--no-recreate", "db"],
                 check=True, capture_output=True, text=True, timeout=180)
         except Exception as e:  # noqa: BLE001
             detail = getattr(e, "stderr", "") or str(e)
@@ -141,7 +144,7 @@ def ensure_searxng(config: Config) -> None:
         raise BootstrapError("Docker isn't available for web search.")
     compose = project_root() / "docker-compose.yml"
     subprocess.run(["docker", "compose", "-p", "io", "-f", str(compose),
-                    "up", "-d", "searxng"],
+                    "up", "-d", "--no-recreate", "searxng"],
                    check=True, capture_output=True, text=True, timeout=180)
 
 

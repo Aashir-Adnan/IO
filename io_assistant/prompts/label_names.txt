@@ -1,0 +1,17 @@
+Below is a text someone wrote about themselves, then a list of names found in it.
+Label every name with exactly one of:
+- person: a specific human being (not the writer, not a job title)
+- place: a city, town, region, country or a specific address
+- thing: a specific named object they own, use or made: a device or hardware part, an app or
+  program they use, a game, or a project / repo / product they built
+- organisation: a company, employer, school, store, bank or team
+- other: everything else: programming languages, frameworks, libraries, cloud services,
+  skills, courses, job titles, roles, languages, nationalities, concepts, dates, events
+
+Text:
+{text}
+
+Names:
+{names}
+
+Answer with one JSON object mapping each name, spelled exactly as listed, to its label.

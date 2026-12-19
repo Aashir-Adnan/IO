@@ -70,6 +70,26 @@ def _get(db, rid):
     ("what did I finish today?", None),
     ("remind me to water the plants", None),
     ("", None),
+    # watch/read/listen/play/visit close list items; they need an explicit "I"
+    # (a bare "read the report" / "play the song" is a request, not news)
+    ("I watched Dune Part Two", "done"),
+    ("I just watched the new Batman", "done"),
+    ("I read Project Hail Mary", "done"),
+    ("finished watching Severance", "done"),
+    ("I finished reading the Hobbit", "done"),
+    ("I listened to the Huberman episode", "done"),
+    ("I played Elden Ring", "done"),
+    ("I visited the Louvre", "done"),
+    ("read the report", None),
+    ("play the song", None),
+    ("I watched a movie last night", None),
+    ("I read that taxes are going up", None),
+    ("did I watch Dune?", None),
+    # apostrophe-less contractions
+    ("ive finished the report", "done"),
+    ("im done with the report", "done"),
+    ("I'm done with the report", "done"),
+    ("i’ve finished the report", "done"),
 ])
 def test_complete_precheck_contract(config, fake_backend, text, expected):
     o = Orchestrator(config, session_factory=lambda: None, backend=fake_backend)
@@ -100,12 +120,67 @@ def test_cancelling_a_task_drops_it(config, db, fake_backend):
 
 
 @requires_db
-def test_completion_with_nothing_open_acks_instead_of_storing(config, db, fake_backend):
+def test_completion_with_nothing_open_stores_the_fact(config, db, fake_backend):
+    """No open task matches, so "I finished the marathon" is news, not a state
+    change: it falls through to the normal store path (nothing is lost), and
+    the utterance flushed by the completion attempt is reused, not doubled."""
+    config.backend.decide = "combined"
+    fake_backend.set_decide(Plan(steps=[Step(kind="store", extraction=ExtractionResult(
+        records=[ExtractedRecord(kind="fact", domain="fitness",
+                                 title="finished the marathon", confidence=0.9)]))]))
+    text = "I finished the marathon"
+    _orch(config, db, fake_backend).handle(text, captured_at=NOW)
+    utts = db.query(m.Utterance).filter_by(text=text).all()
+    assert len(utts) == 1 and utts[0].marker != "complete"
+    rec = db.query(m.Record).filter_by(title="finished the marathon").one()
+    assert rec.source_utterance_id == utts[0].id
+
+
+@requires_db
+def test_missed_completion_routed_elsewhere_leaves_no_stray_utterance(config, db, fake_backend):
+    config.backend.decide = "combined"
+    fake_backend.set_decide(Plan(steps=[Step(kind="unknown")]))
+    text = "I finished the marathon"
+    _orch(config, db, fake_backend).handle(text, captured_at=NOW)
+    assert db.query(m.Utterance).filter_by(text=text, marker="complete").count() == 0
+    assert db.query(m.Utterance).filter_by(text=text).count() == 0
+
+
+@requires_db
+def test_complete_record_action_with_nothing_open_still_acks(config, db, fake_backend):
+    config.backend.decide = "combined"
+    fake_backend.set_decide(Plan(steps=[Step(
+        kind="action", action="complete_record", args={"what": "laundry"})]))
     before = db.query(m.Record).count()
+    res = _orch(config, db, fake_backend).handle("laundry's sorted", captured_at=NOW)
+    assert res.intent_kind == "ack" and db.query(m.Record).count() == before
+
+
+@pytest.mark.parametrize("text,phrase", [
+    ("I sorted out the write-off", "the write-off"),
+    ("mark the write-off done", "the write-off"),
+    ("I finished the sign-off", "the sign-off"),
+    ("I watched Dune Part Two", "Dune Part Two"),
+    ("finished watching Severance", "Severance"),
+    ("im done with the report", "the report"),
+])
+def test_completion_phrase_keeps_hyphenated_titles(text, phrase):
+    from io_assistant.orchestrator import _completion_phrase
+    assert _completion_phrase(text) == phrase
+
+
+@requires_db
+def test_i_watched_closes_a_watchlist_item(config, db, fake_backend):
+    u = m.Utterance(text="x", source="text", captured_at=NOW)
+    db.add(u); db.flush()
+    c = m.Collection(kind_slug="watchlist", name="watchlist",
+                     synonyms=["watchlist"], field_hint={"checkable": True})
+    r = m.Record(kind="watchlist", title="Dune Part Two", status="open",
+                 source_utterance_id=u.id)
+    db.add_all([c, r]); db.flush()
     res = _orch(config, db, fake_backend).handle(
-        "I finished the laundry", captured_at=NOW)
-    assert res.intent_kind == "ack"
-    assert db.query(m.Record).count() == before   # no duplicate record
+        "I watched Dune Part Two", captured_at=NOW)
+    assert _get(db, r.id).status == "done" and res.intent_kind == "ack"
 
 
 @requires_db

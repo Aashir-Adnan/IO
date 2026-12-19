@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as _dt
 
 from io_assistant.backend.interface import Backend
+from io_assistant.resolve.dates import local_now, to_local
 
 __all__ = ["Responder", "rows_to_json", "section_for"]
 
@@ -10,7 +11,9 @@ _EMPTY = "I don't have anything on that yet."
 
 
 def _iso(v):
-    if isinstance(v, (_dt.datetime, _dt.date)):
+    if isinstance(v, _dt.datetime):
+        return to_local(v).isoformat()
+    if isinstance(v, _dt.date):
         return v.isoformat()
     return None
 
@@ -30,23 +33,42 @@ def _clip(s, n: int = 600) -> str:
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
-def _due_label(due, now) -> str | None:
-    """A human phrase for a due date — computed here in Python so the phrasing
-    model never does date arithmetic."""
+def _clock(d) -> str:
+    """' 10:00' when ``d`` carries a real time of day. A bare task is due
+    local midnight and a day reference is snapped to noon: neither shows one."""
+    if (d.hour, d.minute) in ((0, 0), (12, 0)):
+        return ""
+    return d.strftime(" %H:%M")
+
+
+def _due_label(due, now, precision: str | None = None) -> str | None:
+    """A human phrase for a due date, in the user's zone — computed here in
+    Python so the phrasing model never does date arithmetic. ``precision``
+    (a record's ``attributes.date_precision``) labels a month/week/year span
+    as that span, not as its first day."""
     if due is None:
         return None
+    due, now = to_local(due), to_local(now)
+    if precision == "month":
+        return due.strftime("%b %Y")
+    if precision == "year":
+        return due.strftime("%Y")
+    if precision == "week":
+        return f"week of {due.day} {due.strftime('%b')}"
     days = (due.date() - now.date()).days
     if days == 0:
-        return "today"
-    if days == 1:
-        return "tomorrow"
-    if days == -1:
-        return "yesterday"
-    if days < 0:
+        label = "today"
+    elif days == 1:
+        label = "tomorrow"
+    elif days == -1:
+        label = "yesterday"
+    elif days < 0:
         return f"{-days} days ago"
-    if days <= 6:
-        return due.strftime("%a")
-    return due.strftime("%a %d %b")
+    elif days <= 6:
+        label = due.strftime("%a")
+    else:
+        label = due.strftime("%a %d %b")
+    return label + _clock(due)
 
 
 def section_for(status: str | None) -> str:
@@ -58,7 +80,7 @@ def section_for(status: str | None) -> str:
 
 def rows_to_json(rows: list, now: _dt.datetime | None = None) -> list[dict]:
     if now is None:
-        now = _dt.datetime.now(_dt.timezone.utc)
+        now = local_now()
     out: list[dict] = []
     for r in rows:
         obj = r.obj
@@ -77,6 +99,8 @@ def rows_to_json(rows: list, now: _dt.datetime | None = None) -> list[dict]:
             "title": _name_of(obj),
             "when": when,
         }
+        if getattr(obj, "ends_at", None) is not None:
+            d["until"] = _iso(obj.ends_at)
         # The substance often lives outside the title: a Record's `body`, an
         # entity's `notes`, structured `attributes`. Without these the phrasing
         # model sees only a headline (e.g. a "Family relationships" record whose
@@ -107,7 +131,8 @@ def rows_to_json(rows: list, now: _dt.datetime | None = None) -> list[dict]:
             and due is not None
             and due < now
         )
-        d["due_label"] = _due_label(due, now)
+        precision = attributes.get("date_precision") if isinstance(attributes, dict) else None
+        d["due_label"] = _due_label(due, now, precision)
         out.append(d)
     return out
 

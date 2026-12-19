@@ -462,9 +462,11 @@ def files_search(query: list[str]):
     q = " ".join(query)
     try:
         with factory() as s:
+            from io_assistant.resolve.dates import local_now
+
             ans = FileSearcher(
                 embedder, backend, config.files, config.resolver
-            ).search(s, q, dt.datetime.now(dt.timezone.utc), gate=gate)
+            ).search(s, q, local_now(), gate=gate)
             s.commit()
         typer.echo(ans.text)
         for h in ans.hits:

@@ -47,3 +47,17 @@ HELP: list[dict] = [
         "file": ".zip, MyActivity.json or MyActivity.html",
     },
 ]
+
+
+# Approach A: paste this into Claude (or ChatGPT / Gemini) with memory on, then
+# paste its answer into Account → Import. Its output is read by parse_text:
+# one first-person fact per line, which the extractor turns into memory.
+PROMPT = """I'm moving my personal context into a local assistant. Using your memory of me and everything you can find in our past conversations, write down everything you know about me.
+
+Rules:
+- Write one fact per line, in the first person, as a plain sentence (for example "My sister is called Sara.", "I work at Acme as a data engineer.", "My birthday is 9 June.").
+- Be thorough. Cover my name, where I live and have lived, my work and education, the people in my life (with their names and how they relate to me), pets, important dates (birthdays, anniversaries) with the actual dates, my ongoing projects and goals, routines, interests, tools I use, and preferences.
+- Only include things I actually told you or that are clearly established. No guesses, no "you seem to", and no advice.
+- Leave out passwords, account numbers and anything like them.
+- Use short headings if you like, but no tables and no commentary before or after.
+- Put the whole list in a single code block so I can copy it in one go."""

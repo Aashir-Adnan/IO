@@ -18,10 +18,11 @@ from datetime import datetime, timezone
 
 from sqlalchemy import exists, func, or_, select
 
-from io_assistant.backend.interface import BackendParseError
+from io_assistant.backend.interface import BackendParseError, ModelCallPreempted
 from io_assistant.db import models as m
 from io_assistant.extract.scrub import scrub_roles
 from io_assistant.importer.batching import make_batches
+from io_assistant.importer.names import find_candidates
 from io_assistant.importer.parsers import Export
 from io_assistant.importer.prefilter import reduce_export
 from io_assistant.models_domain import ExtractionResult, normalize_domain, normalize_kind
@@ -30,6 +31,7 @@ from io_assistant.resolve.dates import ground
 
 __all__ = [
     "BackendUnavailable", "commit_job", "create_job", "ground_to_lines", "is_sensitive",
+    "verbatim_facts",
     "job_summary",
     "next_pending_batch", "preview", "run_batch", "undo_job",
 ]
@@ -82,8 +84,8 @@ def create_job(session, exp: Export, filename: str) -> m.ImportJob:
     for i, b in enumerate(batches):
         session.add(m.ImportBatch(
             job_id=job.id, seq=i, status="pending",
-            lines=[{"text": c.text, "at": c.at.isoformat() if c.at else None}
-                   for c in b.lines],
+            lines=[{"text": c.text, "at": c.at.isoformat() if c.at else None,
+                    "section": c.conversation} for c in b.lines],
         ))
     session.flush()
     return job
@@ -108,19 +110,77 @@ def next_pending_batch(session, job_id: int) -> m.ImportBatch | None:
     ).scalars().first()
 
 
-def extract_batch(backend, text: str, now: datetime) -> tuple[dict | None, int, str | None]:
+_LABEL_GROUP = {"person": "people", "place": "places", "thing": "items"}
+
+
+def labels_to_extraction(labels: dict[str, str]) -> dict:
+    """The model's labels as an extraction dump. Organisations and "other"
+    are dropped: IO has no table for them, and the facts keep their words."""
+    out: dict = {"people": [], "places": [], "items": [], "occasions": [], "records": []}
+    for name, label in labels.items():
+        if label in _LABEL_GROUP:
+            out[_LABEL_GROUP[label]].append({"name": name, "aliases": [], "confidence": 1.0})
+    return out
+
+
+_KNOWN = (("person", m.Person, m.Person.canonical_name), ("place", m.Place, m.Place.name),
+          ("item", m.Item, m.Item.name))
+_KNOWN_LABEL = {"person": "person", "place": "place", "item": "thing"}
+
+
+def known_labels(session, names: list[str]) -> dict[str, str]:
+    """Names IO already has, by exact name or alias (any case), with their
+    type. These never go to the model: the same name always gets the same
+    type, whatever the model would say this time."""
+    low = {n.lower(): n for n in names}
+    out: dict[str, str] = {}
+    if not low:
+        return out
+    for etype, model, col in _KNOWN:
+        rows = session.execute(select(col, model.aliases)).all()
+        for name, aliases in rows:
+            for k in [name, *(aliases or [])]:
+                if k and k.lower() in low and low[k.lower()] not in out:
+                    out[low[k.lower()]] = _KNOWN_LABEL[etype]
+    return out
+
+
+def batch_names(session, job: m.ImportJob, batch: m.ImportBatch
+                ) -> tuple[list[str], dict[str, str]] | None:
+    """For a pasted summary: (names for the model to label, names already
+    known with their label). None for a chat export, which still goes
+    through the extract prompt."""
+    if job.service != "paste":
+        return None
+    names = find_candidates(batch.lines)
+    known = known_labels(session, names)
+    return [n for n in names if n not in known], known
+
+
+def extract_batch(backend, text: str, now: datetime, *,
+                  names: tuple[list[str], dict[str, str]] | None = None
+                  ) -> tuple[dict | None, int, str | None]:
     """(extraction dump or None, model calls made, error). One call, plus one
-    retry on unparseable JSON. A backend that can't be reached raises
+    retry on unparseable JSON. With `names` (a pasted summary) the call only
+    labels those names. A backend that can't be reached raises
     BackendUnavailable so the job pauses instead of losing the batch."""
     calls = 0
     for attempt in (1, 2):
         calls += 1
         try:
+            if names is not None:
+                ask, known = names
+                labels = backend.label_names(ask, text) if ask else {}
+                if not ask:
+                    calls -= 1                    # nothing new: no model call
+                return labels_to_extraction({**labels, **known}), calls, None
             res = scrub_roles(backend.extract(text, now, context=None))
             return res.model_dump(mode="json"), calls, None
         except BackendParseError as e:
             if attempt == 2:
                 return None, calls, f"unreadable model output: {e}"[:300]
+        except ModelCallPreempted:
+            raise                                 # a chat turn: retried later
         except Exception as e:  # noqa: BLE001 — network / Ollama down
             raise BackendUnavailable(str(e)[:300]) from e
     return None, calls, "unreachable"
@@ -129,12 +189,17 @@ def extract_batch(backend, text: str, now: datetime) -> tuple[dict | None, int, 
 def run_batch(session, backend, job: m.ImportJob, batch: m.ImportBatch) -> None:
     """Extract one batch and store the result in the staging area."""
     dump, calls, err = extract_batch(
-        backend, _batch_text(batch), _batch_now(batch, job.created_at or _utc_now()))
+        backend, _batch_text(batch), _batch_now(batch, job.created_at or _utc_now()),
+        names=batch_names(session, job, batch))
     record_batch(session, job, batch, dump, calls, err)
 
 
 def record_batch(session, job, batch, dump, calls, err) -> None:
-    batch.extraction = ground_to_lines(dump, batch.lines) if dump is not None else None
+    if dump is not None:
+        dump = ground_to_lines(dump, batch.lines)
+        if job.service == "paste":
+            dump = verbatim_facts(dump, batch.lines)
+    batch.extraction = dump
     batch.status = "done" if dump is not None else "failed"
     batch.error = err
     job.done_batches = (job.done_batches or 0) + 1
@@ -142,6 +207,79 @@ def record_batch(session, job, batch, dump, calls, err) -> None:
     if job.done_batches >= job.total_batches and job.status == "running":
         job.status = "ready"
     session.flush()
+
+
+# --- pasted summaries: the lines ARE the facts ----------------------------------------
+
+_SECTION_DOMAINS = (
+    ("social", r"people|family|friend|relationship"),
+    ("learning", r"educat|school|stud|universit|course|learn"),
+    ("job", r"work|job|career|employ|project|stack|skill|tech"),
+    ("health", r"health|fitness"),
+    ("finance", r"financ|money"),
+    ("home", r"home|live|hardware|setup|house"),
+)
+_ORG = re.compile(r"\b(?:solutions|technologies|technology|inc|llc|ltd|corp|corporation|"
+                  r"company|labs|systems|group|university|bank)\b\.?$", re.IGNORECASE)
+_OCCASION = re.compile(r"birthday|anniversary|wedding|graduation|memorial|\bday\b", re.IGNORECASE)
+_MY_NAME = re.compile(r"\bmy name is ([^.,;]+)", re.IGNORECASE)
+
+
+def _flat(name: str) -> str:
+    """"Aashir-Adnan" / "aashir_adnan" / "Aashir Adnan" -> "aashir adnan"."""
+    return " ".join(re.sub(r"[-_.]+", " ", name).lower().split())
+
+
+def section_domain(section: str | None) -> str:
+    s = (section or "").lower()
+    for domain, pat in _SECTION_DOMAINS:
+        if re.search(pat, s):
+            return domain
+    return "other"
+
+
+def _names_in(line: str, names: list[str]) -> list[str]:
+    low = line.lower()
+    out = []
+    for n in names:
+        if re.search(r"(?<![\w])" + re.escape(n.lower()) + r"(?![\w])", low):
+            out.append(n)
+    return out
+
+
+def verbatim_facts(ext: dict, lines: list[dict]) -> dict:
+    """A pasted summary is already one first-person fact per line, so each
+    line becomes a `fact` record word for word, domain from its section
+    heading. The model's own records are discarded (a small model rewrites
+    past facts as to-dos); only its names are used, and only these:
+    people who aren't the user (from "My name is ...") and aren't
+    organisations, things with a proper name (a capital or digit), and
+    occasions that are real dates (birthday, anniversary, ...). Each fact
+    links to the names it literally contains."""
+    me = {_flat(m.group(1)) for ln in lines for m in [_MY_NAME.search(ln["text"])] if m}
+    people = [p for p in ext.get("people", []) or []
+              if _flat(p.get("name") or "") not in me
+              and not _ORG.search((p.get("name") or "").strip())]
+    items = [i for i in ext.get("items", []) or [] if re.search(r"[A-Z0-9]", i.get("name") or "")]
+    occasions = [o for o in ext.get("occasions", []) or [] if _OCCASION.search(o.get("name") or "")]
+    places = list(ext.get("places", []) or [])
+    # A model alias is an identity call ("Westland" aka "Canton" merges two
+    # towns), and identity is the resolver's job: keep the names, drop aliases.
+    people, places, items = ([{**e, "aliases": []} for e in group] for group in (people, places, items))
+    pn = [p["name"] for p in people]
+    pl = [p["name"] for p in places]
+    it = [i["name"] for i in items]
+    oc = [o["name"] for o in occasions]
+    records = []
+    for ln in lines:
+        records.append({
+            "kind": "fact", "domain": section_domain(ln.get("section")),
+            "title": ln["text"], "confidence": 1.0, "attributes": {},
+            "people": _names_in(ln["text"], pn), "places": _names_in(ln["text"], pl),
+            "items": _names_in(ln["text"], it), "occasions": _names_in(ln["text"], oc),
+        })
+    return {"people": people, "places": places, "items": items,
+            "occasions": occasions, "records": records}
 
 
 # --- preview ----------------------------------------------------------------------
@@ -310,6 +448,41 @@ def _entity_name(session, etype: str, eid: int) -> str | None:
 
 # --- commit -----------------------------------------------------------------------
 
+class _ImportResolver:
+    """The resolver as an import uses it. A chat store asks before accepting a
+    near-match; an import's commit can't, so it is stricter:
+      - a vector-only lookalike is never merged (Canton is not Westland):
+        it becomes a new entity;
+      - an entity this same import created matches only by exact name or
+        alias ("Discord" is not the "Discord bot" made two batches earlier).
+    Exact and fuzzy matches to what IO already knew still merge, as the
+    preview showed. Identity stays deterministic either way."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._mine: dict[tuple[str, int], set[str]] = {}
+
+    def resolve(self, etype, name, aliases):
+        from io_assistant.resolve.resolver import ResolveOutcome
+
+        out = self._inner.resolve(etype, name, aliases)
+        new = ResolveOutcome(None, True, False, None, None)
+        if out.ambiguous:
+            return new
+        names = self._mine.get((etype, out.entity_id)) if out.entity_id is not None else None
+        if names is not None and not ({name.lower(), *(a.lower() for a in aliases)} & names):
+            return new
+        return out
+
+    def create(self, etype, name, aliases):
+        eid = self._inner.create(etype, name, aliases)
+        self._mine[(etype, eid)] = {name.lower(), *(a.lower() for a in aliases)}
+        return eid
+
+    def __getattr__(self, attr):
+        return getattr(self._inner, attr)
+
+
 def _filtered(ext: dict, seq: int, excluded: set[str], include_sensitive: bool,
               confidence_gate: float, picked: set[str] | None) -> ExtractionResult:
     """The batch's extraction minus everything the user unticked (and minus
@@ -387,6 +560,7 @@ def commit_job(session, job: m.ImportJob, embedder, resolver, *, confidence_gate
     of fact keys to keep (it overrides the default-unticked rules)."""
     if job.status != "ready":
         raise ValueError(f"import {job.id} is {job.status}, not ready")
+    resolver = _ImportResolver(resolver)
     excluded = set(excluded)
     picked_set = set(picked) if picked is not None else None
     counts = {"records": 0, "people": 0, "places": 0, "items": 0, "occasions": 0}

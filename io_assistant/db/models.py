@@ -140,6 +140,8 @@ class Record(SyncMixin, Base):
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # last day of a span ("March 6 to 12", "last weekend"); NULL for one moment/day
+    ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str | None] = mapped_column(String(12), nullable=True)  # open|done|dropped
     completed_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

@@ -27,7 +27,7 @@ def _app(config, fake_backend, db, monkeypatch):
         records=[ExtractedRecord(kind="note", domain="social", title="wife Sara",
                                  people=["Sara"], confidence=0.9)]))
     o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
-    return create_app(config, orchestrator=o, engine=db.get_bind())
+    return create_app(config, orchestrator=o, engine=db.get_bind(), import_backend=fake_backend)
 
 
 def _drain(app):
@@ -131,3 +131,33 @@ def test_backend_down_pauses_then_resume(config, fake_backend, db, monkeypatch):
         assert c.post(f"/import/{job['id']}/resume").json()["status"] == "running"
         _drain(app)
         assert c.get(f"/import/{job['id']}").json()["status"] == "ready"
+
+
+@requires_db
+def test_paste_text_flow(config, fake_backend, db, monkeypatch):
+    app = _app(config, fake_backend, db, monkeypatch)
+    with TestClient(app) as c:
+        h = c.get("/import/help").json()
+        assert "one fact per line" in h["prompt"]
+        r = c.post("/import/text", json={"text": "- My wife is Sara.\n- I live in Lahore."})
+        assert r.status_code == 200, r.text
+        job = r.json()
+        assert job["service"] == "paste" and job["stats"]["kept"] == 2
+        _drain(app)
+        c.post(f"/import/{job['id']}/commit", json={})
+        utt = db.execute(select(m.Utterance).where(m.Utterance.source == "import:paste")).scalar_one()
+        assert "Sara" in utt.text
+        assert c.post("/import/text", json={"text": "   "}).status_code == 400
+        assert c.post("/import/text", json={"text": "x" * 2_000_001}).status_code == 413
+
+
+def test_imports_always_use_the_local_model(config):
+    """Imports never go to the cloud, whatever the chat backend is."""
+    from io_assistant.backend.local import LocalBackend
+    from io_assistant.service.imports import make_import_backend
+    for provider in ("local", "anthropic", "hybrid"):
+        cfg = config.model_copy(update={"backend": config.backend.model_copy(update={"provider": provider})})
+        b = make_import_backend(cfg)
+        assert isinstance(b, LocalBackend) and b._model == cfg.backend.instruct_model
+    cfg = config.model_copy(update={"importer": config.importer.model_copy(update={"model": "qwen3:8b"})})
+    assert make_import_backend(cfg)._model == "qwen3:8b"

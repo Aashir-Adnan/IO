@@ -50,6 +50,7 @@ from io_assistant.service.panels import (
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
 from io_assistant.widgets.store import WidgetsDoc
 from io_assistant.galaxy.themes import Theme, ThemeStore
+from io_assistant.resolve.dates import local_now as _local_now
 
 __all__ = ["create_app"]
 
@@ -61,6 +62,7 @@ def create_app(
     engine=None,
     conversations: ConversationStore | None = None,
     voice=None,
+    import_backend=None,
 ) -> FastAPI:
     app = FastAPI(title="io", version="0.1.0")
 
@@ -350,18 +352,19 @@ def create_app(
 
                 from io_assistant.tasks.complete import set_record_status
                 set_record_status(s, row, body.status or "open",
-                                  _dt.datetime.now(_dt.timezone.utc))
+                                  _local_now())
             if body.when_phrase is not None:
                 import datetime as _dt
                 from io_assistant.resolve.dates import ground
-                res = ground(body.when_phrase or None, _dt.datetime.now(_dt.timezone.utc))
+                res = ground(body.when_phrase or None, _local_now())
                 if body.when_phrase.strip() == "":
-                    row.occurred_at = row.due_at = None
+                    row.occurred_at = row.due_at = row.ends_at = None
                 elif res.ok and res.value is not None:
                     if row.due_at and not row.occurred_at:
                         row.due_at = res.value
                     else:
                         row.occurred_at = res.value
+                    row.ends_at = res.end
                 else:
                     raise HTTPException(status_code=422, detail=f"couldn't read the date '{body.when_phrase}'")
             s.flush()
@@ -410,7 +413,7 @@ def create_app(
             answerer = WebAnswerer(config, orchestrator._backend)
             app.state.web_answerer = answerer
         with factory() as s:
-            ans = answerer.answer(s, q, kind=kind, now=_dt.datetime.now(_dt.timezone.utc))
+            ans = answerer.answer(s, q, kind=kind, now=_local_now())
             s.commit()
         if ans is None:
             raise HTTPException(status_code=502, detail="no web answer available")
@@ -539,14 +542,14 @@ def create_app(
         import datetime as _dt
 
         with factory() as s:
-            return pending_tasks(s, _dt.datetime.now(_dt.timezone.utc), limit=max(1, min(limit, 200)))
+            return pending_tasks(s, _local_now(), limit=max(1, min(limit, 200)))
 
     @app.get("/alerts")
     def alerts_list():
         import datetime as _dt
 
         with factory() as s:
-            return widget_alerts(s, _dt.datetime.now(_dt.timezone.utc))
+            return widget_alerts(s, _local_now())
 
     from io_assistant.sync.manager import SyncManager
 
@@ -563,7 +566,8 @@ def create_app(
 
     # the worker thread only in production (create_app owns its engine)
     _imports.register(app, factory, orchestrator, config,
-                      gate=app.state.turn_gate, start=engine is None)
+                      gate=app.state.turn_gate, start=engine is None,
+                      backend=import_backend)
 
     @app.get("/sync")
     def sync_status():
@@ -805,7 +809,7 @@ def create_app(
                         embedder=orchestrator._embedder,
                         resolver_cfg=config.resolver,
                         owner_name=config.owner_name,
-                        now=_dt.datetime.now(_dt.timezone.utc))
+                        now=_local_now())
                 except AccessDenied as e:
                     raise HTTPException(status_code=400, detail=e.reason)
                 if res.gated:
@@ -827,7 +831,7 @@ def create_app(
                     embedder=orchestrator._embedder,
                     resolver_cfg=config.resolver,
                     owner_name=config.owner_name,
-                    now=_dt.datetime.now(_dt.timezone.utc),
+                    now=_local_now(),
                     confirmed=True, extraction=pending.extraction)
                 s.commit()
             return _caption_out(res)
