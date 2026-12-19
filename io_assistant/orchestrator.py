@@ -17,7 +17,7 @@ from io_assistant.persist.writer import PersistError, PersistResult, persist_sto
 from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
-from io_assistant.resolve.dates import local_now
+from io_assistant.resolve.dates import local_now, to_local
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete", "PendingStore"]
 
@@ -515,7 +515,7 @@ class Orchestrator:
 
         tracker = register_tracker(session, spec)
         ok = poll_tracker(session, WebSearcher(self._config.web), tracker,
-                          datetime.now(timezone.utc))
+                          local_now())
         session.flush()
         if ok and tracker.last_value:
             return HandleResult(
@@ -1070,7 +1070,7 @@ class Orchestrator:
                 clause += f"; places: {', '.join(places)}"
 
             if rec.due_at is not None:
-                clause += f"; due {rec.due_at.date()}"
+                clause += f"; due {to_local(rec.due_at).date()}"
 
             clauses.append(clause)
 
