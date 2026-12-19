@@ -402,14 +402,18 @@ def create_app(
             raise HTTPException(status_code=400, detail="kind must be 'news' or 'fact'")
         import datetime as _dt
 
-        from io_assistant.web.answer import WebAnswerer
+        from io_assistant.web.answer import WEB_DOWN, WebAnswerer, WebUnavailable
 
         answerer = getattr(app.state, "web_answerer", None)
         if answerer is None:
             answerer = WebAnswerer(config, orchestrator._backend)
             app.state.web_answerer = answerer
         with factory() as s:
-            ans = answerer.answer(s, q, kind=kind, now=_dt.datetime.now(_dt.timezone.utc))
+            try:
+                ans = answerer.answer(s, q, kind=kind,
+                                      now=_dt.datetime.now(_dt.timezone.utc))
+            except WebUnavailable:
+                raise HTTPException(status_code=503, detail=WEB_DOWN) from None
             s.commit()
         if ans is None:
             raise HTTPException(status_code=502, detail="no web answer available")

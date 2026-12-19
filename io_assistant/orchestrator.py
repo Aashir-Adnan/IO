@@ -37,6 +37,31 @@ _WEB_FACT = re.compile(
     r"|\bcurrent(ly)?\b.{0,30}\b(price|rate|value|cost)\b"
     r"|\bhow'?s the (weather|market|traffic)\b", re.I,
 )
+# General-knowledge question shapes (how tall / far / old…, the capital of…,
+# who wrote / invented…). Only used when the question names no known
+# person / place / item, no file, and no first person: those go to memory or
+# the files path instead.
+_WEB_GK = re.compile(
+    r"^\s*how\s+(?:tall|big|large|far|old|long|deep|high|wide|heavy|fast|hot|cold"
+    r"|many|much)\b"
+    r"|^\s*what(?:'s|\s+is|\s+are|\s+was|\s+were)\s+the\s+(?:capital|population"
+    r"|currency|height|length|distance|area|size|age|meaning|definition|origin|speed"
+    r"|weight|depth|temperature|time\s*zone|official\s+language|national|tallest"
+    r"|largest|biggest|longest|highest|smallest|oldest|deepest|fastest|richest"
+    r"|best[- ]selling)\b"
+    r"|^\s*who\s+(?:wrote|invented|discovered|founded|painted|directed|composed"
+    r"|created|designed|sang|built|owns|runs|leads|killed|won)\b"
+    r"|^\s*who(?:'s|\s+is|\s+was)\s+the\s+(?:ceo|president|prime\s+minister|founder"
+    r"|author|king|queen|leader|chancellor|richest|first|last|current)\b"
+    r"|^\s*when\s+(?:was|were|did|is)\b.*\b(?:born|invented|founded|built|discovered"
+    r"|released|die|died|start|started|end|ended|happen|happened|signed|launched)\b"
+    r"|^\s*what\s+does\s+[\w'-]+\s+mean\b|^\s*define\s+\w",
+    re.I,
+)
+_WEB_FILEISH = re.compile(
+    r"\b(?:files?|folders?|director(?:y|ies)|downloads|desktop|documents?|photos?)\b"
+    r"|\.\w{2,4}\b", re.I,
+)
 _WEB_PERSONAL = re.compile(r"\b(my|mine|i|i'?m|i'?ve|we|we'?ve|our|us)\b", re.I)
 _WEB_TRACK = re.compile(
     r"\b(track|keep an eye on|keep track of|watch|monitor|start following)\b", re.I,
@@ -368,7 +393,10 @@ class Orchestrator:
             if res is not None:
                 return res
 
-        web_kind = self._web_precheck(text)
+        from io_assistant.query.memory_route import find_known_entities
+
+        entities = find_known_entities(session, text) if not confirmed else []
+        web_kind = self._web_precheck(text, known_entity=bool(entities))
         if web_kind == "track" and not confirmed:
             return self._action_track(session, {"label": text}, text=text)
         if web_kind in ("news", "fact") and not confirmed:
@@ -390,6 +418,13 @@ class Orchestrator:
                                       source=source, captured_at=captured_at)
             if known is not None:
                 return known
+
+        if not confirmed:
+            recalled = self._memory_precheck(session, text, now, entities,
+                                             source=source, captured_at=captured_at,
+                                             history=history)
+            if recalled is not None:
+                return recalled
 
         _emit("Planning your request")
         from io_assistant.collections.registry import routing_preamble
@@ -825,9 +860,11 @@ class Orchestrator:
                                   phrase=args.get("what"))
 
     # --- web-backed answers (Tiers A & C; see io_assistant/web/) -------------
-    def _web_precheck(self, text: str) -> str | None:
+    def _web_precheck(self, text: str, *, known_entity: bool = False) -> str | None:
         """'news' | 'fact' | None — a deterministic first pass so the common
-        shapes never cost a planner call."""
+        shapes never cost a planner call. ``known_entity``: the text names a
+        person / place / item in memory, so a general-knowledge shape
+        ("how old is Maya?") is not a web question."""
         if not self._config.web.enabled or not text:
             return None
         t = text.strip()
@@ -840,6 +877,8 @@ class Orchestrator:
         if _WEB_NEWS.search(t):
             return "news"
         if _WEB_FACT.search(t):
+            return "fact"
+        if not known_entity and _WEB_GK.search(t) and not _WEB_FILEISH.search(t):
             return "fact"
         return None
 
@@ -872,8 +911,19 @@ class Orchestrator:
                 intent_kind="answer", shape="text",
             )
 
+        from io_assistant.web.answer import WEB_DOWN, WebUnavailable
+
         try:
             ans = self._web_answerer.answer(session, question, kind=kind, now=now)
+        except WebUnavailable:
+            # SearXNG is down: say so (a template). Falling through would send
+            # the turn to the planner and then the agent, which can't search.
+            _emit("Web search is unavailable")
+            session.add(m.Utterance(text=question, source=source, captured_at=captured_at,
+                                    resolved_intent="query", marker="web_down"))
+            session.flush()
+            return HandleResult("query", None, WEB_DOWN, intent_kind="unknown",
+                                shape="text")
         except Exception:  # noqa: BLE001 — never let a web hiccup break the turn
             return None
         if ans is None:
@@ -1040,6 +1090,45 @@ class Orchestrator:
                 for r in (session.get(m.Record, i) for i in ans.record_ids) if r is not None]
         qa = QueryAnswer(text=ans.text, shape="markdown", n_rows=len(refs),
                          source_record_ids=[r.record_id for r in refs], list_records=refs)
+        return HandleResult("query", None, ans.text, cards=query_cards(session, qa),
+                            intent_kind="answer", shape="markdown")
+
+    def _memory_precheck(self, session, text, now, entities, *, source, captured_at,
+                         history) -> HandleResult | None:
+        """Questions about a known person / place / item, or about the user's
+        own life ("what laptop do I have?"), go to memory before the planner
+        and never to the file agent. Routing is regex + a name lookup
+        (query/memory_route.py); an entity question is answered by a template
+        over SQL (query/profile.py); a first-person one by the query pipeline
+        (model plan + phrase, SQL retrieval)."""
+        from io_assistant.query.memory_route import classify_memory_question
+        from io_assistant.query.pipeline import QueryAnswer, RecordRef
+        from io_assistant.query.profile import profile_answer
+
+        route = classify_memory_question(text, entities)
+        if route is None:
+            return None
+        _emit("Searching your memory", text)
+        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query"))
+        session.flush()
+        if route.kind == "personal":
+            answer = self._query.answer(session, text, now, context=history)
+            _emit("Answer ready", f"{answer.n_rows} record(s) used")
+            return HandleResult("query", None, answer.text,
+                                cards=query_cards(session, answer),
+                                intent_kind="answer", shape=answer.shape)
+
+        ent = route.entity
+        name = ent.name if ent is not None else (route.name or "")
+        ans = profile_answer(session, name, ent, now,
+                             question=None if route.kind in ("about", "unknown_name") else text)
+        refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
+                          status=r.status, when=r.occurred_at, due=r.due_at)
+                for r in (session.get(m.Record, i) for i in ans.record_ids) if r is not None]
+        qa = QueryAnswer(text=ans.text, shape="markdown", n_rows=len(refs),
+                         source_record_ids=[r.record_id for r in refs], list_records=refs)
+        _emit("Answer ready", f"{len(refs)} record(s) used")
         return HandleResult("query", None, ans.text, cards=query_cards(session, qa),
                             intent_kind="answer", shape="markdown")
 
