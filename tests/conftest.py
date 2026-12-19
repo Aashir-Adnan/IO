@@ -154,14 +154,37 @@ class FakeBackend:
     def set_ack(self, s: str):
         self._ack = s
 
+    def set_split(self, parts):
+        """parts: list[str] the split call returns, or an Exception it raises."""
+        self._split = parts
+
+    def split_message(self, text: str) -> list[str]:
+        self.calls.append("split")
+        self.split_inputs = getattr(self, "split_inputs", []) + [text]
+        s = getattr(self, "_split", None)
+        if isinstance(s, Exception):
+            raise s
+        return list(s) if s is not None else [text]
+
+    def set_turns(self, mapping):
+        """{utterance text: (intent, ExtractionResult)} — per-utterance
+        route/extract answers, for multi-part turns."""
+        self._by_text = dict(mapping)
+
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         self._ctx(context)
         self.calls.append("route")
+        by = getattr(self, "_by_text", {})
+        if utterance in by:
+            return by[utterance][0]
         return self._intent
 
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult:
         self._ctx(context)
         self.calls.append("extract")
+        by = getattr(self, "_by_text", {})
+        if utterance in by:
+            return by[utterance][1]
         return self._extraction
 
     def plan(self, question: str, now: datetime, *, context: str | None = None) -> dict:

@@ -21,7 +21,7 @@ from io_assistant.resolve.dates import local_now
 from io_assistant.smalltalk import smalltalk_reply
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
-           "PendingConfirmDone", "PendingStore"]
+           "PendingConfirmDone", "PendingQueue", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -166,6 +166,73 @@ _CONFIRM_YES = re.compile(
 _CONFIRM_NO = re.compile(r"^\s*(?:n|no|nope|nah|not|none|neither|never)\b", re.I)
 
 
+# --- compound messages (one model call, gated deterministically) -------------
+# "I need to buy groceries for the party and I called mom today" holds two
+# things. `_may_be_compound` decides — no model — whether a message could; only
+# then `Backend.split_message` rewrites it into self-contained parts, which
+# `_split_is_faithful` checks, and each part runs the normal per-utterance path.
+_COMPOUND_MIN_WORDS = 7
+_COMPOUND_MARKER = re.compile(
+    r"\b(?:and|then|also|plus)\b|;|[.,!?](?=\s+\S)", re.I)
+_COMPOUND_MAX_PARTS = 6
+_SPLIT_MAX_NEW_WORDS = 2      # a rewritten part may add this many words...
+_SPLIT_MIN_COVERAGE = 0.8     # ...and the parts must keep this much of the message
+# not counted as dropped content: joining words, and the pronouns a part is
+# meant to replace with what they refer to
+_SPLIT_GLUE = frozenset({"and", "then", "also", "plus", "the", "a", "an",
+                         "her", "him", "his", "hers", "she", "they", "them",
+                         "their", "its", "this", "that", "there"})
+
+
+def _may_be_compound(text: str) -> bool:
+    """Could this message hold more than one request? Short messages and
+    single clauses can't — they never cost a split call."""
+    t = (text or "").strip()
+    return (len(t.split()) >= _COMPOUND_MIN_WORDS
+            and bool(_COMPOUND_MARKER.search(t)))
+
+
+def _words(s: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", (s or "").lower())
+
+
+def _split_is_faithful(text: str, parts: list[str]) -> bool:
+    """The model only splits and carries context across: every part's words
+    must come from the message (a couple of glue words allowed), and the parts
+    together must keep the message's words. Pure Python."""
+    if not parts or len(parts) > _COMPOUND_MAX_PARTS:
+        return False
+    vocab = set(_words(text))
+    for part in parts:
+        if len([w for w in _words(part) if w not in vocab]) > _SPLIT_MAX_NEW_WORDS:
+            return False
+    content = [w for w in _words(text) if len(w) > 2 and w not in _SPLIT_GLUE]
+    if not content:
+        return True
+    kept = set().union(*(_words(p) for p in parts))
+    return sum(w in kept for w in content) / len(content) >= _SPLIT_MIN_COVERAGE
+
+
+def _parallel_parts_allowed(config) -> bool:
+    """Parts may be planned concurrently only on a backend that serves
+    concurrent calls. Local Ollama runs OLLAMA_NUM_PARALLEL=1
+    (rules/resource-budget.md), so there parts run one after another."""
+    return config.backend.provider in ("anthropic", "hybrid")
+
+
+def _join_messages(msgs: list[str]) -> str:
+    msgs = [x.strip() for x in msgs if x and x.strip()]
+    sep = "\n\n" if any("\n" in x for x in msgs) else " "
+    return sep.join(msgs)
+
+
+# While a compound turn runs, the id of its one stored Utterance (the full
+# message): every part logs to it and its records point at it.
+from contextvars import ContextVar  # noqa: E402
+
+_COMPOUND_UTT: ContextVar[int | None] = ContextVar("io_compound_utt", default=None)
+
+
 _ORDINAL_WORDS = (
     (r"first|1st|top", 1),
     (r"second|2nd", 2),
@@ -284,6 +351,16 @@ class PendingConfirmDone:
 
 
 @dataclass
+class PendingQueue:
+    """A compound turn left more than one question: `head` is asked now, each
+    of `queued` (HandleResults whose `.pending` is set) after the one before
+    is answered. One gate per reply, in part order."""
+
+    head: object
+    queued: list
+
+
+@dataclass
 class PendingAgent:
     """An agent run paused on a folder grant. Holds the live loop and its own
     session (audit rows) until the user answers in chat."""
@@ -399,6 +476,11 @@ class Orchestrator:
         pending: PendingStore | PendingComplete | PendingConfirmDone | None,
         history: str | None = None,
     ) -> HandleResult:
+        if isinstance(pending, PendingQueue):
+            res = self._handle_in_session(
+                session, text, source=source, captured_at=captured_at,
+                confirmed=confirmed, pending=pending.head, history=history)
+            return self._next_queued(res, pending.queued)
         if isinstance(pending, PendingAgent):
             # Reply to "allow changes in <folder>?" — resume the paused run.
             approve = bool(_YES.match(text or ""))
@@ -433,8 +515,16 @@ class Orchestrator:
 
         if captured_at is None:
             captured_at = local_now()
-        now = captured_at
+        return self._handle_fresh(session, text, source=source,
+                                  captured_at=captured_at, now=captured_at,
+                                  confirmed=confirmed, history=history)
 
+    def _handle_fresh(self, session, text: str, *, source, captured_at, now,
+                      confirmed: bool, history, split: bool = True,
+                      planned=None) -> HandleResult:
+        """One message (or one part of a compound message): deterministic
+        prechecks, then the split gate, then plan + dispatch. `planned` is a
+        future holding this part's plan when it was planned concurrently."""
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -443,7 +533,11 @@ class Orchestrator:
             restyle = self._galaxy_precheck(session, text)
             if restyle is not None:
                 return restyle
-        if not confirmed and self._complete_precheck(text):
+        compound = split and not confirmed and _may_be_compound(text)
+        completion = not confirmed and self._complete_precheck(text)
+        # A clear completion closes a task and ends the turn, so on a message
+        # that may carry more it waits until the split has had its say.
+        if completion and not compound:
             done = self._try_complete(session, text, now,
                                       source=source, captured_at=captured_at)
             if done is not None:
@@ -478,10 +572,22 @@ class Orchestrator:
             if known is not None:
                 return known
 
+        if compound:
+            parts = self._split(text)
+            if len(parts) > 1:
+                return self._handle_parts(session, text, parts, source=source,
+                                          captured_at=captured_at, now=now,
+                                          history=history)
+            if completion:
+                return self._try_complete(session, text, now,
+                                          source=source, captured_at=captured_at)
+
         _emit("Planning your request")
-        from io_assistant.collections.registry import routing_preamble
-        decide_ctx = routing_preamble(session) + (history or "") or None
-        plan = self._planner.plan(text, now, context=decide_ctx)
+        if planned is not None:
+            plan = planned.result()
+        else:
+            plan = self._planner.plan(text, now,
+                                      context=self._decide_context(session, history))
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
         results = [
@@ -493,6 +599,130 @@ class Orchestrator:
             for step in (plan.steps or [Step(kind="unknown")])
         ]
         return self._merge_results(results)
+
+    @staticmethod
+    def _decide_context(session, history):
+        from io_assistant.collections.registry import routing_preamble
+        return routing_preamble(session) + (history or "") or None
+
+    # --- compound messages ----------------------------------------------------
+    def _split(self, text: str) -> list[str]:
+        """The one model call for a compound-looking message. Any failure —
+        backend error, bad JSON, empty, or parts that invent or drop words —
+        falls back to the whole message as one part."""
+        _emit("Splitting your message")
+        try:
+            parts = self._backend.split_message(text)
+        except Exception:  # noqa: BLE001 — a failed split just means no split
+            return [text]
+        parts = [p.strip() for p in parts or [] if isinstance(p, str) and p.strip()]
+        if len(parts) < 2 or not _split_is_faithful(text, parts):
+            return [text]
+        return parts
+
+    def _handle_parts(self, session, text, parts, *, source, captured_at, now,
+                      history) -> HandleResult:
+        """Each part runs the per-utterance path on its own; DB writes happen
+        here, in part order, in this one session. Planning (the model calls)
+        may run concurrently first, on cloud backends only."""
+        whole = m.Utterance(text=text, source=source, captured_at=captured_at,
+                            resolved_intent="compound", marker="compound")
+        session.add(whole)
+        session.flush()
+        _emit("Split into parts", f"{len(parts)} parts")
+        futures = self._prefetch_plans(session, parts, now, history)
+        token = _COMPOUND_UTT.set(whole.id)
+        try:
+            results = []
+            for i, part in enumerate(parts):
+                _emit(f"Part {i + 1} of {len(parts)}", part)
+                results.append(self._handle_fresh(
+                    session, part, source=source, captured_at=captured_at,
+                    now=now, confirmed=False, history=history, split=False,
+                    planned=futures[i]))
+        finally:
+            _COMPOUND_UTT.reset(token)
+        return self._merge_parts(results)
+
+    def _prefetch_plans(self, session, parts, now, history) -> list:
+        """Futures for the parts' plans when the backend can run calls side by
+        side; a part a pure precheck will answer is left out (no call)."""
+        if not _parallel_parts_allowed(self._config):
+            return [None] * len(parts)
+        from concurrent.futures import ThreadPoolExecutor
+
+        ctx = self._decide_context(session, history)
+        todo = [i for i, p in enumerate(parts)
+                if smalltalk_reply(p) is None and not self._complete_precheck(p)
+                and self._web_precheck(p) is None]
+        futures: list = [None] * len(parts)
+        if not todo:
+            return futures
+        pool = ThreadPoolExecutor(max_workers=len(todo), thread_name_prefix="io-part")
+        for i in todo:
+            futures[i] = pool.submit(self._planner.plan, parts[i], now, context=ctx)
+        pool.shutdown(wait=False)
+        return futures
+
+    @staticmethod
+    def _merge_parts(results: list[HandleResult]) -> HandleResult:
+        """One reply from the parts, by template (no phrasing call): what was
+        done, in part order, then the first question; further questions are
+        queued and asked one per reply."""
+        gates = [r for r in results if r.intent_kind == "gate" and r.pending is not None]
+        done = [r for r in results if not any(r is g for g in gates)]
+        cards: list = []
+        for r in results:
+            cards.extend(r.cards or [])
+        stored = next((r.stored for r in results if r.stored is not None), None)
+        msgs = [r.message for r in done]
+        shape = "markdown" if any(r.shape != "text" for r in results) else "text"
+        if not gates:
+            kinds = {r.intent_kind for r in done}
+            kind = ("answer" if "answer" in kinds else "ack" if "ack" in kinds
+                    else done[0].intent_kind)
+            primary = next((r.intent for r in done if r.intent == "query"), done[0].intent)
+            return HandleResult(primary, stored, _join_messages(msgs), cards=cards,
+                                intent_kind=kind, shape=shape)
+        head = gates[0]
+        pending = head.pending if len(gates) == 1 else PendingQueue(head.pending, gates[1:])
+        msgs.append(head.message)
+        if len(gates) > 1:
+            msgs.append("I'll ask about the rest after that.")
+        return HandleResult(head.intent, stored, _join_messages(msgs), cards=cards,
+                            intent_kind="gate", pending=pending, shape=shape,
+                            gate_kind=head.gate_kind)
+
+    @staticmethod
+    def _next_queued(res: HandleResult, queued: list) -> HandleResult:
+        """After the head of a PendingQueue is answered: keep the queue under a
+        re-asked head, or move on to the next queued question."""
+        if res.pending is not None:
+            res.pending = PendingQueue(res.pending, queued)
+            return res
+        if not queued:
+            return res
+        nxt, rest = queued[0], queued[1:]
+        res.message = _join_messages([res.message, nxt.message])
+        res.pending = nxt.pending if not rest else PendingQueue(nxt.pending, rest)
+        res.intent_kind = "gate"
+        res.gate_kind = nxt.gate_kind
+        return res
+
+    def _log_utterance(self, session, *, text, source, captured_at,
+                       resolved_intent, marker=None) -> m.Utterance:
+        """The verbatim utterance row for this turn. In a compound turn that is
+        the full message's row (one per message), not a row per part."""
+        uid = _COMPOUND_UTT.get()
+        if uid is not None:
+            u = session.get(m.Utterance, uid)
+            if u is not None:
+                return u
+        u = m.Utterance(text=text, source=source, captured_at=captured_at,
+                        resolved_intent=resolved_intent, marker=marker)
+        session.add(u)
+        session.flush()
+        return u
 
     def _dispatch_step(
         self, session, step: Step, *, text, source, captured_at, now, confirmed, history,
@@ -508,9 +738,8 @@ class Orchestrator:
 
         if step.kind == "query":
             _emit("Searching your memory", step.question or text)
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="query"))
-            session.flush()
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="query")
             answer = self._query.answer(session, step.question or text, now, context=history)
             _emit("Answer ready", f"{answer.n_rows} record(s) used")
             return HandleResult(
@@ -520,9 +749,8 @@ class Orchestrator:
             )
 
         if step.kind == "file":
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="file"))
-            session.flush()
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="file")
             if not self._config.files.enabled:
                 return HandleResult(
                     "file", None,
@@ -543,9 +771,8 @@ class Orchestrator:
         # step.kind == "store"
         extraction = step.extraction
         if extraction is None:
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="extraction_failed"))
-            session.flush()
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="store", marker="extraction_failed")
             return HandleResult(
                 "store", None, "I couldn't make sense of that to store it.",
                 intent_kind="error",
@@ -810,9 +1037,8 @@ class Orchestrator:
         target = self._complete_precheck(text) or "done"
         match_on = (phrase.strip() if isinstance(phrase, str) else "") \
             or _completion_phrase(text)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="store", marker="complete"))
-        session.flush()
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="store", marker="complete")
         out = close_record(session, match_on, now,
                            checkable_kinds=self._checkable_kinds(session),
                            target_status=target)
@@ -862,10 +1088,9 @@ class Orchestrator:
             return None
         # Keep the verbatim utterance now, so an unanswered question never
         # loses what the user said; "no" files the note against this row.
-        utt = m.Utterance(text=text, source=source, captured_at=captured_at,
-                          resolved_intent="store", marker="confirm_done")
-        session.add(utt)
-        session.flush()
+        utt = self._log_utterance(session, text=text, source=source,
+                                  captured_at=captured_at, resolved_intent="store",
+                                  marker="confirm_done")
         pending = PendingConfirmDone(
             candidate_ids=[r.id for r in rows], utterance_id=utt.id,
             extraction=extraction, utterance_text=text, source=source,
@@ -903,14 +1128,16 @@ class Orchestrator:
                         intent_kind="gate", pending=pending,
                         gate_kind="confirm_done")
         utt = session.get(m.Utterance, pending.utterance_id)
+        # a compound message's row keeps its own "compound" marker
+        own_row = utt is not None and utt.marker == "confirm_done"
         if pick is not None:
             set_record_status(session, pick, "done", session_now(session))
-            if utt is not None:
+            if own_row:
                 utt.marker = "complete"
             session.flush()
             return HandleResult("store", None, _closed_message("done", pick),
                                 intent_kind="ack", cards=[_status_card(pick)])
-        if utt is not None:
+        if own_row:
             utt.marker = None
             session.flush()
         return self._store(
@@ -955,6 +1182,18 @@ class Orchestrator:
 
     def _action_complete_record(self, session, args, *, text, source, captured_at,
                                 now, history=None, **_):
+        if _speculative_guard(text):
+            # add / remind / future wording is new work, whatever the model
+            # picked: never a close. Store it, through the same store branch
+            # (and guarded speculative check) as any other store turn.
+            try:
+                extraction = self._backend.extract(text, now, context=history)
+            except Exception:  # noqa: BLE001 — store branch reports the failure
+                extraction = None
+            return self._dispatch_step(
+                session, Step(kind="store", extraction=extraction),
+                text=text, source=source, captured_at=captured_at, now=now,
+                confirmed=False, history=history)
         # No `what` (or an empty one) -> _try_complete derives the phrase from
         # the utterance itself, same as the pre-check path.
         return self._try_complete(session, text, now, source=source,
@@ -1000,10 +1239,9 @@ class Orchestrator:
         tb = self._tracker_answer(session, question, now)
         if tb is not None:
             _emit("Answered from a tracked figure")
-            session.add(m.Utterance(text=question, source=source,
+            self._log_utterance(session, text=question, source=source,
                                     captured_at=captured_at,
-                                    resolved_intent="query", marker="web"))
-            session.flush()
+                                    resolved_intent="query", marker="web")
             return HandleResult(
                 "query", None, tb, cards=[WebCard(tier="b", kind="fact")],
                 intent_kind="answer", shape="text",
@@ -1016,9 +1254,8 @@ class Orchestrator:
         if ans is None:
             return None
 
-        session.add(m.Utterance(text=question, source=source, captured_at=captured_at,
-                                resolved_intent="query", marker="web"))
-        session.flush()
+        self._log_utterance(session, text=question, source=source, captured_at=captured_at,
+                                resolved_intent="query", marker="web")
         card = WebCard(
             tier=ans.tier, kind=ans.kind, cached=ans.cached,
             sources=[WebSource(title=s.get("title") or s.get("url") or "source",
@@ -1073,6 +1310,9 @@ class Orchestrator:
     ) -> HandleResult:
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         try:
+            if existing_utterance_id is None:
+                # a compound message's parts all file against its one row
+                existing_utterance_id = _COMPOUND_UTT.get()
             result = persist_store(
                 session,
                 self._embedder,
@@ -1167,9 +1407,8 @@ class Orchestrator:
         if qi is None:
             return None
         _emit("Searching your memory", text)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="query"))
-        session.flush()
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query")
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         ans = answer_intent(session, qi, now, resolver=resolver)
         refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
@@ -1221,9 +1460,8 @@ class Orchestrator:
         if intent.that and not self._mail().last_ids:
             return None          # "archive that" with no mail listed: not about mail
         _emit("Checking Gmail", intent.action)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="query", marker="mail"))
-        session.flush()
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query", marker="mail")
         return self._mail_result(self._mail().handle(intent, text))
 
     @staticmethod

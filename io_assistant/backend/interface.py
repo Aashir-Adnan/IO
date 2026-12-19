@@ -5,7 +5,7 @@ from typing import Protocol, runtime_checkable
 
 from io_assistant.models_domain import AnswerShape, ExtractionResult, Intent
 
-__all__ = ["Backend", "BackendParseError", "render_context"]
+__all__ = ["Backend", "BackendParseError", "parse_split", "render_context"]
 
 
 class BackendParseError(Exception):
@@ -19,11 +19,40 @@ def render_context(context: str | None) -> str:
     return f"Recent conversation:\n{context}\n\n" if context else ""
 
 
+def parse_split(out: str) -> list[str]:
+    """Shared parser for split_message output: {"parts": [str, ...]} with at
+    least one non-empty part. Strips a ``` fence. Raises BackendParseError."""
+    import json
+
+    raw = (out or "").strip().removeprefix("```json").removeprefix("```") \
+        .removesuffix("```").strip()
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError) as e:
+        raise BackendParseError(str(e)) from e
+    parts = data.get("parts") if isinstance(data, dict) else None
+    if not isinstance(parts, list) or not all(isinstance(p, str) for p in parts):
+        raise BackendParseError(f"split is not {{parts: [str]}}: {out!r}")
+    parts = [p.strip() for p in parts if p.strip()]
+    if not parts:
+        raise BackendParseError("split returned no parts")
+    return parts
+
+
 @runtime_checkable
 class Backend(Protocol):
     def route(self, utterance: str, *, context: str | None = None) -> Intent: ...
 
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult: ...
+
+    def split_message(self, text: str) -> list[str]:
+        """Split a possibly-compound message into self-contained parts
+        (prompts/split.txt, not voiced). Returns the parsed `parts` list of
+        non-empty strings; raises BackendParseError on anything else. Only
+        called when the orchestrator's deterministic gate
+        (`_may_be_compound`) says the message could hold more than one
+        request; the orchestrator also checks the parts invent nothing."""
+        ...
 
     def plan(
         self, question: str, now: datetime, *, context: str | None = None

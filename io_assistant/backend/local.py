@@ -12,6 +12,7 @@ from io_assistant.extract.schema import SCHEMA_JSON, FEWSHOT  # Task 8 provides 
 
 from io_assistant.backend.interface import (  # single shared class
     BackendParseError,
+    parse_split,
     render_context,
 )
 
@@ -178,6 +179,14 @@ class LocalBackend:
         if not isinstance(data, dict):
             raise BackendParseError(f"plan is not an object: {out!r}")
         return data
+
+    def split_message(self, text: str) -> list[str]:
+        out = self._chat(
+            "You split a message into self-contained parts. Output one JSON object and nothing else.",
+            _load_prompt("split.txt").replace("{message}", text),
+            json_mode=True,
+        )
+        return parse_split(out)
 
     def propose_theme(self, request: str, planet: str, current: dict,
                       presets: list[str]) -> dict:

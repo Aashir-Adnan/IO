@@ -153,3 +153,18 @@ def test_release_unloads_the_model(config, monkeypatch):
     LocalBackend(config).release()
     assert fc.last["model"] == config.backend.instruct_model
     assert fc.last["keep_alive"] == 0
+
+
+def test_local_split_message_parses_parts(config, monkeypatch):
+    fc = _patch_chat(monkeypatch, '{"parts": ["I need to buy milk", "I called mom"]}')
+    from io_assistant.backend.local import LocalBackend
+    parts = LocalBackend(config).split_message("I need to buy milk and I called mom")
+    assert parts == ["I need to buy milk", "I called mom"]
+
+
+@pytest.mark.parametrize("raw", ["not json", '{"parts": "x"}', '{"parts": [1, 2]}', "[]"])
+def test_local_split_message_bad_output_raises(config, monkeypatch, raw):
+    _patch_chat(monkeypatch, raw)
+    from io_assistant.backend.local import LocalBackend
+    with pytest.raises(BackendParseError):
+        LocalBackend(config).split_message("a and b")

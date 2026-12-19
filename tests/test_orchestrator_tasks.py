@@ -457,3 +457,63 @@ def test_watched_it_closes_a_checkable_collection_item(config, db, fake_backend)
     res = _orch(config, db, fake_backend).handle(
         "mark Dune Part Two done", captured_at=NOW)
     assert _get(db, r.id).status == "done" and res.intent_kind == "ack"
+
+
+# --- backlog regressions (main 3ca305d, local qwen3): a reminder / add /
+# future phrasing must never close anything, whichever path it takes --------
+
+_BACKLOG = [
+    ("Remind me to renew the car insurance on December 18th",
+     "task", "renew the car insurance"),
+    ("Pick up the dry cleaning tomorrow at 5pm", "task", "pick up the dry cleaning"),
+    ("We're going to Lisbon from March 6th to March 12th 2027", "event", "Lisbon trip"),
+    ("Remind me to buy flowers for Maya on Friday", "task", "buy flowers for Maya"),
+    ("Add a task: renew the car insurance by December 18th",
+     "task", "renew the car insurance"),
+]
+_BACKLOG_OPEN = ["send the Q4 report", "book the dentist", "lend camera to Sam",
+                 "send Q4 report to Jordan"]
+
+
+def _backlog_setup(db, fake_backend, kind, title):
+    ids = [_open_task(db, t) for t in _BACKLOG_OPEN]
+    fake_backend.set_intent("store")
+    fake_backend.set_extraction(ExtractionResult(records=[ExtractedRecord(
+        kind=kind, title=title, status="open" if kind == "task" else None,
+        confidence=0.9)]))
+    return ids
+
+
+def _assert_nothing_closed_one_new(db, ids, title, res):
+    assert res.intent_kind == "ack", res.message
+    assert res.pending is None
+    for rid in ids:
+        r = _get(db, rid)
+        assert r.status == "open" and r.completed_at is None
+    assert db.query(m.Record).filter_by(title=title).count() == 1
+
+
+@requires_db
+@pytest.mark.parametrize("text,kind,title", _BACKLOG)
+def test_backlog_phrasing_stores_and_closes_nothing(config, db, fake_backend,
+                                                    text, kind, title):
+    ids = _backlog_setup(db, fake_backend, kind, title)
+    res = _orch(config, db, fake_backend).handle(text, captured_at=NOW)
+    _assert_nothing_closed_one_new(db, ids, title, res)
+
+
+@requires_db
+@pytest.mark.parametrize("text,kind,title", _BACKLOG)
+@pytest.mark.parametrize("picked", _BACKLOG_OPEN[:2] + [None])
+def test_model_complete_record_on_a_reminder_stores_instead(config, db, fake_backend,
+                                                            text, kind, title, picked):
+    """The decide model wrongly picks complete_record: add/remind/future cues
+    route it to a store, never to a close."""
+    config.backend.decide = "combined"
+    ids = _backlog_setup(db, fake_backend, kind, title)
+    fake_backend.set_decide(Plan(steps=[Step(
+        kind="action", action="complete_record",
+        args={"what": picked} if picked else {})]))
+    res = _orch(config, db, fake_backend).handle(text, captured_at=NOW)
+    assert "decide" in fake_backend.calls
+    _assert_nothing_closed_one_new(db, ids, title, res)
