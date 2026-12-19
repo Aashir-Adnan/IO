@@ -62,20 +62,39 @@ def _dedupe(xs: list[str]) -> list[str]:
     return list(seen)
 
 
-def _ground_bound(value, now: datetime) -> datetime | None:
+def _ground_bound(value, now: datetime, *, upper: bool = False) -> datetime | None:
+    """One window bound. A day or span phrase ("yesterday", "last weekend")
+    gives its first day's start as a lower bound and its last day's end as an
+    upper bound; a clock time ("3pm") is used as said."""
     if value in (None, ""):
         return None
     if isinstance(value, datetime):
         return value
     res = ground(str(value), now)
-    return res.value if res.ok else None
+    if not res.ok or res.value is None:
+        return None
+    if res.precision == "time":
+        return res.value
+    if upper:
+        return (res.end or res.value).replace(hour=23, minute=59, second=59, microsecond=999999)
+    return res.value.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def _ground_window(raw: dict | None, now: datetime) -> TimeWindow | None:
     if not raw:
         return None
-    start = _ground_bound(raw.get("start"), now)
-    end = _ground_bound(raw.get("end"), now)
+    start_raw, end_raw = raw.get("start"), raw.get("end")
+    if isinstance(start_raw, str) and start_raw.strip() and end_raw in (None, ""):
+        # a span phrase alone ("last weekend", "in November") is the window:
+        # from the first day's start to the last day's end.
+        res = ground(start_raw, now)
+        if res.ok and res.value is not None and res.end is not None:
+            return TimeWindow(
+                start=res.value.replace(hour=0, minute=0, second=0, microsecond=0),
+                end=res.end.replace(hour=23, minute=59, second=59, microsecond=999999),
+            )
+    start = _ground_bound(start_raw, now)
+    end = _ground_bound(end_raw, now, upper=True)
     if start is None and end is None:
         text = " ".join(str(raw.get(k) or "") for k in ("start", "end")).lower()
         if "past" in text or "last" in text or "ago" in text:

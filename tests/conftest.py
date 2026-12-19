@@ -15,12 +15,15 @@ from io_assistant.db.base import make_engine, make_session_factory, Base
 from io_assistant.db import models  # noqa: F401 — register mappers
 from sqlalchemy import text
 
+from tests._hygiene import (  # noqa: F401 — re-exported for tests
+    ContainerGuardError, _guard_command, assert_test_database_url)
+
 
 @pytest.fixture
 def config() -> Config:
     return Config(
-        database_url=os.environ.get("IO_TEST_DATABASE_URL")
-        or "postgresql+psycopg://io:io@localhost:5432/io_test",
+        database_url=os.environ.get(
+            "IO_TEST_DATABASE_URL", "postgresql+psycopg://io:io@localhost:5432/io_test"),
         embedding_dim=768,
         backend=BackendConfig(
             provider="local", profile="light",
@@ -43,6 +46,34 @@ def config() -> Config:
 
 TEST_DB_URL = os.environ.get("IO_TEST_DATABASE_URL")
 requires_db = pytest.mark.skipif(not TEST_DB_URL, reason="IO_TEST_DATABASE_URL not set")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_container_management():
+    if os.environ.get("IO_DOCKER_TESTS") == "1":
+        yield
+        return
+    import subprocess
+
+    real_popen, real_system = subprocess.Popen, os.system
+
+    class GuardedPopen(real_popen):
+        def __init__(self, args, *a, **k):
+            _guard_command(args)
+            super().__init__(args, *a, **k)
+
+    def guarded_system(cmd):
+        _guard_command(cmd)
+        return real_system(cmd)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "Popen", GuardedPopen)
+        mp.setattr(os, "system", guarded_system)
+        yield
+
+
+if TEST_DB_URL:
+    assert_test_database_url(TEST_DB_URL)
 
 
 def _alembic_config():
@@ -155,14 +186,45 @@ class FakeBackend:
     def set_ack(self, s: str):
         self._ack = s
 
+    def set_split(self, parts):
+        """parts: list[str] the split call returns, or an Exception it raises."""
+        self._split = parts
+
+    def split_message(self, text: str) -> list[str]:
+        self.calls.append("split")
+        self.split_inputs = getattr(self, "split_inputs", []) + [text]
+        s = getattr(self, "_split", None)
+        if isinstance(s, Exception):
+            raise s
+        return list(s) if s is not None else [text]
+
+    def set_turns(self, mapping):
+        """{utterance text: (intent, ExtractionResult)} — per-utterance
+        route/extract answers, for multi-part turns."""
+        self._by_text = dict(mapping)
+
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         self._ctx(context)
         self.calls.append("route")
+        by = getattr(self, "_by_text", {})
+        if utterance in by:
+            return by[utterance][0]
         return self._intent
+
+    def label_names(self, names, text):
+        """Labels from the scripted extraction's people/places/items."""
+        self.calls.append("label_names")
+        kinds = {**{p.name: "person" for p in self._extraction.people},
+                 **{p.name: "place" for p in self._extraction.places},
+                 **{i.name: "thing" for i in self._extraction.items}}
+        return {n: kinds.get(n, "other") for n in names}
 
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult:
         self._ctx(context)
         self.calls.append("extract")
+        by = getattr(self, "_by_text", {})
+        if utterance in by:
+            return by[utterance][1]
         return self._extraction
 
     def plan(self, question: str, now: datetime, *, context: str | None = None) -> dict:

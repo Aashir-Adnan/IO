@@ -22,6 +22,18 @@ def test_set_record_status_done_stamps_completed_at(db):
     assert r.status == "open" and r.completed_at is None
 
 
+@requires_db
+def test_set_record_status_dropped_clears_completed_at(db):
+    u = m.Utterance(text="x", source="text", captured_at=NOW)
+    db.add(u); db.flush()
+    r = m.Record(kind="task", title="buy milk", status="open",
+                 source_utterance_id=u.id)
+    db.add(r); db.flush()
+    set_record_status(db, r, "done", NOW)
+    set_record_status(db, r, "dropped", NOW)
+    assert r.status == "dropped" and r.completed_at is None
+
+
 CK = {"task", "chore"}
 
 

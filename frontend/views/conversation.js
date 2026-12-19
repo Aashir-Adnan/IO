@@ -282,6 +282,10 @@ function renderAssistant(thread, frame, ctx, after) {
     const bar = document.createElement("div");
     bar.className = "gate-actions";
     const dismiss = () => { bar.remove(); ctx._composer && ctx._composer.focus(); };
+    // A "Did you finish X?" gate: "no" must reach the server, which then
+    // files what the user said as a note — dismissing would leave it unfiled.
+    const confirmDone = frame.gate_kind === "confirm_done";
+    const sayNo = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     // gate-choice: a completion "which one do you mean?" gate lists numbered
     // candidates in frame.text ("1. call the dentist\n2. book the follow-up").
     // Two or more numbered lines → one button per candidate that answers with
@@ -300,23 +304,25 @@ function renderAssistant(thread, frame, ctx, after) {
         choices
           .map((c) => `<button class="btn gate-choice" data-n="${esc(c.n)}">${esc(c.title)}</button>`)
           .join("") +
-        `<button class="btn" data-no>Never mind</button>`;
+        `<button class="btn" data-no>${confirmDone ? "No, save it" : "Never mind"}</button>`;
       bar.querySelectorAll("[data-n]").forEach((btn) => {
         btn.onclick = () => {
           bar.remove();
           sendTurn(ctx, String(btn.dataset.n), { confirmToken: frame.pending_token });
         };
       });
-      bar.querySelector("[data-no]").onclick = dismiss;
+      bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
     } else if (frame.intent === "agent") {
       // the agent paused for a per-folder grant: answer it either way
       bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
       bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     } else {
-      bar.innerHTML = `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
+      bar.innerHTML = confirmDone
+        ? `<button class="btn btn-primary" data-yes>Yes, done</button><button class="btn" data-no>No, save it</button>`
+        : `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
-      bar.querySelector("[data-no]").onclick = dismiss;
+      bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
     }
     b.actions.appendChild(bar);
   }

@@ -18,11 +18,12 @@ _CLEAR_MARGIN = 12.0
 
 def set_record_status(session, record: m.Record, status: str, now: datetime) -> None:
     """The one place a record's task status changes. `done` stamps
-    completed_at (once); `open` clears it. Caller owns the commit."""
+    completed_at (once); any other status (open, dropped) clears it — a
+    dropped task was never completed. Caller owns the commit."""
     record.status = status
     if status == "done" and record.completed_at is None:
         record.completed_at = now
-    elif status == "open":
+    elif status != "done":
         record.completed_at = None
 
 

@@ -121,6 +121,11 @@ export function Api(base = "") {
       fd.append("file", file, file.name);
       return j(await fetch(`${b}/import`, { method: "POST", body: fd }));
     },
+    async importText(text) {
+      return j(await fetch(`${b}/import/text`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }),
+      }));
+    },
     async importPreview(id) { return j(await fetch(`${b}/import/${id}/preview`)); },
     async importCommit(id, body) {
       return j(await fetch(`${b}/import/${id}/commit`, {

@@ -17,10 +17,11 @@ from io_assistant.persist.writer import PersistError, PersistResult, persist_sto
 from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
-from io_assistant.resolve.dates import local_now
+from io_assistant.resolve.dates import local_now, to_local
 from io_assistant.smalltalk import smalltalk_reply
 
-__all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete", "PendingStore"]
+__all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
+           "PendingConfirmDone", "PendingQueue", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -81,9 +82,18 @@ _WEB_DELTA = re.compile(
 # light profile) has no action steps yet, so there they fall through to store.
 _DONE_VERB = (r"finished|completed|did|done with|wrapped up|took care of|"
               r"knocked out|sorted out|handled|dealt with")
+# Consuming a list item ("I watched X", "I read X") closes it — watchlist and
+# reading-list titles are proper names, so no definite article is required.
+# These need an explicit "I": a bare "read the report" / "play the song" is a
+# request. A miss in close_record falls through to the store path, so a wrong
+# guess costs nothing but one lexical SELECT.
+_MEDIA_VERB = r"watched|read|listened\s+to|played|visited"
+_MEDIA_DONE = r"(?:finished|completed)\s+(?:watching|reading|listening\s+to|playing)"
 _MARK_VERB = r"mark(?:ed)?|set|check(?:ed)?|tick(?:ed)?|cross(?:ed)?|scratch(?:ed)?"
 _DROP_VERB = r"cancel(?:l?ed)?|drop(?:ped)?|scrap(?:ped)?|skip(?:ped)?|forget"
-_I_PREFIX = r"(?:i\s+(?:just\s+)?|i(?:'ve|\s+have)\s+(?:just\s+)?)?"
+# "I", "I've"/"ive", "I have", "I'm"/"im" (+ "just"); straight or curly apostrophe.
+_I_SUBJ = r"(?:i(?:['\u2019]?ve|['\u2019]?m|\s+have)?\s+(?:just\s+)?)"
+_I_PREFIX = rf"{_I_SUBJ}?"
 # A completion refers to something IO already knows about, so the object has to
 # be definite: "I finished the report" closes a task, "I finished a book last
 # night" is new information and belongs to the planner.
@@ -91,6 +101,8 @@ _DEFINITE = r"(?:the|my|our|that|this|those|these|it|them|him|her)\b"
 
 _COMPLETE_DONE = re.compile(
     rf"^\s*{_I_PREFIX}(?:{_DONE_VERB})\s+(?:up\s+|off\s+|with\s+)?{_DEFINITE}"
+    rf"|^\s*(?:{_I_SUBJ}(?:{_MEDIA_VERB})|{_I_PREFIX}{_MEDIA_DONE})\s+"
+    r"(?!(?:a|an|some|another|that|about)\b)\w"
     rf"|^\s*(?:i\s+)?(?:{_MARK_VERB})\b.*\b(?:done|complete|completed|finished|off)\b"
     r"|^\s*(?:that'?s|it'?s|this is|those are)\s+(?:all\s+)?"
     r"(?:done|finished|handled|sorted|taken care of)\b",
@@ -115,12 +127,13 @@ _COMPLETE_QUESTION = re.compile(
 # Reduce an utterance to the bit that names the task, so the lexical match in
 # close_record isn't skewed by the completion verb itself.
 _COMPLETE_STRIP = re.compile(
-    rf"^\s*{_I_PREFIX}(?:{_DONE_VERB}|{_MARK_VERB}|{_DROP_VERB})\s+"
+    rf"^\s*{_I_PREFIX}(?:{_MEDIA_DONE}|{_DONE_VERB}|{_MEDIA_VERB}|{_MARK_VERB}|{_DROP_VERB})\s+"
     r"(?:off\s+|about\s+)?",
     re.I,
 )
 _COMPLETE_TAIL = re.compile(
-    r"[\s,]*\b(?:as\s+)?(?:done|complete|completed|finished|off)\b"
+    # whitespace (not just \b) before the word: "the write-off" keeps its "-off"
+    r"(?:^|[\s,]+)(?:as\s+)?(?:done|complete|completed|finished|off)\b"
     r"(?:\s+(?:the|my)\s+(?:list|to-?do(?:\s+list)?))?[\s.!]*$",
     re.I,
 )
@@ -128,11 +141,146 @@ _COMPLETE_TAIL = re.compile(
 # leave it to the planner rather than eating a note.
 _COMPLETE_MAX_WORDS = 12
 
+# --- speculative-completion guard (regex, no model) ---------------------------
+# `_speculative_complete` fuzzy-matches the whole utterance against open task
+# titles to catch a past-tense restatement ("I called the dentist") that the
+# regex precheck misses. A new task that *names* an open one ("note a task:
+# call mum about christmas" vs "Call mum") matches just as well, so any
+# utterance about new or future work skips the check entirely and stores.
+_SPEC_NEW_WORK = re.compile(
+    r"\b(?:note|notes|add|create|remind|reminder|remember|task|tasks)\b"
+    r"|\bto-?\s?dos?\b",
+    re.I,
+)
+_SPEC_MODAL = re.compile(
+    r"\b(?:need|needs|have|has|got|want|wants|going|plan|planning|ought|"
+    r"supposed|meant)\s+to\b"
+    r"|\b(?:gotta|gonna|wanna|hafta|should|shall|must|will|would like to)\b"
+    r"|\b\w+'ll\b",
+    re.I,
+)
+_WEEKDAY = (r"(?:mon|tue|tues|wed|wednes|thu|thur|thurs|fri|sat|satur|sun)"
+            r"(?:day)?")
+_MONTH = (r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*")
+_SPEC_FUTURE = re.compile(
+    r"\b(?:tomorrow|tmrw|tonight|later|soon|upcoming|someday|eventually)\b"
+    rf"|\bnext\s+(?:week|month|year|time|weekend|{_WEEKDAY})\b"
+    rf"|\bon\s+(?:the\s+)?(?:{_WEEKDAY}|\d{{1,2}}(?:st|nd|rd|th)?|{_MONTH})\b"
+    rf"|\bby\s+(?:the\s+)?(?:\d|{_WEEKDAY}\b|{_MONTH}\b|tomorrow|tonight|"
+    r"next|end|eod|eow|noon|midnight|then)"
+    r"|\bin\s+(?:a|an|\d+|a\s+few|a\s+couple(?:\s+of)?)\s+"
+    r"(?:min(?:ute)?s?|hours?|days?|weeks?|months?|years?)\b"
+    r"|\bthis\s+(?:evening|afternoon|weekend)\b",
+    re.I,
+)
+
+
+def _speculative_guard(text: str) -> bool:
+    """True when the utterance is about new or future work, so the
+    speculative completion check must not run. Deterministic, no model."""
+    t = (text or "").strip()
+    return bool(_SPEC_NEW_WORK.search(t) or _SPEC_MODAL.search(t)
+                or _SPEC_FUTURE.search(t))
+
+
+def _first_word(s: str) -> str:
+    m_ = re.match(r"\s*([a-z']+)", (s or "").lower())
+    return m_.group(1) if m_ else ""
+
+
+def _restates_task_verb(text: str, rows) -> bool:
+    """'buy groceries for the party' vs open 'Buy groceries': the message opens
+    with the task's own verb, unchanged — an instruction, not a report that
+    it's done (that would be 'bought groceries')."""
+    head = _first_word(text)
+    return bool(head) and any(_first_word(r.title) == head for r in rows)
+
+
+# A reply to "Did you finish X?". Anything not clearly yes stores the note.
+_CONFIRM_YES = re.compile(
+    r"^\s*(?:y|yes|yeah|yea|yep|yup|ya|sure|correct|right|done|i did|did|"
+    r"ok|okay|affirmative|definitely|absolutely)\b", re.I)
+_CONFIRM_NO = re.compile(r"^\s*(?:n|no|nope|nah|not|none|neither|never)\b", re.I)
+
+
+# --- compound messages (one model call, gated deterministically) -------------
+# "I need to buy groceries for the party and I called mom today" holds two
+# things. `_may_be_compound` decides — no model — whether a message could; only
+# then `Backend.split_message` rewrites it into self-contained parts, which
+# `_split_is_faithful` checks, and each part runs the normal per-utterance path.
+_COMPOUND_MIN_WORDS = 7
+_COMPOUND_MARKER = re.compile(
+    r"\b(?:and|then|also|plus)\b|;|[.,!?](?=\s+\S)", re.I)
+_COMPOUND_MAX_PARTS = 6
+_SPLIT_MAX_NEW_WORDS = 2      # a rewritten part may add this many words...
+_SPLIT_MIN_COVERAGE = 0.8     # ...and the parts must keep this much of the message
+# not counted as dropped content: joining words, and the pronouns a part is
+# meant to replace with what they refer to
+_SPLIT_GLUE = frozenset({"and", "then", "also", "plus", "the", "a", "an",
+                         "her", "him", "his", "hers", "she", "they", "them",
+                         "their", "its", "this", "that", "there"})
+
+
+def _may_be_compound(text: str) -> bool:
+    """Could this message hold more than one request? Short messages and
+    single clauses can't — they never cost a split call."""
+    t = (text or "").strip()
+    return (len(t.split()) >= _COMPOUND_MIN_WORDS
+            and bool(_COMPOUND_MARKER.search(t)))
+
+
+def _words(s: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", (s or "").lower())
+
+
+def _split_is_faithful(text: str, parts: list[str]) -> bool:
+    """The model only splits and carries context across: every part's words
+    must come from the message (a couple of glue words allowed), and the parts
+    together must keep the message's words. Pure Python."""
+    if not parts or len(parts) > _COMPOUND_MAX_PARTS:
+        return False
+    vocab = set(_words(text))
+    for part in parts:
+        if len([w for w in _words(part) if w not in vocab]) > _SPLIT_MAX_NEW_WORDS:
+            return False
+    content = [w for w in _words(text) if len(w) > 2 and w not in _SPLIT_GLUE]
+    if not content:
+        return True
+    kept = set().union(*(_words(p) for p in parts))
+    return sum(w in kept for w in content) / len(content) >= _SPLIT_MIN_COVERAGE
+
+
+def _parallel_parts_allowed(config) -> bool:
+    """Parts may be planned concurrently only on a backend that serves
+    concurrent calls. Local Ollama runs OLLAMA_NUM_PARALLEL=1
+    (rules/resource-budget.md), so there parts run one after another."""
+    return config.backend.provider in ("anthropic", "hybrid")
+
+
+def _join_messages(msgs: list[str]) -> str:
+    msgs = [x.strip() for x in msgs if x and x.strip()]
+    sep = "\n\n" if any("\n" in x for x in msgs) else " "
+    return sep.join(msgs)
+
+
+# While a compound turn runs, the id of its one stored Utterance (the full
+# message): every part logs to it and its records point at it.
+from contextvars import ContextVar  # noqa: E402
+
+_COMPOUND_UTT: ContextVar[int | None] = ContextVar("io_compound_utt", default=None)
+
+
 _ORDINAL_WORDS = (
     (r"first|1st|top", 1),
     (r"second|2nd", 2),
     (r"third|3rd", 3),
 )
+
+
+@dataclass(frozen=True)
+class _NoOpenMatch:
+    """_try_complete found no open task: store the turn as news instead."""
+    utterance_id: int
 
 
 def _completion_phrase(text: str) -> str:
@@ -230,6 +378,32 @@ class PendingComplete:
 
 
 @dataclass
+class PendingConfirmDone:
+    """The speculative check thinks this store turn reports a task done, and
+    asked "Did you finish X?". Yes closes it; anything else stores the
+    original utterance exactly as if the check had never fired. The field is
+    `utterance_text`, not `text`: the service replays a pending's `.text` as
+    the turn's input, and here the reply ("yes"/"no") must be the input."""
+
+    candidate_ids: list[int]
+    utterance_id: int
+    extraction: ExtractionResult
+    utterance_text: str
+    source: str
+    captured_at: datetime
+
+
+@dataclass
+class PendingQueue:
+    """A compound turn left more than one question: `head` is asked now, each
+    of `queued` (HandleResults whose `.pending` is set) after the one before
+    is answered. One gate per reply, in part order."""
+
+    head: object
+    queued: list
+
+
+@dataclass
 class PendingAgent:
     """An agent run paused on a folder grant. Holds the live loop and its own
     session (audit rows) until the user answers in chat."""
@@ -246,13 +420,17 @@ class HandleResult:
     intent: Intent
     stored: PersistResult | None
     message: str
-    pending: PendingStore | PendingComplete | PendingAgent | None = None
+    pending: PendingStore | PendingComplete | PendingAgent | PendingConfirmDone | None = None
     cards: list = field(default_factory=list)
     intent_kind: str = "unknown"   # answer | ack | gate | unknown | error
     shape: str = "text"
     # the file index couldn't satisfy this (folder not found / no hits):
     # the agent may take it instead
     miss: bool = False
+    # Which gate, so the UI can label its buttons: "confirm_done" is the
+    # yes/no "Did you finish X?" — its "no" must reach the server (it files
+    # the note), unlike a store gate's "Rephrase" which just dismisses.
+    gate_kind: str | None = None
 
 
 # the agent's tool steps, as chat progress (drives Nexus: reading = researching)
@@ -297,7 +475,7 @@ class Orchestrator:
         source: str = "text",
         captured_at: datetime | None = None,
         confirmed: bool = False,
-        pending: PendingStore | PendingComplete | None = None,
+        pending: PendingStore | PendingComplete | PendingConfirmDone | None = None,
         history: str | None = None,
         on_progress=None,
     ) -> HandleResult:
@@ -338,9 +516,14 @@ class Orchestrator:
         source: str,
         captured_at: datetime | None,
         confirmed: bool,
-        pending: PendingStore | PendingComplete | None,
+        pending: PendingStore | PendingComplete | PendingConfirmDone | None,
         history: str | None = None,
     ) -> HandleResult:
+        if isinstance(pending, PendingQueue):
+            res = self._handle_in_session(
+                session, text, source=source, captured_at=captured_at,
+                confirmed=confirmed, pending=pending.head, history=history)
+            return self._next_queued(res, pending.queued)
         if isinstance(pending, PendingAgent):
             # Reply to "allow changes in <folder>?" — resume the paused run.
             approve = bool(_YES.match(text or ""))
@@ -355,6 +538,10 @@ class Orchestrator:
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
+        if isinstance(pending, PendingConfirmDone):
+            # Reply to "Did you finish X?" — no Route, no Extract.
+            return self._resolve_confirm_done(session, pending, text,
+                                              history=history)
         if pending is not None:
             # Replay of a gated store: no Route, no Extract, no new utterance.
             return self._store(
@@ -371,8 +558,16 @@ class Orchestrator:
 
         if captured_at is None:
             captured_at = local_now()
-        now = captured_at
+        return self._handle_fresh(session, text, source=source,
+                                  captured_at=captured_at, now=captured_at,
+                                  confirmed=confirmed, history=history)
 
+    def _handle_fresh(self, session, text: str, *, source, captured_at, now,
+                      confirmed: bool, history, split: bool = True,
+                      planned=None) -> HandleResult:
+        """One message (or one part of a compound message): deterministic
+        prechecks, then the split gate, then plan + dispatch. `planned` is a
+        future holding this part's plan when it was planned concurrently."""
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -381,13 +576,20 @@ class Orchestrator:
             restyle = self._galaxy_precheck(session, text)
             if restyle is not None:
                 return restyle
-        if not confirmed and self._complete_precheck(text):
-            done = self._try_complete(session, text, now,
-                                      source=source, captured_at=captured_at)
-            if done is not None:
+        compound = split and not confirmed and _may_be_compound(text)
+        completion = not confirmed and self._complete_precheck(text)
+        reuse_uid = None     # utterance a missed completion already flushed
+        # A clear completion closes a task and ends the turn, so on a message
+        # that may carry more it waits until the split has had its say.
+        if completion and not compound:
+            done = self._try_complete(session, text, now, source=source,
+                                      captured_at=captured_at, fallthrough=True)
+            if isinstance(done, _NoOpenMatch):
+                reuse_uid = done.utterance_id
+            elif done is not None:
                 return done
 
-        if self.mail is not None and not confirmed:
+        if self.mail is not None and not confirmed and reuse_uid is None:
             res = self._mail_precheck(session, text, now,
                                       source=source, captured_at=captured_at)
             if res is not None:
@@ -395,8 +597,10 @@ class Orchestrator:
 
         from io_assistant.query.memory_route import find_known_entities
 
-        entities = find_known_entities(session, text) if not confirmed else []
-        web_kind = self._web_precheck(text, known_entity=bool(entities))
+        entities = (find_known_entities(session, text)
+                    if not confirmed and reuse_uid is None else [])
+        web_kind = None if reuse_uid else self._web_precheck(
+            text, known_entity=bool(entities))
         if web_kind == "track" and not confirmed:
             return self._action_track(session, {"label": text}, text=text)
         if web_kind in ("news", "fact") and not confirmed:
@@ -408,18 +612,34 @@ class Orchestrator:
                 return res
             # web couldn't help — fall through to normal planning
 
-        if not confirmed and self._gate is not None:
+        if not confirmed and reuse_uid is None and self._gate is not None:
             listed = self._list_folder(session, text)
             if listed is not None:
                 return listed
 
-        if not confirmed:
+        if not confirmed and reuse_uid is None:
             known = self._known_query(session, text, now,
                                       source=source, captured_at=captured_at)
             if known is not None:
                 return known
 
-        if not confirmed:
+        if compound:
+            parts = self._split(text)
+            if len(parts) > 1:
+                return self._handle_parts(session, text, parts, source=source,
+                                          captured_at=captured_at, now=now,
+                                          history=history)
+            if completion:
+                done = self._try_complete(session, text, now, source=source,
+                                          captured_at=captured_at, fallthrough=True)
+                if not isinstance(done, _NoOpenMatch):
+                    return done
+                reuse_uid = done.utterance_id
+
+        # Questions about a known person / place / item or the user's own life
+        # go to memory, never the agent. After the split, so a compound
+        # message's parts (re-entering with split=False) each get this check.
+        if not confirmed and reuse_uid is None:
             recalled = self._memory_precheck(session, text, now, entities,
                                              source=source, captured_at=captured_at,
                                              history=history)
@@ -427,23 +647,171 @@ class Orchestrator:
                 return recalled
 
         _emit("Planning your request")
-        from io_assistant.collections.registry import routing_preamble
-        decide_ctx = routing_preamble(session) + (history or "") or None
-        plan = self._planner.plan(text, now, context=decide_ctx)
+        if planned is not None:
+            plan = planned.result()
+        else:
+            plan = self._plan_one(session, text, now, history, confirmed=confirmed)
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
+        steps = plan.steps or [Step(kind="unknown")]
+        reuse_at = next((i for i, st in enumerate(steps) if st.kind == "store"), None)
+        if reuse_uid is not None and reuse_at is None \
+                and reuse_uid != _COMPOUND_UTT.get():
+            # nothing will store it: the other paths record their own utterance
+            # (a compound message's row is the whole message's: it stays)
+            session.delete(session.get(m.Utterance, reuse_uid))
+            session.flush()
         results = [
             self._dispatch_step(
                 session, step,
                 text=text, source=source, captured_at=captured_at, now=now,
                 confirmed=confirmed, history=history,
+                reuse_utterance_id=reuse_uid if i == reuse_at else None,
             )
-            for step in (plan.steps or [Step(kind="unknown")])
+            for i, step in enumerate(steps)
         ]
         return self._merge_results(results)
 
+    def _plan_one(self, session, text, now, history, *, confirmed=False):
+        return self._planner_for(text, confirmed)(
+            text, now, context=self._decide_context(session, history))
+
+    def _planner_for(self, text, confirmed=False):
+        """Deterministic first: a plain possession/date fact skips the router
+        (route/store_precheck.py) and goes straight to the store plan."""
+        from io_assistant.route.store_precheck import is_store_statement
+        if not confirmed and is_store_statement(text):
+            return self._planner.store_plan
+        return self._planner.plan
+
+    @staticmethod
+    def _decide_context(session, history):
+        from io_assistant.collections.registry import routing_preamble
+        return routing_preamble(session) + (history or "") or None
+
+    # --- compound messages ----------------------------------------------------
+    def _split(self, text: str) -> list[str]:
+        """The one model call for a compound-looking message. Any failure —
+        backend error, bad JSON, empty, or parts that invent or drop words —
+        falls back to the whole message as one part."""
+        _emit("Splitting your message")
+        try:
+            parts = self._backend.split_message(text)
+        except Exception:  # noqa: BLE001 — a failed split just means no split
+            return [text]
+        parts = [p.strip() for p in parts or [] if isinstance(p, str) and p.strip()]
+        if len(parts) < 2 or not _split_is_faithful(text, parts):
+            return [text]
+        return parts
+
+    def _handle_parts(self, session, text, parts, *, source, captured_at, now,
+                      history) -> HandleResult:
+        """Each part runs the per-utterance path on its own; DB writes happen
+        here, in part order, in this one session. Planning (the model calls)
+        may run concurrently first, on cloud backends only."""
+        whole = m.Utterance(text=text, source=source, captured_at=captured_at,
+                            resolved_intent="compound", marker="compound")
+        session.add(whole)
+        session.flush()
+        _emit("Split into parts", f"{len(parts)} parts")
+        futures = self._prefetch_plans(session, parts, now, history)
+        token = _COMPOUND_UTT.set(whole.id)
+        try:
+            results = []
+            for i, part in enumerate(parts):
+                _emit(f"Part {i + 1} of {len(parts)}", part)
+                results.append(self._handle_fresh(
+                    session, part, source=source, captured_at=captured_at,
+                    now=now, confirmed=False, history=history, split=False,
+                    planned=futures[i]))
+        finally:
+            _COMPOUND_UTT.reset(token)
+        return self._merge_parts(results)
+
+    def _prefetch_plans(self, session, parts, now, history) -> list:
+        """Futures for the parts' plans when the backend can run calls side by
+        side; a part a pure precheck will answer is left out (no call)."""
+        if not _parallel_parts_allowed(self._config):
+            return [None] * len(parts)
+        from concurrent.futures import ThreadPoolExecutor
+
+        ctx = self._decide_context(session, history)
+        todo = [i for i, p in enumerate(parts)
+                if smalltalk_reply(p) is None and not self._complete_precheck(p)
+                and self._web_precheck(p) is None]
+        futures: list = [None] * len(parts)
+        if not todo:
+            return futures
+        pool = ThreadPoolExecutor(max_workers=len(todo), thread_name_prefix="io-part")
+        for i in todo:
+            futures[i] = pool.submit(self._planner_for(parts[i]), parts[i], now,
+                                     context=ctx)
+        pool.shutdown(wait=False)
+        return futures
+
+    @staticmethod
+    def _merge_parts(results: list[HandleResult]) -> HandleResult:
+        """One reply from the parts, by template (no phrasing call): what was
+        done, in part order, then the first question; further questions are
+        queued and asked one per reply."""
+        gates = [r for r in results if r.intent_kind == "gate" and r.pending is not None]
+        done = [r for r in results if not any(r is g for g in gates)]
+        cards: list = []
+        for r in results:
+            cards.extend(r.cards or [])
+        stored = next((r.stored for r in results if r.stored is not None), None)
+        msgs = [r.message for r in done]
+        shape = "markdown" if any(r.shape != "text" for r in results) else "text"
+        if not gates:
+            kinds = {r.intent_kind for r in done}
+            kind = ("answer" if "answer" in kinds else "ack" if "ack" in kinds
+                    else done[0].intent_kind)
+            primary = next((r.intent for r in done if r.intent == "query"), done[0].intent)
+            return HandleResult(primary, stored, _join_messages(msgs), cards=cards,
+                                intent_kind=kind, shape=shape)
+        head = gates[0]
+        pending = head.pending if len(gates) == 1 else PendingQueue(head.pending, gates[1:])
+        msgs.append(head.message)
+        if len(gates) > 1:
+            msgs.append("I'll ask about the rest after that.")
+        return HandleResult(head.intent, stored, _join_messages(msgs), cards=cards,
+                            intent_kind="gate", pending=pending, shape=shape,
+                            gate_kind=head.gate_kind)
+
+    @staticmethod
+    def _next_queued(res: HandleResult, queued: list) -> HandleResult:
+        """After the head of a PendingQueue is answered: keep the queue under a
+        re-asked head, or move on to the next queued question."""
+        if res.pending is not None:
+            res.pending = PendingQueue(res.pending, queued)
+            return res
+        if not queued:
+            return res
+        nxt, rest = queued[0], queued[1:]
+        res.message = _join_messages([res.message, nxt.message])
+        res.pending = nxt.pending if not rest else PendingQueue(nxt.pending, rest)
+        res.intent_kind = "gate"
+        res.gate_kind = nxt.gate_kind
+        return res
+
+    def _log_utterance(self, session, *, text, source, captured_at,
+                       resolved_intent, marker=None) -> m.Utterance:
+        """The verbatim utterance row for this turn. In a compound turn that is
+        the full message's row (one per message), not a row per part."""
+        uid = _COMPOUND_UTT.get()
+        if uid is not None:
+            u = session.get(m.Utterance, uid)
+            if u is not None:
+                return u
+        u = m.Utterance(text=text, source=source, captured_at=captured_at,
+                        resolved_intent=resolved_intent, marker=marker)
+        session.add(u)
+        session.flush()
+        return u
+
     def _dispatch_step(
         self, session, step: Step, *, text, source, captured_at, now, confirmed, history,
+        reuse_utterance_id: int | None = None,
     ) -> HandleResult:
         if step.kind == "unknown" and self._config.agent.enabled:
             return self._agent_turn(text, history)
@@ -456,9 +824,8 @@ class Orchestrator:
 
         if step.kind == "query":
             _emit("Searching your memory", step.question or text)
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="query"))
-            session.flush()
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="query")
             answer = self._query.answer(session, step.question or text, now, context=history)
             _emit("Answer ready", f"{answer.n_rows} record(s) used")
             return HandleResult(
@@ -468,9 +835,8 @@ class Orchestrator:
             )
 
         if step.kind == "file":
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="file"))
-            session.flush()
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="file")
             if not self._config.files.enabled:
                 return HandleResult(
                     "file", None,
@@ -491,16 +857,29 @@ class Orchestrator:
         # step.kind == "store"
         extraction = step.extraction
         if extraction is None:
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="extraction_failed"))
-            session.flush()
+            if reuse_utterance_id is not None:
+                utt = session.get(m.Utterance, reuse_utterance_id)
+                if utt.marker != "compound":    # a compound row keeps its marker
+                    utt.marker = "extraction_failed"
+                session.flush()
+            else:
+                self._log_utterance(session, text=text, source=source,
+                                    captured_at=captured_at, resolved_intent="store",
+                                    marker="extraction_failed")
             return HandleResult(
                 "store", None, "I couldn't make sense of that to store it.",
                 intent_kind="error",
             )
-        if not confirmed:
+        # deterministic check: only a to-do cue in the user's words makes an
+        # open task (extract/validate.py); the model is not asked
+        from io_assistant.collections.registry import collection_kinds
+        from io_assistant.extract.validate import enforce_task_cues
+        extraction = enforce_task_cues(extraction, text,
+                                       list_kinds=collection_kinds(session))
+        if not confirmed and reuse_utterance_id is None:   # None: close_record already missed
             spec = self._speculative_complete(session, text, now,
-                                              source=source, captured_at=captured_at)
+                                              source=source, captured_at=captured_at,
+                                              extraction=extraction)
             if spec is not None:
                 return spec
         n_rec = len(getattr(extraction, "records", []) or [])
@@ -510,6 +889,7 @@ class Orchestrator:
         return self._store(
             session, text=text, source=source, captured_at=captured_at, now=now,
             extraction=extraction, confirmed=confirmed, history=history,
+            existing_utterance_id=reuse_utterance_id,
         )
 
     @staticmethod
@@ -588,7 +968,7 @@ class Orchestrator:
 
         tracker = register_tracker(session, spec)
         ok = poll_tracker(session, WebSearcher(self._config.web), tracker,
-                          datetime.now(timezone.utc))
+                          local_now())
         session.flush()
         if ok and tracker.last_value:
             return HandleResult(
@@ -748,18 +1128,21 @@ class Orchestrator:
         return {"task", "chore"} | checkable_kinds(session)
 
     def _try_complete(self, session, text, now, *, source, captured_at,
-                      phrase: str | None = None) -> HandleResult:
+                      phrase: str | None = None, fallthrough: bool = False):
         """Close the open task `text` (or `phrase`, when the decide model named
-        it) refers to. Always returns a HandleResult — falling through to the
-        store path would file a duplicate of the task being closed."""
+        it) refers to. Matched or ambiguous -> a HandleResult (falling through
+        would file a duplicate of the task being closed). No open match ->
+        with `fallthrough` (the regex pre-check path), a _NoOpenMatch carrying
+        the flushed utterance so the caller stores it as news ("I finished the
+        marathon"); otherwise an ack."""
         from io_assistant.tasks.complete import close_record, set_record_status
 
         target = self._complete_precheck(text) or "done"
         match_on = (phrase.strip() if isinstance(phrase, str) else "") \
             or _completion_phrase(text)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="store", marker="complete"))
-        session.flush()
+        utt = self._log_utterance(session, text=text, source=source,
+                                  captured_at=captured_at, resolved_intent="store",
+                                  marker="complete")
         out = close_record(session, match_on, now,
                            checkable_kinds=self._checkable_kinds(session),
                            target_status=target)
@@ -779,45 +1162,100 @@ class Orchestrator:
                 pending=PendingComplete(candidate_ids=[r.id for r in rows],
                                         target_status=target),
             )
+        if fallthrough:
+            if utt.marker == "complete":     # a compound row keeps "compound"
+                utt.marker = None
+                session.flush()
+            return _NoOpenMatch(utt.id)
         return HandleResult("store", None, "I don't see an open task like that.",
                             intent_kind="ack")
 
     def _speculative_complete(self, session, text, now, *, source,
-                              captured_at) -> HandleResult | None:
+                              captured_at, extraction) -> HandleResult | None:
         """Second-chance completion check for phrasing `_complete_precheck`
         misses (e.g. the task's own verb restated in past tense: "I called
         the dentist"). Runs only for a turn the regex precheck already let
-        through to `store`. Reuses close_record's existing WRatio
-        floor/margin unchanged, so the false-positive rate matches the
-        primary completion path, not a looser one. Returns None on a clean
-        "none" result so the caller stores the utterance normally — unlike
-        `_try_complete`, this path never swallows an utterance with no
-        match."""
-        from io_assistant.tasks.complete import close_record, set_record_status
+        through to `store`, and never closes anything itself: on a match it
+        asks "Did you finish X?" (`PendingConfirmDone`). Skipped outright for
+        new/future work (`_speculative_guard`) and for a message that opens
+        with the matched task's own verb unchanged. Returns None so the
+        caller stores normally."""
+        from io_assistant.tasks.complete import close_record
 
+        if _speculative_guard(text):
+            return None
         out = close_record(session, text, now,
                            checkable_kinds=self._checkable_kinds(session),
                            target_status="done")
         if out.status == "matched":
-            set_record_status(session, out.record, "done", now)
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="complete"))
-            session.flush()
-            return HandleResult("store", None, _closed_message("done", out.record),
-                                intent_kind="ack", cards=[_status_card(out.record)])
-        if out.status == "ambiguous":
+            rows = [out.record]
+        elif out.status == "ambiguous":
             rows = sorted(out.candidates, key=lambda r: r.id)
-            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                    resolved_intent="store", marker="complete"))
+        else:
+            return None
+        if _restates_task_verb(text, rows):
+            return None
+        # Keep the verbatim utterance now, so an unanswered question never
+        # loses what the user said; "no" files the note against this row.
+        utt = self._log_utterance(session, text=text, source=source,
+                                  captured_at=captured_at, resolved_intent="store",
+                                  marker="confirm_done")
+        pending = PendingConfirmDone(
+            candidate_ids=[r.id for r in rows], utterance_id=utt.id,
+            extraction=extraction, utterance_text=text, source=source,
+            captured_at=captured_at,
+        )
+        if len(rows) == 1:
+            message = (f"Did you finish \u201c{rows[0].title}\u201d? Say yes to "
+                       f"mark it done, or no and I'll save what you said as is.")
+        else:
+            message = (f"Did you finish one of these?\n{_numbered(rows)}\n"
+                       f"Pick one, or say no and I'll save what you said as is.")
+        return HandleResult("store", None, message, intent_kind="gate",
+                            pending=pending, gate_kind="confirm_done")
+
+    def _resolve_confirm_done(self, session, pending: PendingConfirmDone,
+                              reply_text: str, *, history=None) -> HandleResult:
+        """Yes (or a pick) closes the task; anything else stores the original
+        utterance as if the speculative check had never fired. Pure Python."""
+        from io_assistant.tasks.complete import set_record_status
+
+        rows = [r for r in (session.get(m.Record, i) for i in pending.candidate_ids)
+                if r is not None and r.status == "open"]
+        reply = (reply_text or "").strip()
+        pick = None
+        if rows and not _CONFIRM_NO.search(reply):
+            if len(rows) == 1:
+                pick = rows[0] if _CONFIRM_YES.search(reply) else None
+            else:
+                pick = _pick_candidate(reply, rows)
+                if pick is None and _CONFIRM_YES.search(reply):
+                    return HandleResult(
+                        "store", None,
+                        f"Which one did you finish?\n{_numbered(rows)}\n"
+                        f"Or say no and I'll save what you said as is.",
+                        intent_kind="gate", pending=pending,
+                        gate_kind="confirm_done")
+        utt = session.get(m.Utterance, pending.utterance_id)
+        # a compound message's row keeps its own "compound" marker
+        own_row = utt is not None and utt.marker == "confirm_done"
+        if pick is not None:
+            set_record_status(session, pick, "done", session_now(session))
+            if own_row:
+                utt.marker = "complete"
             session.flush()
-            return HandleResult(
-                "store", None,
-                f"Which one do you mean?\n{_numbered(rows)}",
-                intent_kind="gate",
-                pending=PendingComplete(candidate_ids=[r.id for r in rows],
-                                        target_status="done"),
-            )
-        return None
+            return HandleResult("store", None, _closed_message("done", pick),
+                                intent_kind="ack", cards=[_status_card(pick)])
+        if own_row:
+            utt.marker = None
+            session.flush()
+        return self._store(
+            session, text=pending.utterance_text, source=pending.source,
+            captured_at=pending.captured_at, now=pending.captured_at,
+            extraction=pending.extraction, confirmed=False,
+            existing_utterance_id=utt.id if utt is not None else None,
+            history=history,
+        )
 
     def _resolve_completion(self, session, pending: PendingComplete,
                             reply_text: str) -> HandleResult:
@@ -853,6 +1291,18 @@ class Orchestrator:
 
     def _action_complete_record(self, session, args, *, text, source, captured_at,
                                 now, history=None, **_):
+        if _speculative_guard(text):
+            # add / remind / future wording is new work, whatever the model
+            # picked: never a close. Store it, through the same store branch
+            # (and guarded speculative check) as any other store turn.
+            try:
+                extraction = self._backend.extract(text, now, context=history)
+            except Exception:  # noqa: BLE001 — store branch reports the failure
+                extraction = None
+            return self._dispatch_step(
+                session, Step(kind="store", extraction=extraction),
+                text=text, source=source, captured_at=captured_at, now=now,
+                confirmed=False, history=history)
         # No `what` (or an empty one) -> _try_complete derives the phrase from
         # the utterance itself, same as the pre-check path.
         return self._try_complete(session, text, now, source=source,
@@ -902,10 +1352,9 @@ class Orchestrator:
         tb = self._tracker_answer(session, question, now)
         if tb is not None:
             _emit("Answered from a tracked figure")
-            session.add(m.Utterance(text=question, source=source,
+            self._log_utterance(session, text=question, source=source,
                                     captured_at=captured_at,
-                                    resolved_intent="query", marker="web"))
-            session.flush()
+                                    resolved_intent="query", marker="web")
             return HandleResult(
                 "query", None, tb, cards=[WebCard(tier="b", kind="fact")],
                 intent_kind="answer", shape="text",
@@ -929,9 +1378,8 @@ class Orchestrator:
         if ans is None:
             return None
 
-        session.add(m.Utterance(text=question, source=source, captured_at=captured_at,
-                                resolved_intent="query", marker="web"))
-        session.flush()
+        self._log_utterance(session, text=question, source=source, captured_at=captured_at,
+                                resolved_intent="query", marker="web")
         card = WebCard(
             tier=ans.tier, kind=ans.kind, cached=ans.cached,
             sources=[WebSource(title=s.get("title") or s.get("url") or "source",
@@ -986,6 +1434,9 @@ class Orchestrator:
     ) -> HandleResult:
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         try:
+            if existing_utterance_id is None:
+                # a compound message's parts all file against its one row
+                existing_utterance_id = _COMPOUND_UTT.get()
             result = persist_store(
                 session,
                 self._embedder,
@@ -1080,9 +1531,8 @@ class Orchestrator:
         if qi is None:
             return None
         _emit("Searching your memory", text)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="query"))
-        session.flush()
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query")
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         ans = answer_intent(session, qi, now, resolver=resolver)
         refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
@@ -1173,9 +1623,8 @@ class Orchestrator:
         if intent.that and not self._mail().last_ids:
             return None          # "archive that" with no mail listed: not about mail
         _emit("Checking Gmail", intent.action)
-        session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
-                                resolved_intent="query", marker="mail"))
-        session.flush()
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query", marker="mail")
         return self._mail_result(self._mail().handle(intent, text))
 
     @staticmethod
@@ -1339,7 +1788,7 @@ class Orchestrator:
                 clause += f"; places: {', '.join(places)}"
 
             if rec.due_at is not None:
-                clause += f"; due {rec.due_at.date()}"
+                clause += f"; due {to_local(rec.due_at).date()}"
 
             clauses.append(clause)
 

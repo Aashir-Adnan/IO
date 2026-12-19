@@ -62,6 +62,11 @@ class DecidePlanner:
 
         return self._split(text, now, context=context)
 
+    def store_plan(self, text: str, now: datetime, *, context: str | None = None) -> Plan:
+        """A STORE step without routing — for a statement a deterministic
+        precheck already classified (route/store_precheck.py)."""
+        return Plan(steps=[Step(kind="store", extraction=self._extractor.run(text, now, context=context))])
+
     def _split(self, text: str, now: datetime, *, context: str | None) -> Plan:
         intent = self._router.classify(text, context=context)
         if intent == "unknown":

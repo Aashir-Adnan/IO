@@ -107,3 +107,14 @@ def test_file_questions_still_reach_the_files_path(config, fake_backend, db):
     fake_backend.set_intent("unknown")
     o.handle("What's my disk usage?", captured_at=NOW)
     assert "agent_step" in fake_backend.calls
+
+
+@requires_db
+def test_each_part_of_a_compound_message_gets_the_memory_route(config, fake_backend, db):
+    _seed_maya(db)
+    o = _orch(config, fake_backend, db)
+    fake_backend.set_split(["Who is Maya?", "Where does Maya work now?"])
+    res = o.handle("Who is Maya and also where does Maya work now?", captured_at=NOW)
+    assert "Here's what I have on Maya" in res.message
+    assert "design studio" in res.message
+    assert not ({"decide", "route", "plan", "agent_step"} & set(fake_backend.calls))

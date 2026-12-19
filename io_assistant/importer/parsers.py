@@ -21,10 +21,10 @@ from io_assistant.importer.safezip import ExportTooLarge, read_members
 
 __all__ = [
     "Conversation", "Export", "ImportFormatError", "Service", "Turn",
-    "detect", "load_export",
+    "detect", "load_export", "parse_text",
 ]
 
-Service = Literal["chatgpt", "claude", "gemini"]
+Service = Literal["chatgpt", "claude", "gemini", "paste"]
 
 
 class ImportFormatError(Exception):
@@ -329,3 +329,39 @@ def load_export(path: str | Path) -> Export:
         raise ImportFormatError(
             "this doesn't look like a ChatGPT, Claude or Gemini export")
     return found
+
+
+# --- pasted text (approach A: an AI's own summary of what it knows) -------------
+
+_FENCE_BLOCK = re.compile(r"(?:```|~~~)[^\n]*\n(.*?)(?:```|~~~|$)", re.DOTALL)
+_BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+")
+
+
+def parse_text(text: str, *, at: datetime | None = None) -> Export:
+    """Text an assistant wrote about the user, pasted in. Every line is a
+    statement about the user, so each is a turn. The prompt asks for the list
+    inside a code block, so when there is one only its contents are read (the
+    chatter around it is not). Markdown headings and blank lines are dropped;
+    bullets and numbering are stripped."""
+    at = at or datetime.now(timezone.utc)
+    text = text or ""
+    blocks = _FENCE_BLOCK.findall(text)
+    if blocks:
+        text = "\n".join(blocks)
+    convs: list[Conversation] = []
+    conv = Conversation("paste-0", "")
+    for raw in text.splitlines():
+        line = _BULLET.sub("", raw).strip()
+        if not line:
+            continue
+        if line.startswith("#") or (line.endswith(":") and len(line) < 60):
+            # a heading starts a section; its title sets the facts' domain
+            if conv.turns:
+                convs.append(conv)
+            conv = Conversation(f"paste-{len(convs) + 1}", line.lstrip("#").rstrip(":").strip())
+            continue
+        conv.turns.append(Turn(line, at))
+    if conv.turns:
+        convs.append(conv)
+    n = sum(len(c.turns) for c in convs)
+    return Export("paste", convs or [Conversation("paste-0", "")], n, n)

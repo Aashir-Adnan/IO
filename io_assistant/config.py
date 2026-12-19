@@ -174,6 +174,14 @@ class AgentConfig(BaseModel):
     undo_keep_days: int = 7      # pre-images for undo are pruned after this
 
 
+class ImporterConfig(BaseModel):
+    # Model for imports (AI-export / pasted-summary). "" = backend.instruct_model.
+    # Always a LOCAL Ollama model: imports never use the cloud backend.
+    # A bigger model (e.g. "qwen3:8b") labels names better; it runs only while
+    # an import does, in the background, and is unloaded 30 s after.
+    model: str = ""
+
+
 class Config(BaseModel):
     database_url: str
     embedding_dim: int
@@ -188,6 +196,7 @@ class Config(BaseModel):
     updates: UpdatesConfig = UpdatesConfig()
     sync: SyncConfig = SyncConfig()
     agent: AgentConfig = AgentConfig()
+    importer: ImporterConfig = ImporterConfig()
 
     @property
     def owner_name(self) -> str:

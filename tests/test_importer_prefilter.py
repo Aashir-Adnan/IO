@@ -99,3 +99,38 @@ def test_realistic_reduction():
     assert len(r.candidates) <= 15
     assert len(batches) == 1
     assert r.stats["user_chars"] / max(1, r.stats["kept_chars"]) > 50
+
+
+def test_pasted_summary_keeps_every_fact_line():
+    from io_assistant.importer.parsers import parse_text
+    text = """# About me
+## Work
+- I work at S3 as a software engineer.
+- I'm learning Rust in my spare time.
+1. Prefers concise answers.
+* My sister is Sara.
+- https://example.com
+- I work at S3 as a software engineer.
+"""
+    exp = parse_text(text)
+    assert exp.service == "paste"
+    r = reduce_export(exp)
+    assert [c.text for c in r.candidates] == [
+        "I work at S3 as a software engineer.",
+        "I'm learning Rust in my spare time.",
+        "Prefers concise answers.",
+        "My sister is Sara.",
+    ]
+    assert r.stats["dropped_duplicate"] == 1
+
+
+def test_pasted_answer_in_a_code_fence_is_unwrapped():
+    from io_assistant.importer.parsers import parse_text
+    exp = parse_text("Here you go:\n```text\n- My dog is Rex.\n- I live in Lahore.\n```\n")
+    assert [t.text for t in exp.conversations[0].turns] == ["My dog is Rex.", "I live in Lahore."]
+
+
+def test_pasted_summary_keeps_urls():
+    from io_assistant.importer.parsers import parse_text
+    r = reduce_export(parse_text("My portfolio is at https://example.dev/.\n- https://only.example/x"))
+    assert [c.text for c in r.candidates] == ["My portfolio is at https://example.dev/."]

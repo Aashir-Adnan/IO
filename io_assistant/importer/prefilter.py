@@ -95,8 +95,10 @@ class Reduction:
     stats: dict = field(default_factory=dict)
 
 
-def _strip(text: str) -> tuple[str, bool, bool]:
-    """(prose left, had code, had url)."""
+def _strip(text: str, keep_urls: bool = False) -> tuple[str, bool, bool]:
+    """(prose left, had code, had url). `keep_urls` (pasted summaries, where a
+    link is a fact: "my portfolio is at ...") keeps URLs inside prose but
+    still drops a line that is nothing but URLs."""
     had_code = bool(_FENCE.search(text))
     text = _FENCE.sub(" ", text)
     lines = []
@@ -109,15 +111,21 @@ def _strip(text: str) -> tuple[str, bool, bool]:
         lines.append(ln)
     text = "\n".join(lines)
     had_url = bool(_URL.search(text))
-    text = _URL.sub(" ", text)
-    return text.strip(), had_code, had_url
+    bare = _URL.sub(" ", text)
+    if keep_urls and re.search(r"[A-Za-z]{2}", bare):
+        return text.strip(), had_code, had_url
+    return bare.strip(), had_code, had_url
 
 
 def _norm(s: str) -> str:
     return " ".join(_NORM.sub(" ", s.lower()).split())
 
 
-def reduce_export(exp: Export) -> Reduction:
+def reduce_export(exp: Export, *, require_personal: bool | None = None) -> Reduction:
+    """`require_personal` defaults to True for chat exports and False for a
+    pasted summary, where every line is already about the user."""
+    if require_personal is None:
+        require_personal = exp.service != "paste"
     st = {
         "conversations": len(exp.conversations),
         "total_messages": exp.total_messages,
@@ -136,7 +144,7 @@ def reduce_export(exp: Export) -> Reduction:
     turns.sort(key=lambda x: (x[0].at is None, x[0].at or 0))
     for turn, title in turns:
         st["user_chars"] += len(turn.text)
-        prose, had_code, had_url = _strip(turn.text)
+        prose, had_code, had_url = _strip(turn.text, keep_urls=not require_personal)
         if not prose or not re.search(r"[A-Za-z]{2}", prose):
             if had_code:
                 st["dropped_code"] += 1
@@ -151,7 +159,7 @@ def reduce_export(exp: Export) -> Reduction:
         kept_any = False
         for sent in _SENT.split(prose):
             sent = " ".join(sent.split())
-            if len(sent) < 8 or not is_personal(sent):
+            if len(sent) < 8 or (require_personal and not is_personal(sent)):
                 continue
             sent = sent[:SENTENCE_CAP]
             n = _norm(sent)

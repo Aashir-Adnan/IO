@@ -18,6 +18,7 @@ const GROUPS = [
 
 export function mountImport(box, ctx, { file = null } = {}) {
   let help = null;
+  let prompt = "";
   let job = null;          // the job this panel follows
   let pv = null;           // its preview
   let ticked = {};
@@ -107,6 +108,8 @@ export function mountImport(box, ctx, { file = null } = {}) {
       </div>`;
   }
 
+  const busy = () => job && (job.status === "running" || job.status === "paused");
+
   function shell() {
     box.innerHTML = `
       <p class="settings-note">Bring in what ChatGPT, Claude or Gemini know about you from their data
@@ -117,10 +120,41 @@ export function mountImport(box, ctx, { file = null } = {}) {
         <strong>Drop your export here</strong>
         <span>or click to choose the .zip</span>
       </label>
+      <details class="imp-help imp-paste">
+        <summary>Or paste what an AI already knows about you</summary>
+        <ol>
+          <li>Copy this prompt and send it to Claude (or ChatGPT / Gemini) with memory turned on.</li>
+          <li>Copy its whole answer and paste it below.</li>
+        </ol>
+        <pre class="imp-prompt"></pre>
+        <div class="upd-actions"><button type="button" class="upd-btn" data-copy>Copy prompt</button></div>
+        <textarea class="imp-text" rows="6" spellcheck="false" placeholder="Paste the answer here"></textarea>
+        <div class="upd-actions"><button type="button" class="upd-btn primary" data-read>Read this</button></div>
+      </details>
       <div class="imp-dyn"></div>`;
+    const copyBtn = box.querySelector("[data-copy]");
+    copyBtn.onclick = async () => {
+      try { await navigator.clipboard.writeText(prompt); copyBtn.textContent = "Copied"; }
+      catch {
+        const r = document.createRange();
+        r.selectNodeContents(box.querySelector(".imp-prompt"));
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        copyBtn.textContent = "Selected: press Ctrl+C";
+      }
+      setTimeout(() => { copyBtn.textContent = "Copy prompt"; }, 2500);
+    };
+    box.querySelector("[data-read]").onclick = async () => {
+      const ta = box.querySelector(".imp-text");
+      if (!ta.value.trim() || busy()) return;
+      note = "Reading the pasted text…";
+      pv = null; ticked = {}; sensitive = false;
+      paint();
+      try { job = await ctx.api.importText(ta.value); note = ""; ta.value = ""; }
+      catch (err) { note = err.detail || String(err.message || err); }
+      refresh();
+    };
     const input = box.querySelector('input[type="file"]');
     const drop = box.querySelector(".imp-drop");
-    const busy = () => job && (job.status === "running" || job.status === "paused");
     input.onchange = () => { if (input.files[0] && !busy()) upload(input.files[0]); input.value = ""; };
     drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
     drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
@@ -142,6 +176,8 @@ export function mountImport(box, ctx, { file = null } = {}) {
     box.querySelector('input[type="file"]').disabled = !!active;
     const helps = box.querySelector(".imp-helps");
     if (help && !helps.childElementCount) helps.innerHTML = helpHtml();
+    const pre = box.querySelector(".imp-prompt");
+    if (prompt && !pre.textContent) pre.textContent = prompt;
     const dyn = box.querySelector(".imp-dyn");
     dyn.innerHTML = `
       ${note ? `<p class="settings-note imp-note">${esc(note)}</p>` : ""}
@@ -194,7 +230,7 @@ export function mountImport(box, ctx, { file = null } = {}) {
   }
 
   shell();
-  ctx.api.importHelp().then((h) => { help = h.services; paint(); }).catch(() => {});
+  ctx.api.importHelp().then((h) => { help = h.services; prompt = h.prompt || ""; paint(); }).catch(() => {});
   if (file) upload(file); else refresh();
   return { upload };
 }

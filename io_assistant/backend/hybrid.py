@@ -21,6 +21,11 @@ class HybridBackend:
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult:
         return self._cloud.extract(utterance, now, context=context)
 
+    def split_message(self, text: str) -> list[str]:
+        # rewriting parts (pronouns, shared context) is quality-sensitive
+        # like extract: cloud
+        return self._cloud.split_message(text)
+
     def plan(
         self, question: str, now: datetime, *, context: str | None = None
     ) -> dict:

@@ -169,6 +169,16 @@ class AnthropicBackend:
             raise BackendParseError(f"plan is not an object: {out!r}")
         return data
 
+    def split_message(self, text: str) -> list[str]:
+        from io_assistant.backend.interface import parse_split
+
+        out = self._complete(
+            "You split a message into self-contained parts. Output one JSON object and nothing else.",
+            _prompt("split.txt").replace("{message}", text),
+            max_tokens=400,
+        )
+        return parse_split(out)
+
     def propose_theme(self, request: str, planet: str, current: dict,
                       presets: list[str]) -> dict:
         """A *proposed* galaxy-theme patch; io_assistant.galaxy.themes.clamp_patch

@@ -17,7 +17,8 @@ def test_planner_grounds_backend_output(fake_backend):
     assert isinstance(plan, QueryPlan)
     sq = plan.subqueries[0]
     assert sq.kind_filter == ["event"] and sq.entities == ["Nafay"]
-    assert sq.time_window.start.date().isoformat() == "2026-09-01"
+    # "last week" starts on the Monday of the previous calendar week
+    assert sq.time_window.start.date().isoformat() == "2026-08-31"
 
 
 def test_plan_prompt_has_the_open_tasks_rule():

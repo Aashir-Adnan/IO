@@ -13,8 +13,11 @@ from io_assistant.models_domain import (
     normalize_kind,
 )
 from io_assistant.resolve.dates import (
+    DateResult,
     ground,
+    is_past_tense,
     is_someday_phrase,
+    recover_phrase,
     start_of_day,
     to_rrule,
 )
@@ -28,6 +31,47 @@ def _is_someday(rec) -> bool:
     """A bare task whose date phrasing says 'no rush' / 'someday' — keep it
     dateless instead of defaulting it to due-today."""
     return is_someday_phrase(rec.when_phrase) or is_someday_phrase(rec.due_phrase)
+
+
+_SPAN_PRECISIONS = {"week", "month", "year"}
+_CLOSED = {"done", "dropped"}
+
+
+@dataclass
+class _Dates:
+    when_phrase: str | None
+    due_phrase: str | None
+    when: DateResult
+    due: DateResult
+
+
+def _record_dates(rec, utterance: str, now: datetime, *, past: bool,
+                  single: bool) -> _Dates:
+    """Ground a record's dates deterministically (rules/llm-boundaries.md):
+    recover a day/time/range end the model dropped from the utterance, read a
+    bare weekday in a past-tense sentence as the last one, and treat a future
+    `when` on an open task as its due date."""
+    when_p, due_p = rec.when_phrase, rec.due_phrase
+    kind = normalize_kind(rec.kind)
+    todo = kind in _STATUS_KINDS and rec.status not in _CLOSED
+    if not _is_someday(rec):
+        if when_p is None and due_p is None:
+            if single and not rec.recurrence_phrase:
+                found = recover_phrase(utterance, None)
+                if found and todo and not past:
+                    due_p = found
+                elif found:
+                    when_p = found
+        else:
+            when_p = recover_phrase(utterance, when_p) if when_p else when_p
+            due_p = recover_phrase(utterance, due_p) if due_p else due_p
+    when = ground(when_p, now, past=past)
+    due = ground(due_p, now)
+    if (todo and not past and due_p is None and when.value is not None
+            and when.value >= start_of_day(now)):
+        due, when = when, DateResult(None, True)
+        due_p, when_p = when_p, None
+    return _Dates(when_p, due_p, when, due)
 
 
 class PersistError(Exception):
@@ -113,13 +157,17 @@ def persist_store(
                 f"'{outcome.candidate_name}'?"
             )
 
-    for rec in extraction.records:
+    past = is_past_tense(utterance_text)
+    single = len(extraction.records) == 1
+    dates = [_record_dates(rec, utterance_text, now, past=past, single=single)
+             for rec in extraction.records]
+    for rec, d in zip(extraction.records, dates):
         if rec.confidence < confidence_gate:
             gate_reasons.append(
                 f"low confidence ({rec.confidence}) on '{rec.title}'"
             )
-        for phrase in (rec.when_phrase, rec.due_phrase):
-            if phrase and not ground(phrase, now).ok:
+        for phrase, res in ((d.when_phrase, d.when), (d.due_phrase, d.due)):
+            if phrase and not res.ok:
                 gate_reasons.append(f"couldn't ground the date '{phrase}'")
         if rec.recurrence_phrase and to_rrule(rec.recurrence_phrase) is None:
             gate_reasons.append(
@@ -156,6 +204,7 @@ def persist_store(
                 outcomes,
                 entity_names,
                 entity_aliases,
+                dates,
             )
     except PersistError:
         raise
@@ -174,6 +223,7 @@ def _write(
     outcomes: dict,
     entity_names: dict,
     entity_aliases: dict,
+    dates: list[_Dates],
 ) -> PersistResult:
     new_entities: list[tuple[str, str]] = []
     created: list[tuple[str, int]] = []
@@ -246,7 +296,7 @@ def _write(
     )
 
     record_ids: list[int] = []
-    for rec in extraction.records:
+    for rec, d in zip(extraction.records, dates):
         kind = normalize_kind(rec.kind)
         checkable = (
             kind in _STATUS_KINDS
@@ -258,8 +308,13 @@ def _write(
         if rec.assigned_by:
             assigned_by_id = _ensure("person", rec.assigned_by)
 
-        occurred = ground(rec.when_phrase, now).value
-        due = ground(rec.due_phrase, now).value
+        occurred = d.when.value
+        due = d.due.value
+        span = d.when if occurred is not None else d.due
+        ends = span.end
+        attributes = dict(rec.attributes or {})
+        if span.precision in _SPAN_PRECISIONS:
+            attributes["date_precision"] = span.precision
         # A bare "I need to X" task/chore — no when, no due, no recurrence, not
         # "someday" — defaults to due-today and rolls forward (read-time) until
         # it is closed. events/gym_session/etc are never touched.
@@ -279,10 +334,11 @@ def _write(
             body=rec.body,
             occurred_at=occurred,
             due_at=due,
+            ends_at=ends,
             recurrence_rule=to_rrule(rec.recurrence_phrase),
             status=status,
             assigned_by_person_id=assigned_by_id,
-            attributes=rec.attributes,
+            attributes=attributes,
             source_utterance_id=utterance_id,
         )
         row.embedding = embed_or_none(
@@ -302,24 +358,25 @@ def _write(
                 now=now,
             )
 
-        for pname in rec.people:
-            pid = _ensure("person", pname)
-            if pid is not None:
-                session.add(m.RecordPerson(record_id=row.id, person_id=pid))
-        for plname in rec.places:
-            plid = _ensure("place", plname)
-            if plid is not None:
-                session.add(m.RecordPlace(record_id=row.id, place_id=plid))
-        for iname in rec.items:
-            iid = _ensure("item", iname)
-            if iid is not None:
-                session.add(m.RecordItem(record_id=row.id, item_id=iid))
+        # Two names can resolve to one entity ("Detroit" / "Detroit area"):
+        # link each entity once per record (the link tables' primary key).
+        for names, etype, link, col in (
+            (rec.people, "person", m.RecordPerson, "person_id"),
+            (rec.places, "place", m.RecordPlace, "place_id"),
+            (rec.items, "item", m.RecordItem, "item_id"),
+        ):
+            linked: set[int] = set()
+            for name in names:
+                eid = _ensure(etype, name)
+                if eid is not None and eid not in linked:
+                    linked.add(eid)
+                    session.add(link(record_id=row.id, **{col: eid}))
+        linked_occ: set[int] = set()
         for oname in rec.occasions:
             oid = occasion_ids.get(oname.lower())
-            if oid is not None:
-                session.add(
-                    m.RecordOccasion(record_id=row.id, occasion_id=oid)
-                )
+            if oid is not None and oid not in linked_occ:
+                linked_occ.add(oid)
+                session.add(m.RecordOccasion(record_id=row.id, occasion_id=oid))
         session.flush()
 
     return PersistResult(
