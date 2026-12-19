@@ -109,3 +109,51 @@ def test_files_card_shows_unique_file_names():
     console.log(JSON.stringify(hits.map(h => fileName(h.path))));
     """
     assert json.loads(_run(js)) == ["boiler.md", "q3.md"]
+
+
+def _lib(body):
+    js = (f"import * as L from {json.dumps((FRONTEND / 'views/library.js').as_uri())};\n"
+          f"console.log(JSON.stringify((() => {{ {body} }})()));")
+    return json.loads(_run(js))
+
+
+ITEMS = [{"path": p} for p in [
+    "/r/readme.md", "/r/Home/boiler.md", "/r/Home/garden.png",
+    "/r/Travel/packing.md", "/r/Travel/Japan/fuji.png", "/r/Travel/Japan/itinerary.md",
+    "/r/Work/q3-plan.md",
+]]
+
+
+def test_folder_view_shows_subfolders_not_a_flat_list():
+    out = _lib(f"const v = L.folderView({json.dumps(ITEMS)}, '/r');"
+               "return { folders: v.folders.map(f => [f.name, f.count]), files: v.files.map(f => f.path) };")
+    assert out == {"folders": [["Home", 2], ["Travel", 3], ["Work", 1]], "files": ["/r/readme.md"]}
+    out = _lib(f"const v = L.folderView({json.dumps(ITEMS)}, '/r', '/r/Travel');"
+               "return { folders: v.folders.map(f => f.path), files: v.files.map(f => f.path) };")
+    assert out == {"folders": ["/r/Travel/Japan"], "files": ["/r/Travel/packing.md"]}
+
+
+def test_folder_view_handles_windows_paths():
+    items = [{"path": r"C:\d\Work\a.md"}, {"path": r"C:\d\b.md"}]
+    out = _lib(f"const v = L.folderView({json.dumps(items)}, {json.dumps(r'C:\d')});"
+               "return [v.folders.map(f => f.name), v.files.length];")
+    assert out == [["Work"], 1]
+
+
+def test_folder_tree_expands_along_the_browsed_path():
+    out = _lib(f"return L.folderTree({json.dumps(ITEMS)}, '/r', '/r/Travel/Japan')"
+               ".map(f => [f.name, f.depth, f.expanded, f.current]);")
+    assert out == [["Home", 0, False, False], ["Travel", 0, True, False],
+                   ["Japan", 1, True, True], ["Work", 0, False, False]]
+
+
+def test_crumbs():
+    assert _lib("return L.crumbs('/r', '/r/Travel/Japan').map(c => c.name);") == ["r", "Travel", "Japan"]
+    assert _lib("return L.crumbs('/r').map(c => c.path);") == ["/r"]
+
+
+def test_doc_glyph_and_ask_noun():
+    out = _lib("return [L.docGlyph('/a/x.md','doc'), L.docGlyph('/a/x.MARKDOWN','doc'),"
+               " L.docGlyph('/a/x.pdf','doc'), L.docGlyph('/a/x.txt','doc'), L.docGlyph('/a/x.bin','file'),"
+               " L.askNoun('image'), L.askNoun('doc'), L.askNoun('video')];")
+    assert out == ["fileMd", "fileMd", "filePdf", "fileText", "file", "photo", None, "video"]
