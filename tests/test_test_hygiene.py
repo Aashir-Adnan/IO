@@ -76,3 +76,12 @@ def test_bootstrap_never_recreates_running_containers(config, monkeypatch):
     bootstrap.ensure_searxng(config)
     assert len(calls) == 2
     assert all("--no-recreate" in c for c in calls)
+
+
+def test_config_fixture_targets_the_chosen_test_database(config):
+    """Code under test that opens its own engine from `config` (the CLI, the
+    service) must use the same database the suite was pointed at, so two
+    worktrees on io_test_a / io_test_b never meet."""
+    url = os.environ.get("IO_TEST_DATABASE_URL")
+    if url:
+        assert config.database_url == url

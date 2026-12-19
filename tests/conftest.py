@@ -22,7 +22,8 @@ from tests._hygiene import (  # noqa: F401 — re-exported for tests
 @pytest.fixture
 def config() -> Config:
     return Config(
-        database_url="postgresql+psycopg://io:io@localhost:5432/io_test",
+        database_url=os.environ.get(
+            "IO_TEST_DATABASE_URL", "postgresql+psycopg://io:io@localhost:5432/io_test"),
         embedding_dim=768,
         backend=BackendConfig(
             provider="local", profile="light",
