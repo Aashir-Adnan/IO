@@ -25,6 +25,7 @@ class ConversationStore:
         with self._sf() as s:
             empty = s.execute(
                 select(m.Conversation)
+                .where(m.Conversation.title.is_(None))
                 .where(~select(m.Message.id)
                        .where(m.Message.conversation_id == m.Conversation.id)
                        .exists())
