@@ -167,3 +167,13 @@ def test_has_todo_cue(text, expected):
 ])
 def test_is_past_statement(text, expected):
     assert is_past_statement(text) is expected
+
+
+def test_past_fact_never_keeps_a_due_date():
+    r = _check("I lent my camera to Sam last weekend",
+               _one("note", "lent camera to Sam", when_phrase="last weekend",
+                    due_phrase="last weekend"))
+    assert r.due_phrase is None and r.when_phrase == "last weekend"
+    r2 = _check("I lent my camera to Sam last weekend",
+                _one("note", "lent camera to Sam", due_phrase="last weekend"))
+    assert r2.due_phrase is None and r2.when_phrase == "last weekend"

@@ -160,6 +160,10 @@ def enforce_task_cues(
         if cue and (tasky or rec.status is not None):
             continue
         if not tasky and rec.status is None:
+            # something that already happened is never due: its date is when
+            if past and rec.due_phrase:
+                rec.when_phrase = rec.when_phrase or rec.due_phrase
+                rec.due_phrase = None
             # a fact: drop a "today" etc. the user never said (an event keeps
             # its implicit "now": "dinner with Nafay" happened today)
             if (kind == "note" and not past and rec.when_phrase
