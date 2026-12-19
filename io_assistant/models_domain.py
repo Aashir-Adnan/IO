@@ -4,9 +4,11 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-Intent = Literal["store", "query", "file", "agent", "unknown"]
+from io_assistant.resolve.dates import to_local
+
+Intent = Literal["store", "query", "file", "agent", "mail", "unknown"]
 AnswerShape = Literal["text", "markdown", "diagram"]
 Domain = Literal[
     "social", "job", "home", "health", "finance", "learning", "errand", "other"
@@ -127,7 +129,10 @@ class RecordCard(BaseModel):
     entities: list[EntityRef] = Field(default_factory=list)
     when: datetime | None = None
     due: datetime | None = None
+    ends: datetime | None = None
     status: str | None = None
+
+    _local = field_validator("when", "due", "ends")(lambda v: to_local(v))
 
 
 class TaskListItem(BaseModel):
@@ -135,6 +140,8 @@ class TaskListItem(BaseModel):
     title: str
     status: str | None = None
     due: datetime | None = None
+
+    _local = field_validator("due")(lambda v: to_local(v))
 
 
 class TaskListCard(BaseModel):
@@ -204,9 +211,18 @@ class WebCard(BaseModel):
     cached: bool = False
 
 
+class GalaxyThemeCard(BaseModel):
+    """A planet was restyled from chat; the UI shows a swatch + "Open galaxy"
+    and an open galaxy view re-reads its themes."""
+    type: Literal["galaxy_theme"] = "galaxy_theme"
+    planet: str
+    label: str
+    theme: dict
+
+
 Card = (
     RecordCard | TaskListCard | CollectionCard | SourcesCard | FilesCard
-    | GalleryCard | WebCard
+    | GalleryCard | WebCard | GalaxyThemeCard
 )
 
 

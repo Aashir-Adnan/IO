@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IO: Orbit vs Kinetic type</title>
+<link rel="stylesheet" href="../tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--ink); font: 400 13px/1.4 var(--font-body); }
+  body { display: flex; flex-direction: column; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--pearl-edge); }
+  .bar b { font: 500 11px/1 var(--font-heading); color: var(--ink-3); margin: 0 4px 0 10px; }
+  .bar b:first-child { margin-left: 0; }
+  button { font: inherit; color: var(--ink-2); background: none; border: 1px solid var(--pearl-edge); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover { color: var(--ink); background: var(--fill); }
+  button[aria-pressed=true] { color: var(--ink); border-color: var(--color-accent-700); background: var(--fill-strong); }
+  .panes { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; }
+  .panes.stack { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .pane { display: flex; flex-direction: column; min-height: 0; }
+  .pane h2 { margin: 0 0 6px; font: 400 14px/1.2 var(--font-heading); }
+  .pane h2 span { color: var(--ink-3); font: 400 12px var(--font-body); margin-left: 8px; }
+  /* each screen renders at a real window size (1100×700) and is scaled to fit */
+  .fit { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+  iframe { position: absolute; left: 0; top: 0; width: 1100px; height: 700px; border: 1px solid var(--pearl-edge);
+    border-radius: 14px; background: #000; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <b>View</b>
+  <button data-act="view:home">Home</button><button data-act="view:convo">Conversation</button>
+  <button data-act="view:library">Library</button><button data-act="view:memory">Memory</button>
+  <b>State</b>
+  <button data-act="mode:standby">Standby</button><button data-act="mode:listening">Listening</button>
+  <button data-act="mode:thinking">Thinking</button><button data-act="mode:researching">Researching</button>
+  <button data-act="mode:speaking">Speaking</button>
+  <b>Surfaces</b>
+  <button data-act="panel">Account panel</button><button data-act="modal">Tasks</button>
+  <button data-act="list">Replay list</button><button data-act="tour">Tour</button>
+  <b>Preview</b>
+  <button id="slow" aria-pressed="false">Slow ×4</button>
+</div>
+<div class="panes">
+  <div class="pane"><h2>Orbit<span>content falls into Nexus and is flung back out</span></h2><div class="fit"><iframe id="a" src="motion.html?theme=orbit&embed"></iframe></div></div>
+  <div class="pane"><h2>Kinetic type<span>the letters move</span></h2><div class="fit"><iframe id="b" src="motion.html?theme=kinetic&embed"></iframe></div></div>
+</div>
+<script>
+// Same origin: drive both mock screens at once through their motionDemo API.
+const frames = [document.getElementById("a"), document.getElementById("b")];
+const each = fn => frames.forEach(f => { const w = f.contentWindow; if (w && w.motionDemo) fn(w); });
+document.getElementById("bar").addEventListener("click", e => {
+  const b = e.target.closest("[data-act]");
+  if (b) each(w => w.motionDemo.act(b.dataset.act));
+});
+document.getElementById("slow").addEventListener("click", e => {
+  each(w => w.document.getElementById("slowBtn").click());
+  e.currentTarget.setAttribute("aria-pressed", String(e.currentTarget.getAttribute("aria-pressed") !== "true"));
+});
+// side by side or stacked: whichever gives the bigger screens
+const fit = () => {
+  const p = document.querySelector(".panes"), r = p.getBoundingClientRect();
+  const side = Math.min((r.width - 30) / 2 / 1100, (r.height - 50) / 700);
+  const stack = Math.min((r.width - 20) / 1100, (r.height - 90) / 2 / 700);
+  p.classList.toggle("stack", stack > side);
+  requestAnimationFrame(scale);
+};
+const scale = () => frames.forEach(f => {
+  const box = f.parentElement.getBoundingClientRect();
+  f.style.transform = `scale(${Math.min(box.width / 1100, box.height / 700)})`;
+});
+new ResizeObserver(fit).observe(document.querySelector(".panes"));
+fit();
+</script>
+</body>
+</html>

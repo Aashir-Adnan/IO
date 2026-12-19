@@ -24,3 +24,9 @@ assets/io.ico
 assets/io-512.png
 build/
 dist/
+
+# Claude Code scaffold (knowledge/rules/skills/state, worktrees): local only
+/.claude/
+
+# motion lab: screenshots of the real app hold real user data — never commit
+docs/design/motion/app-local/

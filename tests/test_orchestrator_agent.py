@@ -46,10 +46,10 @@ def call(name, i="c1", **args):
 @requires_db
 def test_unplaceable_message_goes_to_the_agent(db, config, fake_backend, docs, monkeypatch):
     o = _orch(db, config, fake_backend, monkeypatch)
-    fake_backend.set_agent_turns([AgentTurn("Hi! What can I do for you?", [])])
-    res = o.handle("hi", captured_at=NOW)
+    fake_backend.set_agent_turns([AgentTurn("I can't tell jokes about files.", [])])
+    res = o.handle("tell me something about my week ahead in files", captured_at=NOW)
     assert res.intent == "agent"
-    assert res.message == "Hi! What can I do for you?"
+    assert res.message == "I can't tell jokes about files."
     assert "didn't catch" not in res.message
     assert "agent_step" in fake_backend.calls
 
@@ -58,7 +58,7 @@ def test_unplaceable_message_goes_to_the_agent(db, config, fake_backend, docs, m
 def test_agent_disabled_keeps_the_old_fallback(db, config, fake_backend, docs, monkeypatch):
     config.agent.enabled = False
     o = _orch(db, config, fake_backend, monkeypatch)
-    res = o.handle("hi", captured_at=NOW)
+    res = o.handle("write me a poem", captured_at=NOW)
     assert res.intent == "unknown"
     assert "agent_step" not in fake_backend.calls
 

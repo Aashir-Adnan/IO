@@ -1,7 +1,9 @@
 import { icon } from "../vendor/icons.js";
+import { panelIn, panelOut } from "../motion.js";
 import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
+import { gmailMessage } from "../gmail.js";
 import { mountImport } from "./importer.js";
 
 function esc(s) {
@@ -39,6 +41,33 @@ function mountAccount(box, ctx) {
   load();
 }
 
+function mountGmail(box, ctx) {
+  let timer = null;
+  const load = () => ctx.api.gmail().then(paint).catch(() => paint(null));
+  const paint = (s) => {
+    const m = gmailMessage(s);
+    box.innerHTML = `
+      <p class="settings-note upd-msg">${esc(m.text)}</p>
+      <div class="upd-actions">
+        ${m.canConnect ? `<button type="button" class="upd-btn primary" data-act="connect">${esc(m.connectLabel)}</button>` : ""}
+        ${m.canDisconnect ? '<button type="button" class="upd-btn" data-act="disconnect">Disconnect Gmail</button>' : ""}
+      </div>`;
+    const on = (act, fn) => {
+      const b = box.querySelector(`[data-act="${act}"]`);
+      if (b) b.onclick = async () => {
+        b.disabled = true;
+        try { await fn(); } catch { /* the next status shows the error */ }
+        load();
+      };
+    };
+    on("connect", () => ctx.api.gmailConnect());
+    on("disconnect", () => ctx.api.gmailDisconnect());
+    clearTimeout(timer);
+    if (m.busy && box.isConnected) timer = setTimeout(load, 1500);   // follow the browser sign-in
+  };
+  load();
+}
+
 function mountUpdates(box, ctx) {
   const paint = (u, note = "") => {
     const m = updateMessage(u);
@@ -46,8 +75,7 @@ function mountUpdates(box, ctx) {
     const when = u && u.checked_at ? new Date(u.checked_at * 1000).toLocaleString() : "not yet";
     const subjects = ((u && u.subjects) || []).map((s) => `<li>${esc(s)}</li>`).join("");
     box.innerHTML = `
-      <p class="settings-note">${where}last checked ${esc(when)}</p>
-      <p class="settings-note upd-msg">${esc(m.text)}</p>
+      <p class="settings-note upd-msg" title="${where}last checked ${esc(when)}">${esc(m.text)}</p>
       ${subjects ? `<ul class="upd-list">${subjects}</ul>` : ""}
       ${m.blocked ? `<p class="settings-note">${esc(m.blocked)}</p>` : ""}
       ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
@@ -156,11 +184,12 @@ export function Settings(el, scrim, ctx) {
             <span>Speak replies aloud</span>
             <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
           </label>
-          <p class="settings-note">${s.voiceOk ? "Voice ready." : esc(s.voiceReason || "Voice model downloads on first use.")}</p>
+          ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Voice model downloads on first use.")}</p>`}
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Account &amp; sync</div>
           <div class="settings-account"></div>
+          <div class="settings-gmail"></div>
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Updates</div>
@@ -188,19 +217,30 @@ export function Settings(el, scrim, ctx) {
     }
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
+    mountGmail(el.querySelector(".settings-gmail"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);
   }
 
+  // Kinetic-type motion (motion.js): slides in, the heading cascades, the
+  // sections rise; closing slides it back out.
+  let seq = 0;
   function open() {
+    seq++;
+    el.getAnimations().forEach((a) => a.cancel());
     render();
     el.hidden = false;
     scrim.hidden = false;
-    requestAnimationFrame(() => el.classList.add("in"));
+    el.classList.add("in");
+    panelIn(el);
   }
   function close() {
-    el.classList.remove("in");
+    const mine = ++seq;
     scrim.hidden = true;
-    setTimeout(() => { el.hidden = true; }, 180);
+    panelOut(el).then(() => {
+      if (mine !== seq) return;            // reopened meanwhile
+      el.classList.remove("in");
+      el.hidden = true;
+    });
   }
   function toggle() { el.hidden ? open() : close(); }
   // Open straight on Import, optionally with a file dropped elsewhere.

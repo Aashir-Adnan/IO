@@ -95,6 +95,8 @@ class UiConfig(BaseModel):
     auto_speak: Literal["voice", "always", "never"] = "voice"
     typing_cps: int = 45
     min_think_ms: int = 600
+    # per-planet looks for the galaxy map (overrides only; local, never synced)
+    galaxy_themes: str = "~/.local/share/io/galaxy.json"
 
 class FilesConfig(BaseModel):
     enabled: bool = False

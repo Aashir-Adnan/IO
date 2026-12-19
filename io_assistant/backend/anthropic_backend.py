@@ -169,6 +169,37 @@ class AnthropicBackend:
             raise BackendParseError(f"plan is not an object: {out!r}")
         return data
 
+    def split_message(self, text: str) -> list[str]:
+        from io_assistant.backend.interface import parse_split
+
+        out = self._complete(
+            "You split a message into self-contained parts. Output one JSON object and nothing else.",
+            _prompt("split.txt").replace("{message}", text),
+            max_tokens=400,
+        )
+        return parse_split(out)
+
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        """A *proposed* galaxy-theme patch; io_assistant.galaxy.themes.clamp_patch
+        validates every value before anything is applied."""
+        out = self._complete(
+            "You propose a visual theme change. Output one JSON object and nothing else.",
+            _prompt("theme.txt").format(
+                presets=", ".join(presets), planet=planet,
+                current=json.dumps(current), request=request,
+            ),
+            max_tokens=400,
+        )
+        out = out.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"theme is not an object: {out!r}")
+        return data
+
     def phrase(
         self, question: str, rows: list[dict], shape: AnswerShape,
         *, context: str | None = None,
@@ -235,3 +266,17 @@ class AnthropicBackend:
             ),
             max_tokens=500,
         )
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        from io_assistant.mail.model import compose_prompt, parse_composed
+
+        return parse_composed(self._complete(
+            "You write short emails for the user. Output JSON only.",
+            compose_prompt(_prompt, instruction, to_name, reply_to), max_tokens=700))
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        from io_assistant.mail.model import summary_prompt
+
+        return self._complete("You answer strictly from the provided emails.",
+                              summary_prompt(_prompt, question, messages), max_tokens=500)

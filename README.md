@@ -65,7 +65,7 @@ IO is local-first by design: no telemetry, no analytics, no CDN assets, no bundl
 - Cloud speech-to-text (Soniox), only if you set a Soniox key and provider.
 - A self-hosted SearXNG for opt-in web answers (runs in IO's own Docker stack, so queries never leave your machine) or an opt-in cloud search provider.
 - Memory sync through your own Google Drive or a local folder, only if you turn sync on.
-- A weather widget and a Gmail "Important" widget, only if you add them, and only metadata in Gmail's case (never message bodies).
+- A weather widget and a Gmail "Important" widget, only if you add them, the Gmail widget shows only sender + subject; if you connect Gmail, IO can read, draft and send mail from chat, and every send waits for your Allow.
 - Reachability from your own phone, only if you set a remote access token and point it at your own network (e.g. Tailscale).
 
 Embeddings and the datastore itself are always local, regardless of backend.

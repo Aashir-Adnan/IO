@@ -1,5 +1,6 @@
 import datetime as dt
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import requires_db
@@ -9,6 +10,13 @@ from io_assistant.widgets.tasks import alerts, pending_tasks
 
 NOW = dt.datetime(2026, 9, 22, 15, 30, tzinfo=dt.timezone.utc)
 DAY = dt.timedelta(days=1)
+
+
+@pytest.fixture(autouse=True)
+def _utc_user(monkeypatch):
+    """These cases are written in UTC wall time; groups follow the user's zone
+    (tests/test_dates_display.py covers other zones)."""
+    monkeypatch.setenv("TZ", "UTC")
 
 
 def _utt(db):

@@ -8,9 +8,11 @@ import { mount as mountConversation } from "./views/conversation.js";
 import { mount as mountLibrary } from "./views/library.js";
 import { mount as mountRecords } from "./views/records.js";
 import { mount as mountTasks } from "./views/tasks.js";
+import { mount as mountGalaxy } from "./views/galaxy.js";
 import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
 import { createTurns } from "./turns.js";
+import { leaveView, enterView } from "./motion.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -19,6 +21,7 @@ const VIEWS = {
   library: mountLibrary,
   records: mountRecords,
   tasks: mountTasks,
+  galaxy: mountGalaxy,
   // legacy aliases — the library view covers both
   gallery: mountLibrary,
   files: mountLibrary,
@@ -66,7 +69,10 @@ const ctx = {
   store, api, turns,
   get ws() { return ws; },
   speak, stopAudio,
-  goto: (v) => store.set({ view: v }),
+  goto: (v) => {
+    if (v === "galaxy" && store.get().view !== "galaxy") ctx._galaxyFrom = store.get().view;
+    store.set({ view: v });
+  },
   openSettings: () => settings && settings.open(),
   setUpdate: (u) => paintUpdate(u),
   setSync: (s) => paintSync(s),
@@ -112,30 +118,41 @@ function isStale(turn, frame) {
 function handleTurn(frame, turn) {
   const t = turns.finish(turn);
   if (isStale(t, frame)) { ctx.onStale && ctx.onStale(frame); return; }
+  // a planet was restyled: an open galaxy view re-reads its themes
+  for (const c of frame.cards || []) {
+    if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
+  }
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
   ctx.onTurn && ctx.onTurn(frame);
 }
 ctx.handleTurn = handleTurn;
 
+// The one error path: an `error` frame (or a dropped socket, or a failed HTTP
+// turn) closes its turn; if it belongs to the current chat, whichever view
+// is mounted shows it through ctx.onTurnError (conversation: a calm line;
+// galaxy: a toast).
 function handleError(frame, turn) {
   const t = turns.finish(turn);
   if (isStale(t, null)) { ctx.onStale && ctx.onStale(frame); return; }
-  ctx.onTurn && ctx.onTurn({ ...frame, type: "error" });
+  ctx.onTurnError && ctx.onTurnError({ ...frame, type: "error" });
 }
 ctx.handleError = handleError;
 
-let viewAnimTimer = null;
+// View changes use the Kinetic-type motion (motion.js): the old view's rows
+// lift out, then the new view mounts; Nexus fades in its own place and the
+// rows rise after it. Reduced motion → short fades (motion.js decides).
+let routeSeq = 0;
 function route() {
   const view = document.getElementById("view");
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const seq = ++routeSeq;
 
   const mount = () => {
+    if (seq !== routeSeq) return;          // a newer navigation won
     if (typeof view._cleanup === "function") {
       try { view._cleanup(); } catch { /* ignore */ }
     }
     view._cleanup = null;
-    view.classList.remove("leaving");
     view.innerHTML = "";
     const status = document.getElementById("status");
     if (status) status.innerHTML = "";
@@ -143,16 +160,11 @@ function route() {
     const name = store.get().view;
     (VIEWS[name] || VIEWS.standby)(view, ctx);
     document.getElementById("win").dataset.view = name;
-    if (!reduce) {
-      view.classList.add("entering");
-      clearTimeout(viewAnimTimer);
-      viewAnimTimer = setTimeout(() => view.classList.remove("entering"), 720);
-    }
+    enterView(view);
   };
 
-  if (reduce || !view.firstElementChild) { mount(); return; }
-  view.classList.add("leaving");
-  setTimeout(mount, 120);
+  if (!view.firstElementChild) { mount(); return; }
+  leaveView(view).then(mount, mount);
 }
 
 let lastView = store.get().view;
@@ -251,7 +263,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     else if (frame.type === "_close") {
       store.set({ connection: "disconnected" });
       // nothing in flight will be answered on a dropped socket
-      if (turns.clear()) ctx.onTurn && ctx.onTurn({ type: "error", message: "Lost the connection to IO. Try that again in a moment." });
+      if (turns.clear()) ctx.onTurnError && ctx.onTurnError({ type: "error", message: "Lost the connection to IO. Try that again in a moment." });
     }
     else if (frame.type === "progress") {
       if (!turns.isStale(turns.head())) ctx.onProgress && ctx.onProgress(frame);

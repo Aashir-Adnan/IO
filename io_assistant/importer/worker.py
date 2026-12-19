@@ -2,8 +2,10 @@
 
 Resource budget: a single daemon thread with one model call in flight at a
 time. Before each call it waits until no chat turn is running (`TurnGate`) and
-the last one ended a moment ago, so a turn queues behind at most the one
-batch already in flight, never behind the whole import. Progress is in the
+the last one ended a moment ago. A turn that starts while a batch's call runs
+preempts it: the backend closes the streaming request (Ollama stops), the
+batch stays pending and is retried after the turn — so a chat turn never
+queues behind an import batch. Progress is in the
 database after every batch: a restart picks up the next pending batch.
 A batch whose job was cancelled while its call ran is discarded."""
 from __future__ import annotations
@@ -15,6 +17,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select, update
 
+from io_assistant.backend.interface import ModelCallPreempted
 from io_assistant.db import models as m
 from io_assistant.importer.staging import (
     BackendUnavailable, _batch_now, batch_names, _batch_text, extract_batch, next_pending_batch,
@@ -30,6 +33,7 @@ class TurnGate:
     def __init__(self, grace_s: float = 1.5):
         self._active = 0
         self._last_end = 0.0
+        self.seq = 0            # turns started so far: a call compares against it
         self._lock = threading.Lock()
         self.grace_s = grace_s
 
@@ -37,12 +41,18 @@ class TurnGate:
     def busy(self):
         with self._lock:
             self._active += 1
+            self.seq += 1
         try:
             yield
         finally:
             with self._lock:
                 self._active -= 1
                 self._last_end = time.monotonic()
+
+    def interrupted(self, since: int) -> bool:
+        """A turn started since `since` (a `seq` read before the call)."""
+        with self._lock:
+            return self.seq != since
 
     def idle(self) -> bool:
         with self._lock:
@@ -59,6 +69,9 @@ class ImportWorker:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._since = self._gate.seq
+        if hasattr(backend, "set_interrupt"):   # LocalBackend: abortable calls
+            backend.set_interrupt(lambda: self._gate.interrupted(self._since))
 
     # -- lifecycle ------------------------------------------------------------------
     def start(self) -> None:
@@ -113,8 +126,11 @@ class ImportWorker:
             text = _batch_text(batch)
             now = _batch_now(batch, job.created_at or datetime.now(timezone.utc))
             names = batch_names(s, job, batch)
+        self._since = self._gate.seq
         try:
             dump, calls, err = extract_batch(self._backend, text, now, names=names)   # no DB held
+        except ModelCallPreempted:
+            return True                           # batch stays pending; retried after the turn
         except BackendUnavailable as e:
             with self._sf() as s:
                 job = s.get(m.ImportJob, job_id)

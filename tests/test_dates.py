@@ -104,13 +104,15 @@ def test_a_year_ago():
 
 
 def test_last_month():
-    r = ground("last month", NOW)
-    assert r.ok and r.value.date() == dt.date(2026, 8, 7)
+    r = ground("last month", NOW)      # the whole of August, month precision
+    assert r.ok and r.value.date() == dt.date(2026, 8, 1)
+    assert r.end.date() == dt.date(2026, 8, 31) and r.precision == "month"
 
 
 def test_last_year():
-    r = ground("last year", NOW)
-    assert r.ok and r.value.date() == dt.date(2025, 9, 7)
+    r = ground("last year", NOW)       # the whole of 2025, year precision
+    assert r.ok and r.value.date() == dt.date(2025, 1, 1)
+    assert r.end.date() == dt.date(2025, 12, 31) and r.precision == "year"
 
 
 def test_last_week():

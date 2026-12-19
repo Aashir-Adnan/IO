@@ -12,6 +12,8 @@ from io_assistant.extract.schema import SCHEMA_JSON, FEWSHOT  # Task 8 provides 
 
 from io_assistant.backend.interface import (  # single shared class
     BackendParseError,
+    parse_split,
+    ModelCallPreempted,
     render_context,
 )
 
@@ -51,6 +53,37 @@ class LocalBackend:
         # ONE context size for every call: Ollama reloads the model whenever
         # num_ctx changes, so planner and agent calls must agree (~4 s each).
         self._agent_ctx = config.agent.num_ctx
+        self._interrupt = None
+
+    def set_interrupt(self, fn) -> None:
+        """Background use (the import worker): `fn()` is polled while a call
+        streams; when it turns true the request is closed — Ollama stops
+        generating on disconnect — and ModelCallPreempted is raised, so a chat
+        turn gets the model at once instead of after the whole batch."""
+        self._interrupt = fn
+
+    def _post_chat(self, body: dict, timeout: float) -> dict:
+        if self._interrupt is None:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(self._url, json=body)
+                resp.raise_for_status()
+                return resp.json()
+        body = {**body, "stream": True}
+        parts: list[str] = []
+        last: dict = {}
+        if self._interrupt():
+            raise ModelCallPreempted("a chat turn is running")
+        with httpx.Client(timeout=timeout) as client:
+            with client.stream("POST", self._url, json=body) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if self._interrupt():
+                        raise ModelCallPreempted("a chat turn started")
+                    if not line.strip():
+                        continue
+                    last = json.loads(line)
+                    parts.append(((last.get("message") or {}).get("content")) or "")
+        return {**last, "message": {"role": "assistant", "content": "".join(parts)}}
 
     def _options(self) -> dict:
         # temperature 0 + a fixed seed: the same prompt gives the same answer
@@ -98,11 +131,8 @@ class LocalBackend:
         elif json_mode:
             body["format"] = "json"
         try:
-            with httpx.Client(timeout=120) as client:
-                resp = client.post(self._url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
-        except httpx.HTTPError as e:
+            data = self._post_chat(body, 120)
+        except (httpx.HTTPError, json.JSONDecodeError) as e:
             raise LocalBackendError(f"ollama chat failed: {e}") from e
         try:
             return data["message"]["content"]
@@ -215,6 +245,34 @@ class LocalBackend:
             raise BackendParseError(f"plan is not an object: {out!r}")
         return data
 
+    def split_message(self, text: str) -> list[str]:
+        out = self._chat(
+            "You split a message into self-contained parts. Output one JSON object and nothing else.",
+            _load_prompt("split.txt").replace("{message}", text),
+            json_mode=True,
+        )
+        return parse_split(out)
+
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        """A *proposed* galaxy-theme patch; io_assistant.galaxy.themes.clamp_patch
+        validates every value before anything is applied."""
+        out = self._chat(
+            "You propose a visual theme change. Output one JSON object and nothing else.",
+            _load_prompt("theme.txt").format(
+                presets=", ".join(presets), planet=planet,
+                current=json.dumps(current), request=request,
+            ),
+            json_mode=True,
+        )
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"theme is not an object: {out!r}")
+        return data
+
     def phrase(
         self, question: str, rows: list[dict], shape: AnswerShape,
         *, context: str | None = None,
@@ -278,3 +336,18 @@ class LocalBackend:
             ),
             json_mode=False,
         ).strip()
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        from io_assistant.mail.model import compose_prompt, parse_composed
+
+        return parse_composed(self._chat(
+            "You write short emails for the user. Output JSON only.",
+            compose_prompt(_load_prompt, instruction, to_name, reply_to), json_mode=True))
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        from io_assistant.mail.model import summary_prompt
+
+        return self._chat("You answer strictly from the provided emails.",
+                          summary_prompt(_load_prompt, question, messages),
+                          json_mode=False).strip()

@@ -9,10 +9,13 @@ const KIND_GLYPH = {
   event: "clockCounterClockwise", task: "listChecks", chore: "listChecks",
   note: "fileText", fact: "fileText", habit: "clockCounterClockwise",
 };
-const whenText = (iso) => {
+const whenText = (iso, ends, precision) => {
   if (!iso) return "";
   const d = new Date(iso);
-  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  if (precision === "month") return d.toLocaleDateString([], { month: "long", year: "numeric" });
+  if (precision === "year") return String(d.getFullYear());
+  const day = (x) => x.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  return ends ? `${day(d)} – ${day(new Date(ends))}` : day(d);
 };
 
 export function mount(root, ctx) {
@@ -22,7 +25,8 @@ export function mount(root, ctx) {
       <div class="records-head">
         <button class="records-back" aria-label="Back to chat">${icon("chatDots", { size: 18 })}</button>
         <h1>Memory</h1>
-        <span class="records-count mono"></span>
+        <span class="records-count lbl"></span>
+        <button class="records-galaxy" title="See it as a galaxy">${icon("planet", { size: 15 })}<span>Galaxy</span></button>
         <div class="records-filters"></div>
         <div class="records-collections"></div>
       </div>
@@ -30,6 +34,7 @@ export function mount(root, ctx) {
     </section>`;
 
   root.querySelector(".records-back").onclick = () => ctx.goto("conversation");
+  root.querySelector(".records-galaxy").onclick = () => ctx.goto("galaxy");
   const listEl = root.querySelector(".records-list");
   const filtersEl = root.querySelector(".records-filters");
   const collectionsEl = root.querySelector(".records-collections");
@@ -81,7 +86,7 @@ export function mount(root, ctx) {
         <div class="record-title${r.status === "done" ? " done" : ""}" contenteditable="plaintext-only" spellcheck="false">${esc(r.title)}</div>
         <div class="record-meta">
           <span class="record-tag">${esc([r.kind, r.domain].filter(Boolean).join(" · "))}</span>
-          <button class="record-when" title="Edit date">${r.when ? whenText(r.when) : "+ date"}</button>
+          <button class="record-when" title="Edit date">${r.when ? whenText(r.when, r.ends, r.precision) : "+ date"}</button>
           ${(r.entities || []).map((e) =>
             `<button class="record-chip${e.etype === "person" ? " person" : ""}" data-etype="${e.etype}" data-id="${e.id}">${esc(e.name)}</button>`).join("")}
         </div>
@@ -102,8 +107,8 @@ export function mount(root, ctx) {
       if (phrase === null) return;
       try {
         const u = await ctx.api.editRecord(r.id, { when_phrase: phrase });
-        r.when = u.when;
-        row.querySelector(".record-when").textContent = r.when ? whenText(r.when) : "+ date";
+        r.when = u.when; r.ends = u.ends; r.precision = u.precision;
+        row.querySelector(".record-when").textContent = r.when ? whenText(r.when, r.ends, r.precision) : "+ date";
       } catch (e) { row.querySelector(".record-when").textContent = "bad date"; setTimeout(render, 900); }
     };
 

@@ -8,11 +8,14 @@ from io_assistant.conversation.store import ConversationStore
 from io_assistant.service.app import create_app
 from io_assistant.db import models as m
 
-NOW = dt.datetime.now(dt.timezone.utc)
+# Pinned: the "N tasks today" chip counts the UTC day, so a task due in two
+# hours crossed midnight whenever the suite ran after 22:00 UTC.
+NOW = dt.datetime(2026, 9, 10, 12, 0, tzinfo=dt.timezone.utc)
 
 
 @requires_db
-def test_standby_panel(config, fake_backend, db):
+def test_standby_panel(config, fake_backend, db, monkeypatch):
+    monkeypatch.setattr("io_assistant.service.panels._now", lambda: NOW)
     u = m.Utterance(text="x", source="text", captured_at=NOW)
     db.add(u)
     db.flush()

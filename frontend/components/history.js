@@ -45,9 +45,7 @@ export function HistoryList(el, ctx, { onPick } = {}) {
           ${groups[g].map((c) => `
             <button class="history-item${c.id === active ? " on" : ""}" data-id="${c.id}">
               <div class="hi-title">${esc(c.title || "Untitled")}</div>
-              <div class="hi-sub">${relTime(c.last_at)}${
-                c.message_count ? ` · ${c.message_count} messages` : ""
-              }</div>
+              <div class="hi-sub">${relTime(c.last_at)}</div>
             </button>`).join("")}
         `).join("") || `<div class="history-group">NO CHATS YET</div>`}
       </div>

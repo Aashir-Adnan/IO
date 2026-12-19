@@ -87,6 +87,15 @@ def test_completion_gate_renders_numbered_choice_buttons():
     assert "frame.pending_token }" in src
 
 
+def test_confirm_done_gate_no_button_reaches_the_server():
+    """A "Did you finish X?" gate (gate_kind confirm_done): its No button must
+    send "no" with the token — the server then files the original note.
+    Dismissing locally would leave it unfiled."""
+    src = (FRONTEND / "views" / "conversation.js").read_text()
+    assert 'frame.gate_kind === "confirm_done"' in src
+    assert 'sendTurn(ctx, "no", { confirmToken: frame.pending_token })' in src
+
+
 def test_mic_and_stt_wiring():
     js = f"""
     import * as mic from {json.dumps((FRONTEND / 'mic.js').as_uri())};

@@ -36,11 +36,25 @@ export function renderCard(card, ctx) {
   el.className = "card card-" + card.type;
   el.dataset.type = card.type;
 
+  if (card.type === "galaxy_theme") {
+    const t = card.theme || {}, pal = t.palette || {};
+    el.innerHTML = `
+      <span class="gt-swatch" style="--a:${escape(pal.primary)};--b:${escape(pal.secondary)};--c:${escape(pal.accent)}"></span>
+      <span class="gt-t"><b>${escape(card.label)}</b><span>${escape(t.surface || "")}${t.rings && t.rings.enabled ? " · ringed" : ""}</span></span>
+      <button class="btn gt-open">Open galaxy</button>`;
+    el.querySelector(".gt-open").onclick = () => {
+      if (!ctx) return;
+      ctx.store.set({ galaxyFocus: card.planet });
+      ctx.goto("galaxy");
+    };
+    return el;
+  }
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
-    const w = when(card.when || card.due);
+    const start = when(card.when || card.due);
+    const w = start && card.ends ? `${start} – ${when(card.ends)}` : start;
     el.innerHTML = `
-      <div class="card-h mono">
+      <div class="card-h lbl">
         <span class="card-glyph">${KIND_GLYPH[card.kind] || "·"}</span>
         <span>${meta}</span>${w ? `<span class="sep">—</span><span class="card-when">${w}</span>` : ""}
       </div>
@@ -60,7 +74,7 @@ export function renderCard(card, ctx) {
           ${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" })}
         </button>
         <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
-        <span class="mono task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
+        <span class="lbl task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
       </div>`).join("")}</div>`;
     if (ctx) {
       wireChecks(el, ctx);
@@ -68,7 +82,7 @@ export function renderCard(card, ctx) {
   } else if (card.type === "collection") {
     el.className = "card card-collection";
     el.innerHTML = `
-      <div class="cc-head">${escape(card.name)}<span class="mono">${card.items.length}</span></div>
+      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length}</span></div>
       <div class="cc-list">${card.items.map((it) => `
         <div class="task-row" data-id="${it.record_id}">
           ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14 })}</button>` : `<span class="cc-dot"></span>`}
@@ -84,11 +98,11 @@ export function renderCard(card, ctx) {
       });
     }
   } else if (card.type === "sources") {
-    el.className = "card-sources mono";
+    el.className = "card-sources lbl";
     el.innerHTML = `${icon("brain", { size: 13 })}<span>${card.count} ${card.count === 1 ? "MEMORY" : "MEMORIES"} USED</span>` +
       (card.labels || []).map((l) => `<span class="sep">·</span><span>${escape(l).toUpperCase()}</span>`).join("");
   } else if (card.type === "web") {
-    el.className = "card card-web mono";
+    el.className = "card card-web lbl";
     const tier = card.cached ? "CACHED" : (card.tier === "a" ? "INSTANT" : "WEB");
     el.innerHTML =
       `${icon("globe", { size: 13 })}<span>${tier} · ${escape(card.kind || "").toUpperCase()}</span>` +
@@ -101,7 +115,7 @@ export function renderCard(card, ctx) {
     el.className = "card card-files";
     const hits = uniqueHits(card.hits || []);
     const n = Math.max(card.searched || 0, hits.length);
-    el.innerHTML = `<div class="card-h mono"><span>${n} ${n === 1 ? "FILE" : "FILES"} SEARCHED</span></div>`;
+    el.innerHTML = `<div class="card-h lbl"><span>${n} ${n === 1 ? "FILE" : "FILES"} SEARCHED</span></div>`;
     for (const h of hits) {
       const name = fileName(h.path);
       const row = document.createElement("button");

@@ -1,0 +1,17 @@
+You restyle one planet in a 3D galaxy map. Propose a theme change as ONE JSON
+object. Include only the fields the request changes. Allowed fields:
+
+  "surface": one of {presets}
+  "palette": {{"primary": "#rrggbb", "secondary": "#rrggbb", "accent": "#rrggbb"}}
+             primary = main surface colour, secondary = darker second tone,
+             accent = light highlight colour (also the colour of its moons)
+  "atmosphere": {{"color": "#rrggbb", "density": 0.0-1.0}}
+  "rings": {{"enabled": true|false, "color": "#rrggbb", "tilt": -60..60, "width": 0.1-1.0}}
+  "glow": 0.0-1.0
+
+"Warmer" means shift the colours toward red/orange/gold; "cooler" toward
+blue/teal. Keep what the request doesn't mention. Output JSON only.
+
+Planet: {planet}
+Current theme: {current}
+Request: {request}

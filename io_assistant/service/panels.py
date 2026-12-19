@@ -6,6 +6,8 @@ import os
 from sqlalchemy import func, select
 
 from io_assistant.db import models as m
+from io_assistant.query.respond import _clock
+from io_assistant.resolve.dates import local_now, to_local
 
 __all__ = ["entity_panel", "standby_panel", "records_list", "record_entities", "record_brief"]
 
@@ -93,7 +95,8 @@ def record_entities(session, record_id: int) -> list[dict]:
 
 
 def record_brief(session, r) -> dict:
-    when = r.occurred_at or r.due_at
+    when = to_local(r.occurred_at or r.due_at)
+    ends = to_local(getattr(r, "ends_at", None))
     return {
         "id": r.id,
         "kind": r.kind,
@@ -103,6 +106,8 @@ def record_brief(session, r) -> dict:
         "status": r.status,
         "when": when.isoformat() if when else None,
         "when_kind": "due" if (r.due_at and not r.occurred_at) else "occurred",
+        "ends": ends.isoformat() if ends else None,
+        "precision": (r.attributes or {}).get("date_precision"),
         "created_at": r.created_at.isoformat() if r.created_at else None,
         "entities": record_entities(session, r.id),
     }
@@ -118,8 +123,12 @@ def records_list(session, *, limit: int = 200, kind: str | None = None,
     return [record_brief(session, r) for r in session.execute(q).scalars().all()]
 
 
+def _now() -> dt.datetime:
+    return local_now()   # patched in tests to pin the clock
+
+
 def standby_panel(session, config, recall_ms: int) -> dict:
-    now = dt.datetime.now(dt.timezone.utc)
+    now = _now()
     name = (
         config.ui.name
         or os.environ.get("USERNAME")
@@ -160,9 +169,9 @@ def standby_panel(session, config, recall_ms: int) -> dict:
         .limit(1)
     ).scalar_one_or_none()
     if nxt is not None:
-        wd = nxt.due_at.strftime("%a")
+        due = to_local(nxt.due_at)
         chips.append({"icon": "circle",
-                      "text": f"{nxt.title}, {wd} {nxt.due_at.strftime('%H:%M')}",
+                      "text": f"{nxt.title}, {due.strftime('%a')}{_clock(due)}",
                       "record_id": nxt.id})
 
     return {

@@ -9,13 +9,15 @@ import { icon } from "../vendor/icons.js";
 import { thoughtLabel, personaMode } from "../progress.js";
 import { BlackHole } from "../components/blackhole.js";
 import { titleAfter, provisionalTitle, errorLine } from "../turns.js";
+import { personaState } from "../motion.js";
 
 let session = { recalls: 0, writes: 0 };
 
 // Nexus in the conversation header mirrors the turn: thinking → researching
 // (web / memory / files) → replying (speaking) → standby.
 let persona = null;
-const setPersona = (m) => { if (persona) persona.setMode(m); };
+// #win[data-persona] lets motion.css react (status word, clock weight)
+const setPersona = (m) => { if (persona) persona.setMode(m); personaState(m); };
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -38,7 +40,7 @@ export async function mount(root, ctx) {
         <div class="convo-head">
           <span class="ch-orb"></span>
           <span class="ch-title"></span>
-          <span class="ch-meta mono"></span>
+          <span class="ch-meta lbl"></span>
         </div>
         <div class="thread" id="thread"></div>
         <div class="convo-composer"></div>
@@ -71,6 +73,7 @@ export async function mount(root, ctx) {
     persona?.destroy(); persona = null;
     unsubTitle();
     if (ctx.onStale === onStale) ctx.onStale = null;
+    if (ctx.onTurnError === onTurnError) ctx.onTurnError = null;
   };
 
   // the search field is presentational for now — no backend search endpoint
@@ -134,6 +137,9 @@ export async function mount(root, ctx) {
   ctx.onStale = onStale;
 
   ctx.onTurn = (frame) => renderAssistant(thread, frame, ctx, () => { setMeta(); history.refresh(); setTitle(); });
+  // the shell's one error path (app.js handleError) lands here while the chat is mounted
+  const onTurnError = (frame) => renderAssistant(thread, { ...frame, type: "error" }, ctx, () => { history.refresh(); setTitle(); });
+  ctx.onTurnError = onTurnError;
   ctx.onProgress = (f) => {
     addProgress(thread, f.stage, f.detail);
     setPersona(personaMode(f.stage));
@@ -183,7 +189,7 @@ export function sendTurn(ctx, text, { confirmToken } = {}) {
       .catch(() => {
         const err = { type: "error", message: null };
         if (ctx.handleError) ctx.handleError(err, turn);
-        else ctx.onTurn && ctx.onTurn(err);
+        else ctx.onTurnError && ctx.onTurnError(err);
       });
   }
 }
@@ -198,7 +204,7 @@ function startProgress(thread, live) {
     <button class="tp-head" type="button" aria-expanded="false">
       <span class="tp-glyph"></span>
       <span class="tp-stage shimmer">${live ? "Working on it…" : "Thinking…"}</span>
-      <span class="tp-elapsed mono"></span>
+      <span class="tp-elapsed lbl"></span>
       <span class="tp-chev">${icon("caretRight", { size: 12 })}</span>
     </button>
     <div class="tp-log" hidden></div>`;
@@ -313,6 +319,10 @@ function renderAssistant(thread, frame, ctx, after) {
     const bar = document.createElement("div");
     bar.className = "gate-actions";
     const dismiss = () => { bar.remove(); ctx._composer && ctx._composer.focus(); };
+    // A "Did you finish X?" gate: "no" must reach the server, which then
+    // files what the user said as a note — dismissing would leave it unfiled.
+    const confirmDone = frame.gate_kind === "confirm_done";
+    const sayNo = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     // gate-choice: a completion "which one do you mean?" gate lists numbered
     // candidates in frame.text ("1. call the dentist\n2. book the follow-up").
     // Two or more numbered lines → one button per candidate that answers with
@@ -321,28 +331,35 @@ function renderAssistant(thread, frame, ctx, after) {
     const choiceRe = /^\s*(\d+)\.\s+(.+?)\s*$/gm;
     let m;
     while ((m = choiceRe.exec(frame.text))) choices.push({ n: m[1], title: m[2] });
-    if (choices.length >= 2) {
+    if (frame.intent === "mail") {
+      // a send / archive / mark-read proposal: nothing happens without Allow
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
+    } else if (choices.length >= 2) {
       bar.innerHTML =
         choices
           .map((c) => `<button class="btn gate-choice" data-n="${esc(c.n)}">${esc(c.title)}</button>`)
           .join("") +
-        `<button class="btn" data-no>Never mind</button>`;
+        `<button class="btn" data-no>${confirmDone ? "No, save it" : "Never mind"}</button>`;
       bar.querySelectorAll("[data-n]").forEach((btn) => {
         btn.onclick = () => {
           bar.remove();
           sendTurn(ctx, String(btn.dataset.n), { confirmToken: frame.pending_token });
         };
       });
-      bar.querySelector("[data-no]").onclick = dismiss;
+      bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
     } else if (frame.intent === "agent") {
       // the agent paused for a per-folder grant: answer it either way
       bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
       bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     } else {
-      bar.innerHTML = `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
+      bar.innerHTML = confirmDone
+        ? `<button class="btn btn-primary" data-yes>Yes, done</button><button class="btn" data-no>No, save it</button>`
+        : `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
-      bar.querySelector("[data-no]").onclick = dismiss;
+      bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
     }
     b.actions.appendChild(bar);
   }

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import exists, func, or_, select
 
-from io_assistant.backend.interface import BackendParseError
+from io_assistant.backend.interface import BackendParseError, ModelCallPreempted
 from io_assistant.db import models as m
 from io_assistant.extract.scrub import scrub_roles
 from io_assistant.importer.batching import make_batches
@@ -179,6 +179,8 @@ def extract_batch(backend, text: str, now: datetime, *,
         except BackendParseError as e:
             if attempt == 2:
                 return None, calls, f"unreadable model output: {e}"[:300]
+        except ModelCallPreempted:
+            raise                                 # a chat turn: retried later
         except Exception as e:  # noqa: BLE001 — network / Ollama down
             raise BackendUnavailable(str(e)[:300]) from e
     return None, calls, "unreachable"

@@ -36,7 +36,7 @@ def test_unavailable_server():
 
 def test_disabled_explains_how_to_turn_it_on():
     m = _msg(_s(enabled=False))
-    assert "[sync] enabled = true" in m["text"] and m["state"] == "off"
+    assert "IO configuration" in m["text"] and m["state"] == "off"
     assert not (m["canSignIn"] or m["canSync"] or m["canSignOut"])
 
 

@@ -71,6 +71,15 @@ ensure_postgres() {
   ok "PostgreSQL ready (databases io, io_test)"
 }
 
+# `test` never starts, stops or recreates containers: the app (and other
+# worktrees' suites) may be using them. It only checks that io_test answers.
+test_db_ready() {
+  uv run python - "$TEST_DB" <<'PY' >/dev/null 2>&1 || die "io_test isn't reachable on localhost:5432 — start the stack once with ./dev.sh up (from the main checkout)"
+import sys, psycopg
+psycopg.connect(sys.argv[1].replace("postgresql+psycopg://", "postgresql://"), connect_timeout=3).close()
+PY
+}
+
 ensure_ollama() {
   local provider embedder
   provider=$(toml_get backend provider); embedder=$(toml_get backend embedder)
@@ -193,7 +202,7 @@ case "$cmd" in
   app)       [[ -n "$(listen_pid $PORT)" ]] && uv run io run || warn "service is down — run ./dev.sh up" ;;
   listen)    uv run io listen "$@" ;;
   doctor)    uv run io doctor ;;
-  test)      ensure_postgres; IO_TEST_DATABASE_URL=$TEST_DB uv run pytest "$@" ;;
+  test)      test_db_ready; IO_TEST_DATABASE_URL=$TEST_DB uv run pytest "$@" ;;
   install)   do_install ;;
   uninstall) do_uninstall ;;
   *)         sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;

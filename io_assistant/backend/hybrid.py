@@ -21,10 +21,20 @@ class HybridBackend:
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult:
         return self._cloud.extract(utterance, now, context=context)
 
+    def split_message(self, text: str) -> list[str]:
+        # rewriting parts (pronouns, shared context) is quality-sensitive
+        # like extract: cloud
+        return self._cloud.split_message(text)
+
     def plan(
         self, question: str, now: datetime, *, context: str | None = None
     ) -> dict:
         return self._cloud.plan(question, now, context=context)
+
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        # a cosmetic proposal, clamped in Python: the local model is plenty
+        return self._local.propose_theme(request, planet, current, presets)
 
     def phrase(
         self, question: str, rows: list[dict], shape: AnswerShape,
@@ -42,3 +52,10 @@ class HybridBackend:
     def answer_from_files(self, question: str, files: list[dict], shape: str,
                           *, context: str | None = None) -> str:
         return self._cloud.answer_from_files(question, files, shape, context=context)
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        return self._cloud.compose_mail(instruction, to_name=to_name, reply_to=reply_to)
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        return self._cloud.summarize_mail(question, messages)

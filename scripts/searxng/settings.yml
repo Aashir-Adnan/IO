@@ -7,7 +7,11 @@ use_default_settings: true
 general:
   instance_name: "IO"
   donation_url: false
-  contact_url: false
+  # The wikipedia, wikidata and openstreetmap engines refuse to load without
+  # a contact URL (it goes in their User-Agent, per Wikimedia's policy), and
+  # `false` doesn't count. A local placeholder: nothing that identifies the
+  # user leaves the machine. Restart the searxng container to apply.
+  contact_url: "http://localhost:8888/"
 
 server:
   # Overridden by SEARXNG_BASE_URL in docker-compose.

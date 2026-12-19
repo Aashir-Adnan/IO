@@ -53,6 +53,13 @@ export function Api(base = "") {
       if (domain) q.set("domain", domain);
       return j(await fetch(`${b}/records?${q}`));
     },
+    async galaxy() { return j(await fetch(`${b}/galaxy`)); },
+    async galaxyTheme(id, theme) {
+      return j(await fetch(`${b}/galaxy/theme/${id}`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(theme),
+      }));
+    },
+    async galaxyReset(id) { return j(await fetch(`${b}/galaxy/theme/${id}`, { method: "DELETE" })); },
     async collections() { return j(await fetch(`${b}/collections`)); },
     async editRecord(id, patch) {
       return j(await fetch(`${b}/record/${id}`, {
@@ -95,6 +102,7 @@ export function Api(base = "") {
     async weather(lat, lon) { return j(await fetch(`${b}/weather?lat=${lat}&lon=${lon}`)); },
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
+    async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
     async gmailImportant() { return j(await fetch(`${b}/gmail/important`)); },
     async sync() { return j(await fetch(`${b}/sync`)); },
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },
