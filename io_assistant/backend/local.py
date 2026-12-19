@@ -12,6 +12,7 @@ from io_assistant.extract.schema import SCHEMA_JSON, FEWSHOT  # Task 8 provides 
 
 from io_assistant.backend.interface import (  # single shared class
     BackendParseError,
+    ModelCallPreempted,
     render_context,
 )
 
@@ -51,6 +52,37 @@ class LocalBackend:
         # ONE context size for every call: Ollama reloads the model whenever
         # num_ctx changes, so planner and agent calls must agree (~4 s each).
         self._agent_ctx = config.agent.num_ctx
+        self._interrupt = None
+
+    def set_interrupt(self, fn) -> None:
+        """Background use (the import worker): `fn()` is polled while a call
+        streams; when it turns true the request is closed — Ollama stops
+        generating on disconnect — and ModelCallPreempted is raised, so a chat
+        turn gets the model at once instead of after the whole batch."""
+        self._interrupt = fn
+
+    def _post_chat(self, body: dict, timeout: float) -> dict:
+        if self._interrupt is None:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(self._url, json=body)
+                resp.raise_for_status()
+                return resp.json()
+        body = {**body, "stream": True}
+        parts: list[str] = []
+        last: dict = {}
+        if self._interrupt():
+            raise ModelCallPreempted("a chat turn is running")
+        with httpx.Client(timeout=timeout) as client:
+            with client.stream("POST", self._url, json=body) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if self._interrupt():
+                        raise ModelCallPreempted("a chat turn started")
+                    if not line.strip():
+                        continue
+                    last = json.loads(line)
+                    parts.append(((last.get("message") or {}).get("content")) or "")
+        return {**last, "message": {"role": "assistant", "content": "".join(parts)}}
 
     def _options(self) -> dict:
         # temperature 0 + a fixed seed: the same prompt gives the same answer
@@ -98,11 +130,8 @@ class LocalBackend:
         elif json_mode:
             body["format"] = "json"
         try:
-            with httpx.Client(timeout=120) as client:
-                resp = client.post(self._url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
-        except httpx.HTTPError as e:
+            data = self._post_chat(body, 120)
+        except (httpx.HTTPError, json.JSONDecodeError) as e:
             raise LocalBackendError(f"ollama chat failed: {e}") from e
         try:
             return data["message"]["content"]
