@@ -100,3 +100,12 @@ def test_mic_and_stt_wiring():
     console.log('ok');
     """
     assert _run(js) == "ok"
+
+
+def test_files_card_shows_unique_file_names():
+    js = f"""
+    import {{ uniqueHits, fileName }} from {json.dumps((FRONTEND / 'components/card.js').as_uri())};
+    const hits = uniqueHits([{{path: '/a/Home/boiler.md'}}, {{path: '/a/Home/boiler.md'}}, {{path: 'C:\\\\x\\\\q3.md'}}]);
+    console.log(JSON.stringify(hits.map(h => fileName(h.path))));
+    """
+    assert json.loads(_run(js)) == ["boiler.md", "q3.md"]

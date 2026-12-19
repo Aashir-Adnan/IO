@@ -99,22 +99,25 @@ export function renderCard(card, ctx) {
       }).join("");
   } else if (card.type === "files") {
     el.className = "card card-files";
-    el.innerHTML = `<div class="card-h mono"><span>${card.searched || 0} FILES SEARCHED</span></div>`;
-    for (const h of card.hits || []) {
-      const base = h.path.split(/[\\/]/).pop();
+    const hits = uniqueHits(card.hits || []);
+    const n = Math.max(card.searched || 0, hits.length);
+    el.innerHTML = `<div class="card-h mono"><span>${n} ${n === 1 ? "FILE" : "FILES"} SEARCHED</span></div>`;
+    for (const h of hits) {
+      const name = fileName(h.path);
       const row = document.createElement("button");
       row.className = "file-row";
+      row.title = h.path;                         // the full path, on hover
+      const md = /\.(md|markdown)$/i.test(name);
       row.innerHTML =
-        `${icon(h.media_kind ? "file" : "fileText", { size: 14, cls: "file-i" })}` +
-        `<span class="file-title">${escape(h.title || base)}</span>` +
-        `<span class="file-path mono">${escape(h.path)}</span>` +
-        `<span class="file-why">${escape(h.why || "")}</span>`;
+        `${icon(h.media_kind ? "file" : md ? "fileMd" : "fileText", { size: 15, cls: "file-i" })}` +
+        `<span class="file-name">${escape(name)}</span>` +
+        (h.why ? `<span class="file-why">${escape(h.why)}</span>` : "");
       row.addEventListener("click", async () => {
         if (!ctx || !ctx.api) return;
         try {
           const doc = await ctx.api.fileContent(h.path);
           if (ctx.openInspector) {
-            ctx.openInspector({ kind: "file", title: doc.title || h.path, text: doc.text });
+            ctx.openInspector({ kind: "file", title: doc.title || fileName(h.path), path: h.path, text: doc.text });
           } else {
             const pre = document.createElement("pre");
             pre.className = "file-dump";
@@ -127,6 +130,14 @@ export function renderCard(card, ctx) {
     }
   }
   return el;
+}
+
+export const fileName = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || String(p || "");
+
+// one row per file, whatever the service sent
+export function uniqueHits(hits) {
+  const seen = new Set();
+  return hits.filter((h) => !seen.has(h.path) && seen.add(h.path));
 }
 
 function escape(s) {
