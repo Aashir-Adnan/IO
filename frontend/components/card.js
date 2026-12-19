@@ -38,7 +38,8 @@ export function renderCard(card, ctx) {
 
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
-    const w = when(card.when || card.due);
+    const start = when(card.when || card.due);
+    const w = start && card.ends ? `${start} – ${when(card.ends)}` : start;
     el.innerHTML = `
       <div class="card-h mono">
         <span class="card-glyph">${KIND_GLYPH[card.kind] || "·"}</span>

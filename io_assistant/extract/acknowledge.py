@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import select
 
 from io_assistant.db import models as m
+from io_assistant.resolve.dates import to_local
 
 __all__ = ["build_fact_list"]
 
@@ -36,9 +37,16 @@ def build_fact_list(session, persist_result, extraction, now: datetime) -> str:
             ]
             if names:
                 parts.append(f"{word} {', '.join(names)}")
-        when = rec.occurred_at or rec.due_at
-        if when is not None:
-            parts.append(f"when {when.date().isoformat()}")
+        when = to_local(rec.occurred_at or rec.due_at)
+        precision = (rec.attributes or {}).get("date_precision")
+        if when is not None and precision in ("month", "year"):
+            parts.append("when " + when.strftime("%B %Y" if precision == "month" else "%Y"))
+        elif when is not None:
+            clock = "" if (when.hour, when.minute) in ((0, 0), (12, 0)) else when.strftime(" %H:%M")
+            parts.append(f"when {when.date().isoformat()}{clock}")
+            ends = to_local(getattr(rec, "ends_at", None))
+            if ends is not None:
+                parts.append(f"until {ends.date().isoformat()}")
         if rec.status:
             parts.append(f"status {rec.status}")
         lines.append("; ".join(parts))
