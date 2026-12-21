@@ -2,7 +2,7 @@
 // Pure so it can be tested (tests/test_frontend_pair.py).
 // Static, shown whether or not a QR is up: the fallback for a phone that can't
 // reach this computer yet. A plain link; IO itself makes no request to it.
-export const PHONE_APP_URL = "https://github.com/Aashir-Adnan/IO/releases/latest";
+export const PHONE_APP_URL = "https://github.com/Aashir-Adnan/IO/releases";
 export const PHONE_APP_HINT = "The QR installs and pairs the IO app from this computer. If your phone can't reach it yet, get the app from GitHub:";
 
 export function pairView(s, ip) {

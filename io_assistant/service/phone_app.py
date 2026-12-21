@@ -19,7 +19,7 @@ from pathlib import Path
 
 APK_NAME = "io-phone.apk"
 META_NAME = "io-phone.json"
-RELEASES_URL = "https://github.com/Aashir-Adnan/IO/releases/latest"
+RELEASES_URL = "https://github.com/Aashir-Adnan/IO/releases"
 
 _cache: dict[tuple, str] = {}
 

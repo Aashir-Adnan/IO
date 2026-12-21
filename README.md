@@ -94,7 +94,7 @@ update from **Account → Updates**: IO downloads the installer, checks its
 SHA-256, backs up the database and reopens. Your settings and data are kept.
 
 **Phone app (Android).** Download `IO-<version>-android.apk` from the
-[latest release](https://github.com/Aashir-Adnan/IO/releases/latest) and open
+[Releases page](https://github.com/Aashir-Adnan/IO/releases) and open
 it on your phone (Android asks you to allow installs from your browser once).
 Then in IO go to Settings → Pair phone and scan the QR with the app. The QR
 only pairs an app that's already installed; it doesn't download it.
