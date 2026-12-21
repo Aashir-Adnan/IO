@@ -16,7 +16,7 @@ Android only; there is no iOS build.
 
 All free:
 
-- **Flutter SDK** (stable channel). Put `flutter` on `PATH`, or install it at
+- **Flutter SDK** (stable; built with 3.50.3, which needs Gradle 9.5 / AGP 9.3 / Kotlin 2.4 and JDK 17, already set in `phone/android/`). Put `flutter` on `PATH`, or install it at
   `~/flutter`, or set `FLUTTER=/path/to/flutter/bin/flutter`.
 - **Android SDK** with build-tools and a platform (Android Studio, or the
   command-line tools). The scripts default to `~/Android/Sdk`; set `ANDROID_HOME`
