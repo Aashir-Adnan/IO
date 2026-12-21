@@ -226,7 +226,7 @@ _MY_NAME = re.compile(r"\bmy name is ([^.,;]+)", re.IGNORECASE)
 
 
 def _flat(name: str) -> str:
-    """"Aashir-Adnan" / "aashir_adnan" / "Aashir Adnan" -> "aashir adnan"."""
+    """"Alex-Kim" / "alex_kim" / "Alex Kim" -> "alex kim"."""
     return " ".join(re.sub(r"[-_.]+", " ", name).lower().split())
 
 
@@ -263,7 +263,7 @@ def verbatim_facts(ext: dict, lines: list[dict]) -> dict:
     items = [i for i in ext.get("items", []) or [] if re.search(r"[A-Z0-9]", i.get("name") or "")]
     occasions = [o for o in ext.get("occasions", []) or [] if _OCCASION.search(o.get("name") or "")]
     places = list(ext.get("places", []) or [])
-    # A model alias is an identity call ("Westland" aka "Canton" merges two
+    # A model alias is an identity call ("Hartwell" aka "Dalton" merges two
     # towns), and identity is the resolver's job: keep the names, drop aliases.
     people, places, items = ([{**e, "aliases": []} for e in group] for group in (people, places, items))
     pn = [p["name"] for p in people]
@@ -451,7 +451,7 @@ def _entity_name(session, etype: str, eid: int) -> str | None:
 class _ImportResolver:
     """The resolver as an import uses it. A chat store asks before accepting a
     near-match; an import's commit can't, so it is stricter:
-      - a vector-only lookalike is never merged (Canton is not Westland):
+      - a vector-only lookalike is never merged (Dalton is not Hartwell):
         it becomes a new entity;
       - an entity this same import created matches only by exact name or
         alias ("Discord" is not the "Discord bot" made two batches earlier).

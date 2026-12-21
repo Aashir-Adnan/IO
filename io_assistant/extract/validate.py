@@ -166,7 +166,7 @@ def enforce_task_cues(
                 rec.when_phrase = rec.when_phrase or rec.due_phrase
                 rec.due_phrase = None
             # a fact: drop a "today" etc. the user never said (an event keeps
-            # its implicit "now": "dinner with Nafay" happened today)
+            # its implicit "now": "dinner with Nadia" happened today)
             if (kind == "note" and not past and rec.when_phrase
                     and not _stated(rec.when_phrase, utterance)):
                 rec.when_phrase = None

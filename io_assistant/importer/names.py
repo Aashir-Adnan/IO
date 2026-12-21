@@ -2,8 +2,8 @@
 
 The model used to both FIND and TYPE names, and found a different set each
 run (the companies one run, none the next). Finding is a pattern job, so it
-is code: a proper name is a capitalised run ("Mehnaz Afzal", "Mutual of
-Omaha"), a model number ("ASUS TUF Dash F15", "512 GB SSD"), a quoted title,
+is code: a proper name is a capitalised run ("Maria Lopez", "Bank of
+Tulsa"), a model number ("ASUS TUF Dash F15", "512 GB SSD"), a quoted title,
 or a word after "named"/"called". The model only labels this fixed list
 (person / place / thing / organisation / other), so it can neither invent a
 name nor skip one.

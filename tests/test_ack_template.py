@@ -66,11 +66,11 @@ def test_plain_note_ack(db, config, fake_backend, monkeypatch):
 def test_event_ack_names_people_not_in_the_title(db, config, fake_backend, monkeypatch):
     from io_assistant.models_domain import ExtractedPerson
     o = _orch(db, config, fake_backend, monkeypatch, ExtractionResult(
-        people=[ExtractedPerson(name="Nafay", confidence=0.95)],
+        people=[ExtractedPerson(name="Nadia", confidence=0.95)],
         records=[ExtractedRecord(kind="event", title="dinner", when_phrase="yesterday",
-                                 people=["Nafay"], confidence=0.9)]))
-    res = o.handle("had dinner with Nafay yesterday", captured_at=NOW)
-    assert res.message == "Noted: dinner with Nafay, yesterday."
+                                 people=["Nadia"], confidence=0.9)]))
+    res = o.handle("had dinner with Nadia yesterday", captured_at=NOW)
+    assert res.message == "Noted: dinner with Nadia, yesterday."
 
 
 @requires_db

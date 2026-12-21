@@ -261,16 +261,16 @@ def test_paste_sections_carry_to_batch_lines(db):
 def test_verbatim_facts_from_paste():
     from io_assistant.importer.staging import verbatim_facts
     lines = [
-        {"text": "My name is Aashir Adnan.", "at": None, "section": "Identity and contact"},
-        {"text": "I joined Granjur Technologies in Lahore as a backend intern.", "at": None, "section": "Work history"},
-        {"text": "I had an interview with ML Stack Solutions.", "at": None, "section": "Job search"},
+        {"text": "My name is Alex Kim.", "at": None, "section": "Identity and contact"},
+        {"text": "I joined Acme Software in Lahore as a backend intern.", "at": None, "section": "Work history"},
+        {"text": "I had an interview with Lumen Stack Solutions.", "at": None, "section": "Job search"},
         {"text": "My laptop is an ASUS TUF Dash F15.", "at": None, "section": "Hardware and setup"},
-        {"text": "I made address labels for Mehnaz Afzal.", "at": None, "section": "People"},
+        {"text": "I made address labels for Maria Lopez.", "at": None, "section": "People"},
         {"text": "My sister Sara's birthday is 3 March.", "at": None, "section": "People"},
     ]
     ext = {
         "people": [{"name": n, "aliases": [], "confidence": 0.9} for n in
-                   ("Aashir Adnan", "ML Stack Solutions", "Mehnaz Afzal", "Sara")],
+                   ("Alex Kim", "Lumen Stack Solutions", "Maria Lopez", "Sara")],
         "places": [{"name": "Lahore", "aliases": [], "confidence": 0.9}],
         "items": [{"name": n, "aliases": [], "confidence": 0.9} for n in
                   ("ASUS TUF Dash F15", "laptop", "address labels")],
@@ -279,7 +279,7 @@ def test_verbatim_facts_from_paste():
         "records": [{"kind": "task", "title": "make address labels", "confidence": 0.9}],
     }
     out = verbatim_facts(ext, lines)
-    assert [p["name"] for p in out["people"]] == ["Mehnaz Afzal", "Sara"]
+    assert [p["name"] for p in out["people"]] == ["Maria Lopez", "Sara"]
     assert [i["name"] for i in out["items"]] == ["ASUS TUF Dash F15"]
     assert [o["name"] for o in out["occasions"]] == ["Sara's birthday"]
     recs = out["records"]
@@ -288,22 +288,22 @@ def test_verbatim_facts_from_paste():
     assert [r["domain"] for r in recs] == ["other", "job", "job", "home", "social", "social"]
     assert recs[1]["places"] == ["Lahore"]
     assert recs[3]["items"] == ["ASUS TUF Dash F15"]
-    assert recs[4]["people"] == ["Mehnaz Afzal"]
+    assert recs[4]["people"] == ["Maria Lopez"]
     assert recs[5]["people"] == ["Sara"] and recs[5]["occasions"] == ["Sara's birthday"]
 
 
 @requires_db
 def test_paste_job_commits_verbatim_facts(db, config):
     from io_assistant.importer.parsers import parse_text
-    job = create_job(db, parse_text("# People\nI made address labels for Mehnaz Afzal.\n"
-                                    "# Work history\nI left Granjur Technologies in September 2026."), "p")
-    backend = ScriptBackend([{"Mehnaz Afzal": "person", "Granjur Technologies": "organisation"}])
+    job = create_job(db, parse_text("# People\nI made address labels for Maria Lopez.\n"
+                                    "# Work history\nI left Acme Software in September 2026."), "p")
+    backend = ScriptBackend([{"Maria Lopez": "person", "Acme Software": "organisation"}])
     while (b := next_pending_batch(db, job.id)) is not None:
         run_batch(db, backend, job, b)
-    assert backend.calls == [("label", ("Mehnaz Afzal", "Granjur Technologies"))]   # no extract call
+    assert backend.calls == [("label", ("Maria Lopez", "Acme Software"))]   # no extract call
     p = preview(db, job, _resolver(db, config), confidence_gate=GATE)
     assert [f["title"] for f in p["groups"]["facts"]] == [
-        "I made address labels for Mehnaz Afzal.", "I left Granjur Technologies in September 2026."]
+        "I made address labels for Maria Lopez.", "I left Acme Software in September 2026."]
     assert all(f["checked"] for f in p["groups"]["facts"])
     commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
     rec = db.execute(select(m.Record).where(m.Record.title.like("I made address%"))).scalar_one()
@@ -313,22 +313,22 @@ def test_paste_job_commits_verbatim_facts(db, config):
 
 @requires_db
 def test_import_never_merges_lookalikes_it_created_itself(db, config):
-    """Canton must not become Westland (vector lookalike) and Discord must not
+    """Dalton must not become Hartwell (vector lookalike) and Discord must not
     become 'Discord bot' (fuzzy subset) inside one import."""
     from io_assistant.importer.parsers import parse_text
     vec = [1.0] + [0.0] * 767
-    emb = StubEmbedder({"Westland": vec, "Canton": vec})
+    emb = StubEmbedder({"Hartwell": vec, "Dalton": vec})
     filler = "".join(f"I like thing number {i}.\n" for i in range(18))
-    # 20 lines per batch: Westland + Discord bot land in batch 0, Canton + Discord in batch 1
-    job = create_job(db, parse_text("# Home\nI live in Westland.\nI built Discord Bot.\n" + filler
-                                    + "I used to live near Canton.\nI use Discord daily."), "p")
+    # 20 lines per batch: Hartwell + Discord bot land in batch 0, Dalton + Discord in batch 1
+    job = create_job(db, parse_text("# Home\nI live in Hartwell.\nI built Discord Bot.\n" + filler
+                                    + "I used to live near Dalton.\nI use Discord daily."), "p")
     assert job.total_batches == 2
-    backend = ScriptBackend([{"Westland": "place", "Discord Bot": "thing"},
-                             {"Canton": "place", "Discord": "thing"}])
+    backend = ScriptBackend([{"Hartwell": "place", "Discord Bot": "thing"},
+                             {"Dalton": "place", "Discord": "thing"}])
     while (b := next_pending_batch(db, job.id)) is not None:
         run_batch(db, backend, job, b)
     commit_job(db, job, emb, EntityResolver(db, emb, config.resolver), confidence_gate=GATE)
-    assert sorted(db.execute(select(m.Place.name)).scalars()) == ["Canton", "Westland"]
+    assert sorted(db.execute(select(m.Place.name)).scalars()) == ["Dalton", "Hartwell"]
     assert sorted(db.execute(select(m.Item.name)).scalars()) == ["Discord", "Discord Bot"]
 
 
@@ -337,9 +337,9 @@ def test_import_still_matches_what_io_already_knew(db, config):
     from io_assistant.importer.parsers import parse_text
     persist_store(db, StubEmbedder(), _resolver(db, config), utterance_text="x", source="text",
                   captured_at=T, now=T, confidence_gate=GATE,
-                  extraction=ExtractionResult(places=[ExtractedPlace(name="Westland", confidence=1)]))
-    job = create_job(db, parse_text("# Home\nI live in Westland."), "p")
-    backend = ScriptBackend([{"Westland": "place"}])
+                  extraction=ExtractionResult(places=[ExtractedPlace(name="Hartwell", confidence=1)]))
+    job = create_job(db, parse_text("# Home\nI live in Hartwell."), "p")
+    backend = ScriptBackend([{"Hartwell": "place"}])
     while (b := next_pending_batch(db, job.id)) is not None:
         run_batch(db, backend, job, b)
     commit_job(db, job, StubEmbedder(), _resolver(db, config), confidence_gate=GATE)
@@ -347,31 +347,31 @@ def test_import_still_matches_what_io_already_knew(db, config):
 
 
 def test_verbatim_facts_drop_model_aliases():
-    """'Westland' with alias 'Canton' would merge two towns: aliases are an
+    """'Hartwell' with alias 'Dalton' would merge two towns: aliases are an
     identity call, and the model doesn't make those."""
     from io_assistant.importer.staging import verbatim_facts
-    lines = [{"text": "I live in Westland, and used to be near Canton.", "at": None, "section": "Home"}]
-    ext = {"places": [{"name": "Westland", "aliases": ["Canton"], "confidence": 0.9},
-                      {"name": "Canton", "aliases": [], "confidence": 0.9}],
+    lines = [{"text": "I live in Hartwell, and used to be near Dalton.", "at": None, "section": "Home"}]
+    ext = {"places": [{"name": "Hartwell", "aliases": ["Dalton"], "confidence": 0.9},
+                      {"name": "Dalton", "aliases": [], "confidence": 0.9}],
            "people": [{"name": "Sara", "aliases": ["Sis"], "confidence": 0.9}],
            "items": [{"name": "TUF Dash", "aliases": ["laptop"], "confidence": 0.9}]}
     out = verbatim_facts(ext, lines)
     assert all(e["aliases"] == [] for k in ("places", "people", "items") for e in out[k])
-    assert out["records"][0]["places"] == ["Westland", "Canton"]
+    assert out["records"][0]["places"] == ["Hartwell", "Dalton"]
 
 
 @requires_db
 def test_paste_labels_decide_the_entity_type_and_drop_the_rest(db, config):
     from io_assistant.importer.parsers import parse_text
-    job = create_job(db, parse_text("# People\nI made labels for Mehnaz Afzal in Canton.\n"
+    job = create_job(db, parse_text("# People\nI made labels for Maria Lopez in Dalton.\n"
                                     "# Setup\nMy laptop runs Arch Linux, bought at Micro Center with Python."), "p")
-    backend = ScriptBackend([{"Mehnaz Afzal": "person", "Canton": "place", "Arch Linux": "thing",
+    backend = ScriptBackend([{"Maria Lopez": "person", "Dalton": "place", "Arch Linux": "thing",
                               "Micro Center": "organisation", "Python": "other"}])
     while (b := next_pending_batch(db, job.id)) is not None:
         run_batch(db, backend, job, b)
     p = preview(db, job, _resolver(db, config), confidence_gate=GATE)
     names = {g: [x["name"] for x in p["groups"][g]] for g in ("people", "places", "items")}
-    assert names == {"people": ["Mehnaz Afzal"], "places": ["Canton"], "items": ["Arch Linux"]}
+    assert names == {"people": ["Maria Lopez"], "places": ["Dalton"], "items": ["Arch Linux"]}
 
 
 @requires_db
@@ -379,19 +379,19 @@ def test_names_io_already_knows_keep_their_type_without_the_model(db, config):
     from io_assistant.importer.parsers import parse_text
     persist_store(db, StubEmbedder(), _resolver(db, config), utterance_text="x", source="text",
                   captured_at=T, now=T, confidence_gate=GATE,
-                  extraction=ExtractionResult(places=[ExtractedPlace(name="Canton", confidence=1)]))
-    job = create_job(db, parse_text("# Home\nI used to live near Canton with Sara."), "p")
-    backend = ScriptBackend([{"Sara": "person", "Canton": "thing"}])
+                  extraction=ExtractionResult(places=[ExtractedPlace(name="Dalton", confidence=1)]))
+    job = create_job(db, parse_text("# Home\nI used to live near Dalton with Sara."), "p")
+    backend = ScriptBackend([{"Sara": "person", "Dalton": "thing"}])
     while (b := next_pending_batch(db, job.id)) is not None:
         run_batch(db, backend, job, b)
-    assert backend.calls == [("label", ("Sara",))]          # Canton never asked
+    assert backend.calls == [("label", ("Sara",))]          # Dalton never asked
     p = preview(db, job, _resolver(db, config), confidence_gate=GATE)
-    assert [x["name"] for x in p["groups"]["places"]] == ["Canton"]
+    assert [x["name"] for x in p["groups"]["places"]] == ["Dalton"]
 
 
 def test_own_name_spelled_as_a_handle_is_not_a_person():
     from io_assistant.importer.staging import verbatim_facts
-    lines = [{"text": "My name is Aashir Adnan.", "at": None, "section": ""},
-             {"text": "My GitHub username is Aashir-Adnan.", "at": None, "section": ""}]
-    out = verbatim_facts({"people": [{"name": "Aashir-Adnan", "aliases": []}]}, lines)
+    lines = [{"text": "My name is Alex Kim.", "at": None, "section": ""},
+             {"text": "My GitHub username is Alex-Kim.", "at": None, "section": ""}]
+    out = verbatim_facts({"people": [{"name": "Alex-Kim", "aliases": []}]}, lines)
     assert out["people"] == []
