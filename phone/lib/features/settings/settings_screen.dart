@@ -12,9 +12,12 @@ class SettingsScreen extends StatelessWidget {
   /// The optional desktop that answers web questions; hidden when null.
   final HomeServerStore? home;
   final Future<String> Function()? homeCheck;
+
+  /// Shows the first-run intro again; the tile is hidden when null.
+  final VoidCallback? onReplayIntro;
   const SettingsScreen(
       {super.key, required this.store, required this.sync, required this.onKeyRemoved,
-      this.home, this.homeCheck});
+      this.home, this.homeCheck, this.onReplayIntro});
 
   Future<void> _remove(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -63,6 +66,14 @@ class SettingsScreen extends StatelessWidget {
             title: Text('Your memories live on this device'),
             subtitle: Text('Sync copies them to your own Google Drive, never anywhere else.'),
           ),
+          if (onReplayIntro != null)
+            ListTile(
+              key: const Key('replay-intro'),
+              leading: const Icon(Icons.replay),
+              title: const Text('Replay intro'),
+              subtitle: const Text('The short tour from the first launch.'),
+              onTap: onReplayIntro,
+            ),
         ],
       ),
     );

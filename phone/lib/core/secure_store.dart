@@ -28,6 +28,10 @@ class SecureStore {
   final KeyValueStore _kv;
   SecureStore([KeyValueStore? kv]) : _kv = kv ?? PlatformKeyValueStore();
 
+  /// The underlying store, for other small flags kept beside the key
+  /// (e.g. IntroStore). They never read or write the key itself.
+  KeyValueStore get kv => _kv;
+
   Future<void> setApiKey(String key) => _kv.write(key: _apiKeyName, value: key);
   Future<String?> getApiKey() => _kv.read(key: _apiKeyName);
   Future<void> clearApiKey() => _kv.write(key: _apiKeyName, value: null);
