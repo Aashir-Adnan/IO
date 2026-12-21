@@ -2,6 +2,7 @@ import { icon } from "../vendor/icons.js";
 import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
+import { mountPair } from "./pair.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -83,6 +84,7 @@ function mountUpdates(box, ctx) {
 
 // The single "other place" in the app: window prefs + folder management.
 export function Settings(el, scrim, ctx) {
+  let unpair = null;                  // hides a showing pairing QR on close
   function render() {
     const s = ctx.store.get();
     el.innerHTML = `
@@ -109,6 +111,10 @@ export function Settings(el, scrim, ctx) {
         <section class="settings-sec">
           <div class="settings-sec-h">Account &amp; sync</div>
           <div class="settings-account"></div>
+        </section>
+        <section class="settings-sec">
+          <div class="settings-sec-h">Pair phone</div>
+          <div class="settings-pair"></div>
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Updates</div>
@@ -144,6 +150,7 @@ export function Settings(el, scrim, ctx) {
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);
+    unpair = mountPair(el.querySelector(".settings-pair"), ctx);
   }
 
   function open() {
@@ -153,6 +160,7 @@ export function Settings(el, scrim, ctx) {
     requestAnimationFrame(() => el.classList.add("in"));
   }
   function close() {
+    if (unpair) { unpair(); unpair = null; }
     el.classList.remove("in");
     scrim.hidden = true;
     setTimeout(() => { el.hidden = true; }, 180);

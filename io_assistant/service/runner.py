@@ -122,10 +122,43 @@ def error_dialog(message: str) -> None:
         print(message)
 
 
+def bind_sockets(config: Config) -> list | None:
+    """Sockets for `host` plus the phone-pairing `remote_host` (only with a
+    token; see pairing.listen_addresses). None = the single-host default, left to
+    uvicorn exactly as before. A remote address that can't be bound (Tailscale
+    down, the IP changed) is skipped: IO still starts, on loopback only."""
+    import socket
+
+    from io_assistant.service.pairing import listen_addresses
+
+    hosts = listen_addresses(config)
+    if len(hosts) == 1:
+        return None
+    socks = []
+    for i, h in enumerate(hosts):
+        s = socket.socket(socket.AF_INET6 if ":" in h else socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((h, config.service.port))
+        except OSError:
+            s.close()
+            if i == 0:
+                raise
+            print(f"io: couldn't listen on {h}:{config.service.port}; phone access is off this run")
+            continue
+        s.set_inheritable(True)
+        socks.append(s)
+    return socks
+
+
 def run_service(config: Config, *, block: bool = True):
+    app = create_app(config)
+    socks = bind_sockets(config)
+    if socks is not None:
+        app.state.listening = [s.getsockname()[0] for s in socks]
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(config),
+            app,
             host=config.service.host,
             port=config.service.port,
             log_level="warning",
@@ -136,10 +169,10 @@ def run_service(config: Config, *, block: bool = True):
         )
     )
     if block:
-        server.run()
+        server.run(sockets=socks)
         return None
 
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, kwargs={"sockets": socks}, daemon=True)
     thread.start()
     base = f"http://{config.service.host}:{config.service.port}"
     for _ in range(100):

@@ -47,6 +47,11 @@ class ServiceConfig(BaseModel):
     # own devices — the phone app — call this service. See
     # rules/local-first.md case 11.
     remote_token: str = ""
+    # An extra address to listen on besides `host` (e.g. your Tailscale IP),
+    # so the desktop window stays on loopback while the phone reaches this one.
+    # Bound only when remote_token is set. Settings → Pair phone writes both to
+    # config.local.toml.
+    remote_host: str = ""
 
 class VoiceConfig(BaseModel):
     tts_voice: str = "en_US-hfc_female-medium"

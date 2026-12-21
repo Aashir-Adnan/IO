@@ -63,17 +63,12 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="io", version="0.1.0")
 
-    token = config.service.remote_token
+    # Phone pairing + the remote-token check (http AND websocket routes; the
+    # desktop window on loopback is exempt). See service/pairing.py.
+    from io_assistant.service import pairing
 
-    @app.middleware("http")
-    async def _remote_auth(request, call_next):
-        # "" (default): no check at all, unchanged from before this existed.
-        # Set: every route but /health needs `Authorization: Bearer <token>` —
-        # applied once here so a new endpoint can't be added later and forget it.
-        if token and request.url.path != "/health":
-            if request.headers.get("authorization") != f"Bearer {token}":
-                return JSONResponse({"detail": "unauthorized"}, status_code=401)
-        return await call_next(request)
+    app.add_middleware(pairing.RemoteAuth, state=app.state)
+    pairing.register(app, config)
 
     eng = engine if engine is not None else make_engine(config.database_url)
     factory = make_session_factory(eng)
