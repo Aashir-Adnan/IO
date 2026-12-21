@@ -567,6 +567,28 @@ def create_app(
 
         stoppers.append(sync.stop)   # stopped together at shutdown
 
+    # ── Claude Code handoff (off unless [coding].enabled): job state for the
+    # chat card. Starting / merging happens in chat (coding/turn.py).
+    @app.get("/coding/jobs")
+    def coding_jobs():
+        mgr = getattr(orchestrator, "coding", None)
+        return [j.snapshot() for j in mgr.jobs()] if mgr is not None else []
+
+    @app.get("/coding/jobs/{job_id}")
+    def coding_job(job_id: str):
+        mgr = getattr(orchestrator, "coding", None)
+        job = mgr.get(job_id) if mgr is not None else None
+        if job is None:
+            raise HTTPException(status_code=404, detail="no such handoff")
+        return job.snapshot()
+
+    @app.post("/coding/jobs/{job_id}/cancel")
+    def coding_cancel(job_id: str):
+        mgr = getattr(orchestrator, "coding", None)
+        if mgr is None or mgr.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="no such handoff")
+        return {"cancelled": mgr.cancel(job_id)}
+
     # ── Import: ChatGPT / Claude / Gemini exports (Account → Import)
     from io_assistant.service import imports as _imports
 
