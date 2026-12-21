@@ -349,6 +349,11 @@ function renderAssistant(thread, frame, ctx, after) {
         };
       });
       bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
+    } else if (frame.intent === "coding" && frame.gate_kind === "merge") {
+      // a local merge of the handoff branch; never pushed
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Merge</button><button class="btn" data-deny>Don't merge</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     } else if (frame.intent === "agent") {
       // the agent paused for a per-folder grant: answer it either way
       bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from io_assistant.resolve.dates import to_local
 
-Intent = Literal["store", "query", "file", "agent", "mail", "unknown"]
+Intent = Literal["store", "query", "file", "agent", "mail", "coding", "unknown"]
 AnswerShape = Literal["text", "markdown", "diagram"]
 Domain = Literal[
     "social", "job", "home", "health", "finance", "learning", "errand", "other"
@@ -220,9 +220,19 @@ class GalaxyThemeCard(BaseModel):
     theme: dict
 
 
+class CodingCard(BaseModel):
+    """A Claude Code handoff. The UI polls GET /coding/jobs/{job_id} for its
+    live state (step, files, elapsed, diff stat); the card only names it."""
+    type: Literal["coding"] = "coding"
+    job_id: str
+    project: str
+    branch: str
+    work: str
+
+
 Card = (
     RecordCard | TaskListCard | CollectionCard | SourcesCard | FilesCard
-    | GalleryCard | WebCard | GalaxyThemeCard
+    | GalleryCard | WebCard | GalaxyThemeCard | CodingCard
 )
 
 

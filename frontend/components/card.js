@@ -49,6 +49,7 @@ export function renderCard(card, ctx) {
     };
     return el;
   }
+  if (card.type === "coding") return codingCard(card, ctx, el);
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
     const start = when(card.when || card.due);
@@ -143,6 +144,43 @@ export function renderCard(card, ctx) {
       el.appendChild(row);
     }
   }
+  return el;
+}
+
+// A Claude Code handoff: polls the service while the job runs.
+function codingCard(card, ctx, el) {
+  el.classList.add("card-coding");
+  el.innerHTML = `
+    <div class="cd-h"><b>${escape(card.project)}</b><span class="cd-branch">${escape(card.branch)}</span><span class="cd-st"></span></div>
+    <div class="cd-step"></div>
+    <div class="cd-files"></div>
+    <pre class="cd-diff" hidden></pre>
+    <div class="cd-sum"></div>
+    <div class="cd-act"><button class="btn cd-cancel">Cancel</button></div>`;
+  const q = (c) => el.querySelector(c);
+  const fmt = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s` : `${Math.floor(s)}s`);
+  let timer = null;
+  const paint = (s) => {
+    const live = s.status === "running";
+    q(".cd-st").textContent = live ? `working · ${fmt(s.elapsed_s)}` : `${s.status} · ${fmt(s.elapsed_s)}`;
+    q(".cd-step").textContent = live ? s.step : "";
+    q(".cd-step").hidden = !live;
+    q(".cd-files").textContent = s.files_touched.length ? "Changed: " + s.files_touched.join(", ") : "";
+    q(".cd-cancel").hidden = !live;
+    if (!live) {
+      q(".cd-sum").textContent = s.summary || "";
+      if (s.diff && s.diff.text) { q(".cd-diff").textContent = s.diff.text; q(".cd-diff").hidden = false; }
+      if (timer) { clearInterval(timer); timer = null; }
+    }
+  };
+  const tick = async () => {
+    if (!el.isConnected && timer) { clearInterval(timer); timer = null; return; }
+    try { paint(await ctx.api.codingJob(card.job_id)); }
+    catch { q(".cd-st").textContent = "no longer tracked"; if (timer) { clearInterval(timer); timer = null; } }
+  };
+  q(".cd-cancel").onclick = async () => { try { await ctx.api.codingCancel(card.job_id); tick(); } catch { /* ignore */ } };
+  if (ctx && ctx.api) { tick(); timer = setInterval(tick, 2000); }
+  else q(".cd-act").hidden = true;
   return el;
 }
 

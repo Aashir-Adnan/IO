@@ -100,6 +100,8 @@ export function Api(base = "") {
     },
     async weatherSearch(q) { return j(await fetch(`${b}/weather/search?q=` + encodeURIComponent(q))); },
     async weather(lat, lon) { return j(await fetch(`${b}/weather?lat=${lat}&lon=${lon}`)); },
+    async codingJob(id) { return j(await fetch(`${b}/coding/jobs/${encodeURIComponent(id)}`)); },
+    async codingCancel(id) { return j(await fetch(`${b}/coding/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" })); },
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
     async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
