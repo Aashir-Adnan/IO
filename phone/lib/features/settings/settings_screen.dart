@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/home_server.dart';
+import '../pair/pair_screen.dart';
 import '../../core/secure_store.dart';
 import '../../sync/sync_manager.dart';
 import 'sync_message.dart';
@@ -12,9 +13,12 @@ class SettingsScreen extends StatelessWidget {
   /// The optional desktop that answers web questions; hidden when null.
   final HomeServerStore? home;
   final Future<String> Function()? homeCheck;
+
+  /// Shows the first-run intro again; the tile is hidden when null.
+  final VoidCallback? onReplayIntro;
   const SettingsScreen(
       {super.key, required this.store, required this.sync, required this.onKeyRemoved,
-      this.home, this.homeCheck});
+      this.home, this.homeCheck, this.onReplayIntro});
 
   Future<void> _remove(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -63,6 +67,14 @@ class SettingsScreen extends StatelessWidget {
             title: Text('Your memories live on this device'),
             subtitle: Text('Sync copies them to your own Google Drive, never anywhere else.'),
           ),
+          if (onReplayIntro != null)
+            ListTile(
+              key: const Key('replay-intro'),
+              leading: const Icon(Icons.replay),
+              title: const Text('Replay intro'),
+              subtitle: const Text('The short tour from the first launch.'),
+              onTap: onReplayIntro,
+            ),
         ],
       ),
     );
@@ -176,6 +188,21 @@ class _HomeSectionState extends State<_HomeSection> {
     });
   }
 
+  Future<void> _scan() async {
+    final check = widget.check;
+    if (check == null) return;
+    final paired = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (ctx) => PairScreen(home: widget.home, check: check,
+            onManual: () => Navigator.of(ctx).pop(false))));
+    final h = await widget.home.load();
+    if (!mounted) return;
+    setState(() {
+      _url.text = h?.baseUrl ?? '';
+      _token.text = h?.token ?? '';
+      if (paired == true) _status = 'Paired with your desktop.';
+    });
+  }
+
   Future<void> _test() async {
     await _save();
     if (!mounted) return;
@@ -196,6 +223,14 @@ class _HomeSectionState extends State<_HomeSection> {
           const Text('Your own desktop IO, over Tailscale. Used only for news and facts '
               'about the outside world, or when you say "search the web for ...".'),
           const SizedBox(height: 8),
+          if (widget.check != null)
+            FilledButton.icon(
+                key: const Key('home-scan'),
+                onPressed: _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Scan desktop QR')),
+          const SizedBox(height: 4),
+          const Text('Or enter them yourself:'),
           TextField(
               key: const Key('home-url'),
               controller: _url,

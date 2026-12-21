@@ -100,6 +100,9 @@ class HomeWebClient implements WebClient {
   @override
   Future<bool> isConfigured() async => await _home() != null;
 
+  /// What [check] says on success (PairScreen compares against it).
+  static const connected = 'Connected to your desktop.';
+
   Map<String, String> _auth(HomeServer h) => {'authorization': 'Bearer ${h.token}'};
 
   @override
@@ -151,7 +154,7 @@ class HomeWebClient implements WebClient {
           .timeout(const Duration(seconds: 10));
       if (authed.statusCode == 401) return "Reached your desktop, but the token doesn't match.";
       if (authed.statusCode != 200) return 'Reached your desktop, but it returned HTTP ${authed.statusCode}.';
-      return 'Connected to your desktop.';
+      return connected;
     } on http.ClientException {
       return _unreachable;
     } on SocketException {

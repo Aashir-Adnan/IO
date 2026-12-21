@@ -1,0 +1,145 @@
+# Build IO's installers and publish a GitHub Release.
+#
+#   tag push v*        build Linux + Windows, smoke-test the Linux install,
+#                      create the Release (pre-release when the tag has a "-",
+#                      e.g. v0.1.0-rc1) with latest.json + SHA256SUMS
+#   workflow_dispatch  build + smoke test only (artifacts on the run, no Release)
+#   pull request       same, when packaging/ or this workflow changes
+#
+# Recipe: .claude/skills/cut-release.md
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp the test build with"
+        default: "0.0.0-dev"
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.13"   # the uv bundled into the installers
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"
+          else v="${{ github.event.inputs.version || '0.0.0-dev' }}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    runs-on: ubuntu-22.04   # oldest supported glibc for the bundled uv
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IO_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Check the installer scripts parse
+        run: |
+          for f in packaging/linux/*.sh; do bash -n "$f"; done
+          sh -n packaging/linux/run-header.sh
+      - name: Build
+        run: packaging/linux/build.sh "$VERSION" dist
+      - name: Smoke test - install into a clean HOME, import the app
+        run: |
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          sh "dist/IO-$VERSION-linux-x86_64.run" --yes --skip-deps
+          P="$HOME/.local/share/io-app"
+          test -x "$HOME/.local/bin/io-desktop"
+          test -f "$HOME/.local/share/applications/io.desktop"
+          cd "$P" && .venv/bin/python -c "import io_assistant.cli, io_assistant.service.app, webview; from io_assistant.updates.release import read_install, install_root; i = read_install(install_root()); assert i.version == '$VERSION', i; print('installed', i)"
+          bash "$P/uninstall.sh" --yes
+          test ! -e "$P"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/IO-*.run
+            dist/IO-*.tar.gz
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IO_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Check the PowerShell scripts parse
+        shell: powershell   # Windows PowerShell 5.1, what users have
+        run: |
+          foreach ($f in Get-ChildItem packaging\windows\*.ps1) {
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs) | Out-Null
+            if ($errs) { $errs | Format-List; throw "parse errors in $($f.Name)" }
+          }
+      - name: Stage + compile
+        shell: powershell
+        run: packaging\windows\stage.ps1 -Version $env:VERSION -Compile
+      - name: Smoke test - Python environment from the staged files
+        shell: powershell
+        run: |
+          # absolute paths: uv resolves a relative UV_PROJECT_ENVIRONMENT against
+          # the project, and PowerShell won't run ".venv\..." without ".\"
+          $stage = (Resolve-Path build\windows\stage).Path
+          $env:UV_PYTHON_INSTALL_DIR = "$env:RUNNER_TEMP\py"
+          $env:UV_PYTHON_PREFERENCE = "only-managed"
+          $env:UV_PROJECT_ENVIRONMENT = "$stage\.venv"
+          & "$stage\bin\uv.exe" sync --frozen --no-dev --python 3.12 --project $stage
+          if ($LASTEXITCODE -ne 0) { throw "uv sync failed" }
+          Push-Location $stage
+          & "$stage\.venv\Scripts\python.exe" -c "import io_assistant.cli, io_assistant.service.app, webview; print('ok')"
+          if ($LASTEXITCODE -ne 0) { throw "import failed" }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/IO-*-setup.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Manifest + checksums
+        run: python3 packaging/make_manifest.py dist "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+      - name: Create the Release
+        run: |
+          pre=""; [[ "$VERSION" == *-* ]] && pre="--prerelease"
+          gh release create "$GITHUB_REF_NAME" $pre --verify-tag \
+            --title "IO $VERSION" --generate-notes \
+            dist/IO-* dist/latest.json dist/SHA256SUMS

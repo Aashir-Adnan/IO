@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import secrets
 import sys
@@ -48,7 +49,13 @@ from io_assistant.service.panels import (
     entity_panel, record_brief, records_list, standby_panel,
 )
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
+from io_assistant.service import ui_prefs
+from io_assistant.service.ui_prefs import UiPrefs
 from io_assistant.widgets.store import WidgetsDoc
+from io_assistant.galaxy.themes import Theme, ThemeStore
+from io_assistant.resolve.dates import local_now as _local_now
+
+log = logging.getLogger(__name__)
 
 __all__ = ["create_app"]
 
@@ -60,20 +67,29 @@ def create_app(
     engine=None,
     conversations: ConversationStore | None = None,
     voice=None,
+    import_backend=None,
 ) -> FastAPI:
     app = FastAPI(title="io", version="0.1.0")
 
-    token = config.service.remote_token
+    # Background workers register their stop() here; one shutdown hook stops
+    # them all at once against a shared deadline (lifecycle.stop_concurrently)
+    # instead of each joining its own 2 s timeout in turn.
+    stoppers: list = []
+    app.state.stoppers = stoppers
 
-    @app.middleware("http")
-    async def _remote_auth(request, call_next):
-        # "" (default): no check at all, unchanged from before this existed.
-        # Set: every route but /health needs `Authorization: Bearer <token>` —
-        # applied once here so a new endpoint can't be added later and forget it.
-        if token and request.url.path != "/health":
-            if request.headers.get("authorization") != f"Bearer {token}":
-                return JSONResponse({"detail": "unauthorized"}, status_code=401)
-        return await call_next(request)
+    @app.on_event("shutdown")
+    def _stop_workers():
+        from io_assistant.service.lifecycle import stop_concurrently
+
+        stop_concurrently(stoppers, timeout=2.0)
+
+
+    # Phone pairing + the remote-token check (http AND websocket routes; the
+    # desktop window on loopback is exempt). See service/pairing.py.
+    from io_assistant.service import pairing
+
+    app.add_middleware(pairing.RemoteAuth, state=app.state)
+    pairing.register(app, config)
 
     eng = engine if engine is not None else make_engine(config.database_url)
     factory = make_session_factory(eng)
@@ -88,6 +104,10 @@ def create_app(
     app.state.voice = voice or VoiceModels(config)
     app.state.pending: dict[str, PendingStore | PendingComplete] = {}
     app.state.recall_ms = 0
+    from io_assistant.importer.worker import TurnGate
+
+    # chat turns in flight; the import worker waits for them (resource budget)
+    app.state.turn_gate = TurnGate()
 
     def _run(body: UtteranceIn, on_progress=None) -> TurnResponse:
         import time
@@ -96,7 +116,8 @@ def create_app(
         if body.confirm_token:
             pending = app.state.pending.pop(body.confirm_token, None)
 
-        conv_id = body.conversation_id or store.ensure_active()
+        # no id: continue only a conversation active in the last 30 min
+        conv_id = body.conversation_id or store.ensure_active(idle_min=30)
         # A gated store replays its own text; a gated completion needs the
         # reply the user just typed ("the first one").
         text_arg = body.text or getattr(pending, "text", "")
@@ -105,14 +126,15 @@ def create_app(
         history = format_context(store.recent_turns(conv_id))
 
         t0 = time.perf_counter()
-        if pending is not None:
-            result = orchestrator.handle(text_arg, pending=pending,
-                                         history=history, on_progress=on_progress)
-        else:
-            result = orchestrator.handle(
-                body.text, source=body.source, history=history,
-                on_progress=on_progress,
-            )
+        with app.state.turn_gate.busy():
+            if pending is not None:
+                result = orchestrator.handle(text_arg, pending=pending,
+                                             history=history, on_progress=on_progress)
+            else:
+                result = orchestrator.handle(
+                    body.text, source=body.source, history=history,
+                    on_progress=on_progress,
+                )
         if result.intent == "query":
             ms = int((time.perf_counter() - t0) * 1000)
             prev = app.state.recall_ms
@@ -138,7 +160,9 @@ def create_app(
             shape=result.shape,
             cards=[c.model_dump(mode="json") for c in result.cards],
             pending_token=token,
+            gate_kind=result.gate_kind if token else None,
             conversation_id=conv_id,
+            conversation_title=store.title(conv_id),
             message_id=msg_id,
         )
 
@@ -252,7 +276,7 @@ def create_app(
 
     @app.post("/conversation", response_model=NewConversationOut)
     def conversation_new():
-        return NewConversationOut(conversation_id=store.create())
+        return NewConversationOut(conversation_id=store.fresh())
 
     @app.get("/conversation", response_model=ConversationOut)
     def conversation_get(id: int | None = None, before: int | None = None):
@@ -329,18 +353,19 @@ def create_app(
 
                 from io_assistant.tasks.complete import set_record_status
                 set_record_status(s, row, body.status or "open",
-                                  _dt.datetime.now(_dt.timezone.utc))
+                                  _local_now())
             if body.when_phrase is not None:
                 import datetime as _dt
                 from io_assistant.resolve.dates import ground
-                res = ground(body.when_phrase or None, _dt.datetime.now(_dt.timezone.utc))
+                res = ground(body.when_phrase or None, _local_now())
                 if body.when_phrase.strip() == "":
-                    row.occurred_at = row.due_at = None
+                    row.occurred_at = row.due_at = row.ends_at = None
                 elif res.ok and res.value is not None:
                     if row.due_at and not row.occurred_at:
                         row.due_at = res.value
                     else:
                         row.occurred_at = res.value
+                    row.ends_at = res.end
                 else:
                     raise HTTPException(status_code=422, detail=f"couldn't read the date '{body.when_phrase}'")
             s.flush()
@@ -382,14 +407,17 @@ def create_app(
             raise HTTPException(status_code=400, detail="kind must be 'news' or 'fact'")
         import datetime as _dt
 
-        from io_assistant.web.answer import WebAnswerer
+        from io_assistant.web.answer import WEB_DOWN, WebAnswerer, WebUnavailable
 
         answerer = getattr(app.state, "web_answerer", None)
         if answerer is None:
             answerer = WebAnswerer(config, orchestrator._backend)
             app.state.web_answerer = answerer
         with factory() as s:
-            ans = answerer.answer(s, q, kind=kind, now=_dt.datetime.now(_dt.timezone.utc))
+            try:
+                ans = answerer.answer(s, q, kind=kind, now=_local_now())
+            except WebUnavailable:
+                raise HTTPException(status_code=503, detail=WEB_DOWN) from None
             s.commit()
         if ans is None:
             raise HTTPException(status_code=502, detail="no web answer available")
@@ -404,9 +432,7 @@ def create_app(
         tp.start()
         app.state.tracker_poller = tp
 
-        @app.on_event("shutdown")
-        def _stop_poller():
-            tp.stop()
+        stoppers.append(tp.stop)   # stopped together at shutdown
 
     from io_assistant.backend.backfill import EmbeddingBackfiller
 
@@ -419,23 +445,22 @@ def create_app(
         backfiller.start()
         app.state.backfiller = backfiller
 
-        @app.on_event("shutdown")
-        def _stop_backfiller():
-            backfiller.stop()
+        stoppers.append(backfiller.stop)   # stopped together at shutdown
 
-    from io_assistant.updates.apply import UpdateChecker, spawn_update
+    from io_assistant.updates.apply import spawn_update
+    from io_assistant.updates.release import ReleaseError, apply_release, make_updater
 
-    updater = UpdateChecker(config)
+    # an installed build (install.json) updates from Releases, a checkout from git
+    updater = make_updater(config)
     app.state.updater = updater
     app.state.spawn_update = spawn_update
+    app.state.apply_release = apply_release
     app.state.exit_fn = lambda: threading.Timer(1.0, os._exit, [0]).start()
     # background git fetch only in production (create_app owns its engine)
     if engine is None and config.updates.enabled:
         updater.start()
 
-        @app.on_event("shutdown")
-        def _stop_updater():
-            updater.stop()
+        stoppers.append(updater.stop)   # stopped together at shutdown
 
     from io_assistant.widgets import store as widget_store
 
@@ -449,6 +474,40 @@ def create_app(
     def widgets_put(doc: WidgetsDoc):
         widget_store.save(app.state.widgets_path, doc)
         return {"ok": True}
+
+    # --- small per-device UI flags (first-run tour) ---
+    app.state.ui_prefs_path = ui_prefs.default_path(config.ui.prefs_path)
+
+    @app.get("/ui/prefs")
+    def ui_prefs_get():
+        return ui_prefs.load(app.state.ui_prefs_path)
+
+    @app.put("/ui/prefs")
+    def ui_prefs_put(prefs: UiPrefs):
+        return ui_prefs.save(app.state.ui_prefs_path, prefs.model_dump())
+
+    # --- galaxy map: everything IO knows, as planets (read-only) + themes ---
+    from io_assistant.galaxy.build import build_galaxy
+
+    app.state.galaxy_themes = ThemeStore(config.ui.galaxy_themes)
+
+    @app.get("/galaxy")
+    def galaxy_get():
+        with factory() as s:
+            return build_galaxy(s, themes=app.state.galaxy_themes)
+
+    @app.put("/galaxy/theme/{planet_id:path}")
+    def galaxy_theme_put(planet_id: str, theme: Theme):
+        try:
+            saved = app.state.galaxy_themes.put(planet_id, theme.model_dump())
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {"planet": planet_id, "theme": saved}
+
+    @app.delete("/galaxy/theme/{planet_id:path}")
+    def galaxy_theme_delete(planet_id: str):
+        app.state.galaxy_themes.reset(planet_id)
+        return {"planet": planet_id, "reset": True}
 
     from io_assistant.widgets.weather import WeatherClient
 
@@ -472,6 +531,10 @@ def create_app(
     from io_assistant.widgets.gmail import GmailConnector
 
     app.state.gmail = GmailConnector(config)
+    try:
+        orchestrator.mail = app.state.gmail      # chat mail (mail/turn.py)
+    except AttributeError:
+        pass                                     # a test stand-in orchestrator
 
     @app.get("/gmail")
     def gmail_status():
@@ -497,14 +560,14 @@ def create_app(
         import datetime as _dt
 
         with factory() as s:
-            return pending_tasks(s, _dt.datetime.now(_dt.timezone.utc), limit=max(1, min(limit, 200)))
+            return pending_tasks(s, _local_now(), limit=max(1, min(limit, 200)))
 
     @app.get("/alerts")
     def alerts_list():
         import datetime as _dt
 
         with factory() as s:
-            return widget_alerts(s, _dt.datetime.now(_dt.timezone.utc))
+            return widget_alerts(s, _local_now())
 
     from io_assistant.sync.manager import SyncManager
 
@@ -514,9 +577,37 @@ def create_app(
     if engine is None and config.sync.enabled:
         sync.start()
 
-        @app.on_event("shutdown")
-        def _stop_sync():
-            sync.stop()
+        stoppers.append(sync.stop)   # stopped together at shutdown
+
+    # ── Claude Code handoff (off unless [coding].enabled): job state for the
+    # chat card. Starting / merging happens in chat (coding/turn.py).
+    @app.get("/coding/jobs")
+    def coding_jobs():
+        mgr = getattr(orchestrator, "coding", None)
+        return [j.snapshot() for j in mgr.jobs()] if mgr is not None else []
+
+    @app.get("/coding/jobs/{job_id}")
+    def coding_job(job_id: str):
+        mgr = getattr(orchestrator, "coding", None)
+        job = mgr.get(job_id) if mgr is not None else None
+        if job is None:
+            raise HTTPException(status_code=404, detail="no such handoff")
+        return job.snapshot()
+
+    @app.post("/coding/jobs/{job_id}/cancel")
+    def coding_cancel(job_id: str):
+        mgr = getattr(orchestrator, "coding", None)
+        if mgr is None or mgr.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="no such handoff")
+        return {"cancelled": mgr.cancel(job_id)}
+
+    # ── Import: ChatGPT / Claude / Gemini exports (Account → Import)
+    from io_assistant.service import imports as _imports
+
+    # the worker thread only in production (create_app owns its engine)
+    _imports.register(app, factory, orchestrator, config,
+                      gate=app.state.turn_gate, start=engine is None,
+                      backend=import_backend)
 
     @app.get("/sync")
     def sync_status():
@@ -535,6 +626,35 @@ def create_app(
         app.state.sync.sign_out()
         return {"ok": True}
 
+    # ── IO configuration (Account panel): whitelisted keys → config.local.toml
+    from io_assistant.config import config_source
+    from io_assistant.service import settings_edit as se
+
+    app.state.settings_path = config_source().with_name("config.local.toml")
+
+    def _settings_body():
+        pending = se.pending_values(app.state.settings_path)
+        live = se.current_values(config)
+        vals = se.current_values(config, pending)
+        return {
+            "fields": [{"key": f.key, "label": f.label, "kind": f.kind, "group": f.group,
+                        "help": f.help, "choices": list(f.choices), "value": vals[f.key]}
+                       for f in se.EDITABLE],
+            "restart_needed": any(live[k] != v for k, v in pending.items()),
+        }
+
+    @app.get("/settings/config")
+    def settings_get():
+        return _settings_body()
+
+    @app.put("/settings/config")
+    def settings_put(changes: dict):
+        try:
+            se.apply_changes(app.state.settings_path, changes)
+        except se.SettingsError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return _settings_body()
+
     @app.get("/update")
     def update_status(refresh: bool = False):
         if not config.updates.enabled:
@@ -551,6 +671,13 @@ def create_app(
             raise HTTPException(status_code=409, detail="Updates aren't available: no git checkout found.")
         if not st.available:
             raise HTTPException(status_code=409, detail="IO is already up to date.")
+        if st.kind == "release":
+            try:
+                app.state.apply_release(u)
+            except (ReleaseError, OSError) as e:
+                raise HTTPException(status_code=502, detail=f"Update failed: {e}") from e
+            app.state.exit_fn()
+            return {"ok": True}
         if st.dirty:
             raise HTTPException(
                 status_code=409,
@@ -578,9 +705,7 @@ def create_app(
         app.state.index_queue = iq
         orchestrator._index_queue = iq   # so _file_open defers indexing too
 
-        @app.on_event("shutdown")
-        def _stop_queue():
-            iq.stop()
+        stoppers.append(iq.stop)   # stopped together at shutdown
 
         @app.post("/files", response_model=FileRegisterOut)
         def files_register(body: FileRegisterIn):
@@ -603,9 +728,12 @@ def create_app(
 
         @app.delete("/files", response_model=FileForgetOut)
         def files_forget(body: FileForgetIn):
-            with factory() as s:
-                n = file_index.forget(s, gate.key(gate.resolve(body.path)))
-                s.commit()
+            root = gate.key(gate.resolve(body.path))
+            with iq.exclusive():
+                iq.discard_under(root, key=lambda p: gate.key(Path(p)))
+                with factory() as s:
+                    n = file_index.forget(s, root)
+                    s.commit()
             return FileForgetOut(forgotten=n)
 
         @app.post("/files/reindex", response_model=FileReindexOut)
@@ -728,7 +856,7 @@ def create_app(
                         embedder=orchestrator._embedder,
                         resolver_cfg=config.resolver,
                         owner_name=config.owner_name,
-                        now=_dt.datetime.now(_dt.timezone.utc))
+                        now=_local_now())
                 except AccessDenied as e:
                     raise HTTPException(status_code=400, detail=e.reason)
                 if res.gated:
@@ -750,7 +878,7 @@ def create_app(
                     embedder=orchestrator._embedder,
                     resolver_cfg=config.resolver,
                     owner_name=config.owner_name,
-                    now=_dt.datetime.now(_dt.timezone.utc),
+                    now=_local_now(),
                     confirmed=True, extraction=pending.extraction)
                 s.commit()
             return _caption_out(res)
@@ -790,7 +918,17 @@ def create_app(
                     stage, detail = evq.get_nowait()
                     await sock.send_json({"type": "progress",
                                           "stage": stage, "detail": detail})
-                turn = task.result()
+                try:
+                    turn = task.result()
+                except Exception:
+                    # one failed turn must not kill the socket; the chat shows
+                    # a calm line (the detail goes to the log, not the UI)
+                    log.exception("chat turn failed")
+                    await sock.send_json({
+                        "type": "error",
+                        "message": "Something went wrong on my side. Try that again in a moment.",
+                    })
+                    continue
                 await sock.send_json({"type": "answer", **turn.model_dump()})
         except WebSocketDisconnect:
             return

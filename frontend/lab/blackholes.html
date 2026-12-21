@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IO — idle animation lab: black holes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @font-face { font-family: "Inter"; font-weight: 300; src: url("../vendor/fonts/Inter-300.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 400; src: url("../vendor/fonts/Inter-400.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 500; src: url("../vendor/fonts/Inter-500.woff2") format("woff2"); }
+  @font-face { font-family: "Plex"; font-weight: 400; src: url("../vendor/fonts/IBMPlexMono-400.woff2") format("woff2"); }
+  :root { --bg:#000000; --ink:#ece8f6; --mute:#8d86a3; --line:rgba(167,139,250,.14); --accent:#a78bfa; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font:400 14px/1.5 Inter, system-ui, sans-serif; }
+  header { padding:28px 40px 8px; display:flex; align-items:baseline; gap:18px; flex-wrap:wrap; }
+  h1 { font-weight:300; font-size:26px; letter-spacing:.02em; margin:0; }
+  .kicker { font:400 11px/1 Plex, monospace; letter-spacing:.18em; text-transform:uppercase; color:var(--mute); }
+  .hero { position:relative; margin:16px 40px 0; height:min(64vh, 640px); border-radius:22px; overflow:hidden;
+          border:1px solid var(--line); background:#000; }
+  .hero .overlay { position:absolute; inset:0; pointer-events:none; display:flex; flex-direction:column;
+                   justify-content:space-between; padding:22px 28px; }
+  .topbar { display:flex; justify-content:space-between; font:400 11px/1 Plex, monospace; letter-spacing:.16em;
+            color:rgba(236,232,246,.55); text-transform:uppercase; }
+  .clock { position:absolute; right:7%; top:50%; transform:translateY(-50%); text-align:right; }
+  .clock .t { font-weight:300; font-size:clamp(48px,7vw,104px); line-height:.95; letter-spacing:-.02em;
+              color:rgba(236,232,246,.92); text-shadow:0 0 40px rgba(124,58,237,.25); }
+  .clock .d { font:400 12px/1 Plex, monospace; letter-spacing:.22em; color:var(--mute); margin-top:12px; }
+  .askbar { align-self:center; width:min(560px,80%); height:48px; border-radius:24px; display:flex; align-items:center;
+            padding:0 20px; color:rgba(236,232,246,.4); background:rgba(10,6,20,.55);
+            border:1px solid rgba(167,139,250,.16); backdrop-filter:blur(14px); }
+  .hero-title { position:absolute; left:28px; bottom:22px; font:400 11px/1.6 Plex, monospace; letter-spacing:.16em;
+                text-transform:uppercase; color:var(--mute); }
+  .hero-title b { display:block; font:300 22px/1.2 Inter; letter-spacing:.01em; text-transform:none; color:var(--ink); }
+  .controls { display:flex; gap:8px; margin:14px 40px 0; flex-wrap:wrap; align-items:center; }
+  .controls button { font:400 12px/1 Plex, monospace; letter-spacing:.1em; text-transform:uppercase; color:var(--mute);
+                     background:transparent; border:1px solid var(--line); border-radius:999px; padding:9px 14px; cursor:pointer; }
+  .controls button[aria-pressed=true] { color:var(--ink); border-color:rgba(167,139,250,.5); background:rgba(124,58,237,.12); }
+  .controls label { margin-left:12px; color:var(--mute); font:400 12px Plex, monospace; display:flex; gap:8px; align-items:center; }
+  .grid { display:grid; grid-template-columns:repeat(6, 1fr); gap:14px; margin:22px 40px 40px; }
+  @media (max-width: 1300px) { .grid { grid-template-columns:repeat(3, 1fr); } }
+  .card { border:1px solid var(--line); border-radius:18px; overflow:hidden; background:#000; cursor:pointer;
+          transition:border-color .2s, transform .2s; }
+  .card:hover { border-color:rgba(167,139,250,.4); transform:translateY(-2px); }
+  .card[aria-selected=true] { border-color:rgba(167,139,250,.75); }
+  .card .view { position:relative; aspect-ratio:1; }
+  .card .meta { padding:12px 14px 14px; }
+  .card .meta .n { font:400 10px/1 Plex, monospace; letter-spacing:.2em; color:var(--mute); }
+  .card .meta .name { font-weight:400; font-size:16px; margin:6px 0 4px; }
+  .card .meta p { margin:0; color:var(--mute); font-size:12.5px; line-height:1.45; }
+  .meter { height:3px; border-radius:2px; background:rgba(167,139,250,.12); margin-top:10px; overflow:hidden; }
+  body.solo header, body.solo .controls, body.solo .grid { display:none; }
+  body.solo .hero { margin:0; height:100vh; border-radius:0; border:0; }
+  body.solo.bare .hero .overlay, body.solo.bare .clock, body.solo.bare .hero-title { display:none; }
+  .scale { margin:26px 40px 0; }
+  .strip { display:flex; align-items:flex-end; gap:28px; margin-top:14px; flex-wrap:wrap; }
+  .strip figure { margin:0; display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .strip .box { position:relative; background:#000; }
+  .strip figcaption { font:400 10px/1 Plex, monospace; letter-spacing:.14em; color:var(--mute); }
+  body.solo .scale { display:none; }
+  body.sizes header, body.sizes .hero, body.sizes .controls, body.sizes .grid, body.sizes .scale .kicker { display:none; }
+  body.sizes .scale { margin:24px; }
+  .meter i { display:block; height:100%; background:linear-gradient(90deg,#3b0764,#a78bfa); }
+</style>
+</head>
+<body>
+<header>
+  <span class="kicker">IO · idle animation lab</span>
+  <h1>Five black holes, minimal → over the top</h1>
+  <span class="kicker">real-time ray-traced · WebGL2 · runs locally</span>
+</header>
+
+<section class="hero" id="hero">
+  <div class="overlay">
+    <div class="topbar"><span>— □ ×</span><span>● on device · local · ready</span></div>
+    <div class="askbar">Ask IO anything…</div>
+  </div>
+  <div class="clock"><div class="t" id="clock">00<br>00</div><div class="d" id="date">SUNDAY · DECEMBER 13</div></div>
+  <div class="hero-title" id="heroTitle"></div>
+</section>
+
+<div class="controls" id="modes">
+  <button data-mode="standby" aria-pressed="true">Standby</button>
+  <button data-mode="listening">Listening</button>
+  <button data-mode="thinking">Thinking</button>
+  <button data-mode="researching">Researching</button>
+  <button data-mode="speaking">Replying</button>
+  <label>level <input type="range" id="level" min="0" max="100" value="32"></label>
+</div>
+
+<section class="scale" id="scale">
+  <div class="kicker">Nexus at every size: one component, size-adaptive</div>
+  <div class="strip" id="strip"></div>
+</section>
+
+<section class="grid" id="grid"></section>
+
+<script type="module">
+import { BlackHole } from "../components/blackhole.js";
+
+const INFO = [
+  ["nexus",     "Nexus",     0, "The persona, refined from Gargantua: pitch black, a small centre and long tapering tails. It's framed to fit any width, and simplifies and zooms in as it gets smaller."],
+  ["horizon",   "Horizon",   1, "A pure black shadow and a razor-thin violet photon ring. Background stars bend around it. Nothing else moves."],
+  ["halo",      "Halo",      2, "A thin, quiet accretion disk. Lensing lifts its far side into the arc over the shadow."],
+  ["gargantua", "Gargantua", 3, "A volumetric, turbulent disk with Doppler beaming. One side runs hot white-violet, the other sinks to black."],
+  ["maelstrom", "Maelstrom", 4, "A brighter, faster disk with polar plasma jets. Hot spots spiral in and smear out."],
+  ["devourer",  "Devourer",  5, "Everything at once: an orbiting camera, a nebula, jets, shockwave rings, infall, anamorphic flare and film grain."],
+];
+
+const params = new URLSearchParams(location.search);
+const SOLO = params.has("solo");
+if (SOLO) document.body.classList.add("solo");
+if (params.has("bare")) document.body.classList.add("bare");
+const SIZES = params.has("sizes");
+if (SIZES) document.body.classList.add("sizes");
+const grid = document.getElementById("grid");
+const cards = [];
+let hero = null, selected = "nexus", mode = "standby", level = 0.32;
+
+const strip = document.getElementById("strip");
+for (const [w, h] of (SOLO ? [] : [[24, 24], [48, 48], [96, 96], [160, 120], [280, 160], [480, 240]])) {
+  const fig = document.createElement("figure");
+  fig.innerHTML = `<div class="box" style="width:${w}px;height:${h}px"></div><figcaption>${w}×${h}</figcaption>`;
+  strip.appendChild(fig);
+  cards.push(BlackHole(fig.querySelector(".box"), { variant: "nexus", fill: true, still: true }));
+}
+for (const [key, name, n, text] of (SOLO || SIZES ? [] : INFO)) {
+  const card = document.createElement("article");
+  card.className = "card"; card.dataset.key = key;
+  card.innerHTML = `<div class="view"></div><div class="meta"><div class="n">${n ? "0" + n + " / 05" : "PERSONA"}</div>
+    <div class="name">${name}</div><p>${text}</p><div class="meter"><i style="width:${Math.max(n, 0.4) * 20}%"></i></div></div>`;
+  grid.appendChild(card);
+  const bh = BlackHole(card.querySelector(".view"), { variant: key, fill: true, still: true });
+  cards.push(bh);
+  card.addEventListener("click", () => select(key));
+}
+
+function select(key) {
+  selected = key;
+  for (const c of grid.children) c.setAttribute("aria-selected", c.dataset.key === key);
+  hero?.destroy();
+  hero = BlackHole(document.getElementById("hero"), { variant: key, fill: true, fps: 30 });
+  hero.el.style.zIndex = "0";
+  hero.setMode(mode); hero.setLevel(level);
+  const [, name, n, text] = INFO.find(i => i[0] === key) || [key, "Nexus (no bottom rings)", 0, ""];
+  document.getElementById("heroTitle").innerHTML = `${n ? "0" + n + " / 05" : "PERSONA"}<b>${name}</b>`;
+  for (const o of document.querySelectorAll(".hero .overlay, .clock, .hero-title")) o.style.zIndex = "1";
+}
+
+document.getElementById("modes").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  mode = b.dataset.mode;
+  for (const x of document.querySelectorAll("#modes button")) x.setAttribute("aria-pressed", x === b);
+  level = { listening: 0.9, speaking: 0.7, thinking: 0.5, researching: 0.55 }[mode] ?? 0.32;
+  document.getElementById("level").value = Math.round(level * 100);
+  for (const c of [hero, ...cards]) { c.setMode(mode); c.setLevel(level); }
+});
+document.getElementById("level").addEventListener("input", e => {
+  level = e.target.value / 100;
+  for (const c of [hero, ...cards]) c.setLevel(level);
+});
+
+function tick() {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, "0"), mm = String(d.getMinutes()).padStart(2, "0");
+  document.getElementById("clock").innerHTML = `${hh}<br>${mm}`;
+  document.getElementById("date").textContent = d.toLocaleDateString(undefined,
+    { weekday: "long", month: "long", day: "numeric" }).toUpperCase().replace(",", " ·");
+}
+tick(); setInterval(tick, 10000);
+if (!SIZES) select(selected);
+const q = params.get("v"); if (q) select(q);
+const m = params.get("mode");
+if (m) document.querySelector(`#modes button[data-mode="${m}"]`)?.click();
+</script>
+</body>
+</html>

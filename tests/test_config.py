@@ -50,7 +50,8 @@ def test_light_profile_sets_instruct_model(tmp_path):
         confidence_gate_threshold = 0.6
     """)
     cfg = load_config(p)
-    assert cfg.backend.instruct_model == "llama3.2:3b"   # light profile default
+    # light profile default: benchmarked 2026-12-12 on a 6 GB laptop GPU
+    assert cfg.backend.instruct_model == "qwen3:4b-instruct-2507-q4_K_M"
 
 def test_invalid_provider_raises(tmp_path):
     p = write_toml(tmp_path, """
@@ -229,3 +230,10 @@ def test_invalid_local_override_names_the_file(tmp_path):
     (tmp_path / "config.local.toml").write_text("this is = = not toml")
     with pytest.raises(ConfigError, match="config.local.toml"):
         load_config(p)
+
+
+def test_agent_defaults_off_and_bounded(tmp_path):
+    cfg = load_config(write_toml(tmp_path, _BASE))
+    assert cfg.agent.enabled is False
+    assert cfg.agent.max_steps == 24 and cfg.agent.max_wall_s == 300
+    assert cfg.agent.num_ctx == 16384 and cfg.agent.tool_output_chars == 8000

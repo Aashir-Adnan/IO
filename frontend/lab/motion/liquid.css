@@ -1,0 +1,69 @@
+/* Liquid — morph. Shared-element names exist only while this theme is on,
+   so other themes never pay for View Transition snapshots. */
+.io[data-theme=liquid] .views { view-transition-name: views; }
+.io[data-theme=liquid] #nexus { view-transition-name: nexus; }
+.io[data-theme=liquid] [data-share=ask] { view-transition-name: ask; }
+.io[data-theme=liquid] .views [data-title], .io[data-theme=liquid] .home-clock .t { view-transition-name: title; }
+.io[data-theme=liquid] .rail { view-transition-name: rail; }
+.io[data-theme=liquid] #nexus[data-size=lg] .status { view-transition-name: status; }
+.io[data-theme=liquid] .convo-status { view-transition-name: cstatus; }
+.io[data-theme=liquid] [data-item] { transform-origin: 50% 0; }
+
+/* every morph rides the spring (set on :root by liquid.js) */
+::view-transition-group(*) {
+  animation-duration: var(--lq-dur, 650ms);
+  animation-timing-function: var(--lq-spring, cubic-bezier(.2, .9, .3, 1.1));
+}
+::view-transition-old(*), ::view-transition-new(*) {
+  animation-duration: calc(var(--lq-dur, 650ms) * .5);
+  animation-timing-function: ease;
+}
+/* content swells in as the old view thins out */
+@keyframes lq-out { to { opacity: 0; transform: scale(.985); } }
+@keyframes lq-in  { from { opacity: 0; transform: scale(1.015); } }
+html:active-view-transition-type(view)::view-transition-old(views) { animation: lq-out 220ms ease both; }
+html:active-view-transition-type(view)::view-transition-new(views) { animation: lq-in 420ms cubic-bezier(.05, .7, .1, 1) 80ms both; }
+/* a button → panel morph: keep the images filling the morphing box */
+::view-transition-old(surface), ::view-transition-new(surface) { height: 100%; object-fit: cover; overflow: clip; }
+::view-transition-old(surface) { animation-duration: 120ms; }
+::view-transition-image-pair(surface) { border-radius: 18px; overflow: clip; }
+/* the status pill: text crossfades inside a box that reshapes */
+::view-transition-old(status), ::view-transition-new(status),
+::view-transition-old(cstatus), ::view-transition-new(cstatus) { height: 100%; width: auto; object-fit: none; }
+
+/* status reads as a pill so its reshaping is visible */
+.io[data-theme=liquid] #nexus .status { padding: 8px 14px; border-radius: 999px; background: var(--pearl-2);
+  box-shadow: inset 0 0 0 1px var(--pearl-edge); top: calc(100% - 14px); }
+
+/* plasma blob behind Nexus: pre-shaped, rotated by transform, hue by opacity */
+.io[data-theme=liquid] .aura i { position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 1.9; translate: -50% -50%;
+  border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%; opacity: 0; transition: opacity 1.2s ease;
+  animation: lq-blob 18s linear infinite; mix-blend-mode: screen; }
+.io[data-theme=liquid] .aura .a1 { background: radial-gradient(closest-side, rgba(124, 58, 237, .32), transparent); }
+.io[data-theme=liquid] .aura .a2 { background: radial-gradient(closest-side, rgba(217, 70, 239, .30), transparent); animation-duration: 9s; }
+.io[data-theme=liquid] .aura .a3 { background: radial-gradient(closest-side, rgba(56, 120, 255, .32), transparent); animation-duration: 6s; animation-direction: reverse; }
+@keyframes lq-blob { 0% { transform: rotate(0) scale(1, 1); } 50% { transform: rotate(180deg) scale(1.08, .94); } 100% { transform: rotate(360deg) scale(1, 1); } }
+.io[data-theme=liquid][data-mode=standby]     .aura .a1 { opacity: .9; }
+.io[data-theme=liquid][data-mode=listening]   .aura .a2 { opacity: 1; scale: calc(.9 + var(--level, .3) * .35); transition: opacity 1.2s, scale .15s linear; }
+.io[data-theme=liquid][data-mode=thinking]    .aura .a1 { opacity: 1; animation-duration: 6s; }
+.io[data-theme=liquid][data-mode=researching] .aura .a3 { opacity: 1; }
+.io[data-theme=liquid][data-mode=speaking]    .aura .a2 { opacity: .8; }
+.io[data-theme=liquid][data-mode=speaking]    .aura .a1 { opacity: .6; }
+.io[data-theme=liquid] #nexus[data-size=sm] .aura { display: none; }
+
+/* thinking: three droplets that merge and split (goo filter, ~40×14 px) */
+.io[data-theme=liquid] .think { filter: url(#goo); width: 40px; height: 16px; position: relative; }
+.io[data-theme=liquid] .think i { position: absolute; top: 4px; left: 16px; width: 9px; height: 9px; border-radius: 50%; background: var(--color-accent-300);
+  animation: lq-drop 1.6s cubic-bezier(.65, 0, .35, 1) infinite; }
+.io[data-theme=liquid] .think i:nth-child(2) { animation-delay: -.53s; }
+.io[data-theme=liquid] .think i:nth-child(3) { animation-delay: -1.06s; }
+@keyframes lq-drop { 0%, 100% { transform: translateX(-13px); } 50% { transform: translateX(13px); } }
+
+/* micro: squash and stretch */
+.io[data-theme=liquid] :is(.mic, .send, .chip, .acct, .close) { transition: transform .45s cubic-bezier(.3, 1.6, .5, 1); }
+.io[data-theme=liquid] :is(.mic, .send, .chip, .acct, .close):active { transform: scale(1.06, .9); transition-duration: .1s; }
+.io[data-theme=liquid] .tg i { transition: transform .42s cubic-bezier(.3, 1.4, .5, 1), background-color .3s; }
+.io[data-theme=liquid] .tg { transition: background-color .4s; }
+
+.io[data-theme=liquid][data-reduced] .aura i, .io[data-theme=liquid][data-reduced] .think i { animation: none; }
+.io[data-theme=liquid][data-reduced] * { transition-property: opacity, background-color, color !important; }

@@ -10,7 +10,7 @@ class ConfigError(Exception):
     pass
 
 PROFILE_DEFAULTS = {
-    "light":   {"instruct_model": "llama3.2:3b",  "whisper_model": "base"},
+    "light":   {"instruct_model": "qwen3:4b-instruct-2507-q4_K_M", "whisper_model": "base"},
     "quality": {"instruct_model": "qwen2.5:7b",   "whisper_model": "small"},
 }
 
@@ -47,6 +47,11 @@ class ServiceConfig(BaseModel):
     # own devices — the phone app — call this service. See
     # rules/local-first.md case 11.
     remote_token: str = ""
+    # An extra address to listen on besides `host` (e.g. your Tailscale IP),
+    # so the desktop window stays on loopback while the phone reaches this one.
+    # Bound only when remote_token is set. Settings → Pair phone writes both to
+    # config.local.toml.
+    remote_host: str = ""
 
 class VoiceConfig(BaseModel):
     tts_voice: str = "en_US-hfc_female-medium"
@@ -95,6 +100,10 @@ class UiConfig(BaseModel):
     auto_speak: Literal["voice", "always", "never"] = "voice"
     typing_cps: int = 45
     min_think_ms: int = 600
+    # per-planet looks for the galaxy map (overrides only; local, never synced)
+    galaxy_themes: str = "~/.local/share/io/galaxy.json"
+    # small per-device UI flags (first-run tour seen); local, never synced
+    prefs_path: str = "~/.local/share/io/ui.json"
 
 class FilesConfig(BaseModel):
     enabled: bool = False
@@ -145,6 +154,9 @@ class UpdatesConfig(BaseModel):
     branch: str = ""          # "" = the branch currently checked out
     interval_h: float = 6.0
     repo_dir: str = ""        # "" = auto (source checkout, else CWD)
+    # Installed builds (install.json present) check this release manifest
+    # instead of git; "" = the URL the installer recorded in install.json.
+    manifest_url: str = ""
 
 
 class SyncConfig(BaseModel):
@@ -156,6 +168,50 @@ class SyncConfig(BaseModel):
     client_id: str = ""        # your Google Cloud OAuth "Desktop app" client
     client_secret: str = ""    # not confidential for an installed app
     interval_s: float = 60.0
+
+
+class AgentConfig(BaseModel):
+    # The multi-step tool loop (system access). Opt-in. Reach is the same
+    # AccessGate as [files]; see the 2026-12-12 system-access spec.
+    enabled: bool = False
+    max_steps: int = 24          # tool-calling rounds before the run stops
+    max_wall_s: float = 300.0    # wall-clock budget for one run
+    num_ctx: int = 16384         # Ollama context for agent calls
+    tool_output_chars: int = 8000  # cap on one tool result sent to the model
+    read_line_limit: int = 400   # default/max lines per read_file call
+    max_matches: int = 100       # grep/glob result cap
+    writes: bool = True          # offer write tools (each folder still needs a per-run grant)
+    undo_keep_days: int = 7      # pre-images for undo are pruned after this
+
+
+class ImporterConfig(BaseModel):
+    # Model for imports (AI-export / pasted-summary). "" = backend.instruct_model.
+    # Always a LOCAL Ollama model: imports never use the cloud backend.
+    # A bigger model (e.g. "qwen3:8b") labels names better; it runs only while
+    # an import does, in the background, and is unloaded 30 s after.
+    model: str = ""
+
+
+class CodingConfig(BaseModel):
+    # Hand coding work on the user's git projects to Claude Code ("I want X
+    # done on <project>"). Off by default; spec 2026-12-21-claude-code-handoff.
+    enabled: bool = False
+    # The model server Claude Code talks to. "ollama" = Ollama's Anthropic-
+    # compatible API at base_url. (Route B, a llama.cpp proxy, would be a new
+    # value here plus a launcher.)
+    server: Literal["ollama"] = "ollama"
+    base_url: str = "http://localhost:11434"
+    model: str = "qwen3:4b-instruct-2507-q4_K_M"
+    # Opt-in: the user's own Claude Code login (no base-URL override, no
+    # --bare). The ONE path where project code leaves the machine.
+    real_claude: bool = False
+    claude_bin: str = "claude"
+    max_minutes: float = 30.0
+    # git repos are looked for this many folders below each reachable root
+    search_depth: int = 3
+    # extra Bash commands Claude Code may run, as prefixes ("make lint")
+    extra_commands: list[str] = []
+    data_dir: str = "~/.local/share/io/coding"
 
 
 class Config(BaseModel):
@@ -171,6 +227,9 @@ class Config(BaseModel):
     web: WebConfig = WebConfig()
     updates: UpdatesConfig = UpdatesConfig()
     sync: SyncConfig = SyncConfig()
+    agent: AgentConfig = AgentConfig()
+    importer: ImporterConfig = ImporterConfig()
+    coding: CodingConfig = CodingConfig()
 
     @property
     def owner_name(self) -> str:

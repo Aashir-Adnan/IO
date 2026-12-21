@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import os
 import queue
 import threading
 from pathlib import Path
@@ -19,6 +21,9 @@ class IndexQueue:
         self._gate = gate
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
+        # Held for the whole of each index job. `forget` takes it so a delete
+        # never interleaves with an index write (that deadlocked Postgres).
+        self._job_lock = threading.Lock()
 
     def start(self) -> None:
         if self._thread is not None:
@@ -40,6 +45,29 @@ class IndexQueue:
         for p in paths:
             self._q.put(str(p))
 
+    @contextlib.contextmanager
+    def exclusive(self):
+        """Block until no index job is running, and keep the worker out."""
+        with self._job_lock:
+            yield
+
+    def discard_under(self, root_key: str, *, key) -> int:
+        """Drop queued paths at or beneath `root_key` (compared via `key`)."""
+        prefix = root_key.rstrip(os.sep) + os.sep
+        dropped = 0
+        with self._q.mutex:
+            kept = []
+            for item in self._q.queue:
+                k = key(item) if item is not _STOP else None
+                if k is not None and (k == root_key or k.startswith(prefix)):
+                    dropped += 1
+                else:
+                    kept.append(item)
+            self._q.queue.clear()
+            self._q.queue.extend(kept)
+            self._q.unfinished_tasks -= dropped
+        return dropped
+
     def depth(self) -> int:
         return self._q.qsize()
 
@@ -49,11 +77,15 @@ class IndexQueue:
             if item is _STOP:
                 return
             try:
-                session = self._sf()
-                try:
-                    self._indexer.index_path(session, Path(item), gate=self._gate)
-                    session.commit()
-                finally:
-                    session.close()
+                with self._job_lock:
+                    self._index_one(Path(item))
             except Exception:  # pragma: no cover - worker must not die
                 pass
+
+    def _index_one(self, path: Path) -> None:
+        session = self._sf()
+        try:
+            self._indexer.index_path(session, path, gate=self._gate)
+            session.commit()
+        finally:
+            session.close()

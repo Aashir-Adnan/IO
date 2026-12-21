@@ -58,7 +58,8 @@ def test_scenario_3_what_work_today(db, config, fake_backend, monkeypatch):
             kind=kind, domain=domain, title=title, status="open",
             recurrence_phrase=rec_phrase,
             when_phrase=None if rec_phrase else "today", confidence=0.9)]))
-        o.handle(f"note: {title}", captured_at=QUERY_DAY)
+        # a to-do needs a to-do cue in the words (extract/validate.py)
+        o.handle(f"remind me to {title}", captured_at=QUERY_DAY)
 
     fake_backend.set_intent("query")
     fake_backend.set_plan({"subqueries": [

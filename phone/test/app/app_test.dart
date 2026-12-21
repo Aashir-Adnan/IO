@@ -5,8 +5,11 @@ import 'package:http/testing.dart';
 import 'package:io_phone/app.dart';
 import 'package:io_phone/core/anthropic_client.dart';
 import 'package:io_phone/core/chat_store.dart';
+import 'package:io_phone/core/home_server.dart';
 import 'package:io_phone/core/secure_store.dart';
 import 'package:io_phone/features/chat/chat_state.dart';
+import 'package:io_phone/features/pair/pair_screen.dart';
+import 'package:io_phone/features/settings/settings_screen.dart';
 import 'package:io_phone/features/settings/sync_message.dart';
 import 'package:io_phone/features/tasks/tasks_state.dart';
 import 'package:io_phone/sync/sync_manager.dart';
@@ -54,15 +57,19 @@ class FakeSync extends ChangeNotifier implements SyncState {
   Future<void> syncNow() async {}
 }
 
-AppServices services({String? key, int validateStatus = 200, FakeTasks? tasks}) {
+AppServices services(
+    {String? key, int validateStatus = 200, FakeTasks? tasks, bool introSeen = true}) {
   final kv = FakeKv();
   if (key != null) kv.data['anthropic_api_key'] = key;
+  if (introSeen) kv.data['intro_seen'] = '1';
   return AppServices(
     secureStore: SecureStore(kv),
     client: AnthropicClient(http: MockClient((r) async => http.Response('{}', validateStatus))),
     chat: FakeChat(),
     tasks: tasks ?? FakeTasks(),
     sync: FakeSync(),
+    home: HomeServerStore(FakeKv()),
+    homeCheck: () async => 'Connected to your desktop.',
     dispose: () async {},
   );
 }
@@ -120,5 +127,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Enter your Anthropic API key'), findsOneWidget);
     expect(await s.secureStore.getApiKey(), isNull);
+  });
+
+  group('first-run intro', () {
+    Future<void> next(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('intro-next')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a fresh install walks through the intro, the key and the tips', (tester) async {
+      final s = services(introSeen: false);
+      await tester.pumpWidget(app(s));
+      await tester.pumpAndSettle();
+      expect(find.text('This is IO'), findsOneWidget);
+      await next(tester);
+      expect(find.text('Works with your desktop'), findsOneWidget);
+      await next(tester);
+      expect(find.text('Pair with your desktop'), findsOneWidget);
+      await next(tester);                                   // "Not now"
+      expect(find.text('Enter your Anthropic API key'), findsOneWidget);
+      expect(find.byKey(const Key('intro-next')), findsNothing);   // the key gates the rest
+      await tester.enterText(find.byType(TextField), 'sk-ant-good');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('A few tips'), findsOneWidget);
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(await s.secureStore.getApiKey(), 'sk-ant-good');
+      expect(await s.intro.seen(), isTrue);
+    });
+
+    testWidgets('skip still asks for the key when there is none', (tester) async {
+      await tester.pumpWidget(app(services(introSeen: false)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('intro-skip')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter your Anthropic API key'), findsOneWidget);
+    });
+
+    testWidgets('the pair step opens the pairing route', (tester) async {
+      await tester.pumpWidget(app(services(introSeen: false)));
+      await tester.pumpAndSettle();
+      await next(tester);
+      await next(tester);
+      await tester.tap(find.byKey(const Key('intro-pair')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));   // the camera view never settles
+      expect(find.text('Pair with desktop'), findsWidgets);
+      expect(find.byType(PairScreen), findsOneWidget);
+    });
+
+    testWidgets('Settings replays the intro, without the key step', (tester) async {
+      final s = services(key: 'sk-ant-x');
+      await tester.pumpWidget(app(s));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Settings')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const Key('replay-intro')), 200,
+          scrollable: find.descendant(
+              of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
+      await tester.tap(find.byKey(const Key('replay-intro')));
+      await tester.pumpAndSettle();
+      expect(find.text('This is IO'), findsOneWidget);
+      for (var i = 0; i < 3; i++) { await next(tester); }
+      expect(find.text('A few tips'), findsOneWidget);   // straight past the key
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+    });
   });
 }

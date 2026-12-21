@@ -10,7 +10,10 @@ records: [{"kind": str, "domain": str|null, "title": str, "body": str|null,
            "attributes": {}, "confidence": 0..1,
            "collection": {"name": str, "item_noun": str, "synonyms": [str], "checkable": bool} | null}]
 kind: "event" (it happened), "task" (one-off to-do), "chore" (recurring to-do),
-      or a short coined slug like "gym_session" / "job_meeting" / "expense".
+      "note" (a fact: who/what/where), or a short coined slug like
+      "gym_session" / "job_meeting" / "expense".
+      Only a to-do the user asked for is a task; facts and things that already
+      happened are never tasks and get "status": null and no due_phrase.
 domain: one of social, job, home, health, finance, learning, errand, other.
 collection: set ONLY when this record is an item the user is adding to a
       personal list that is not event/task/chore (movies/shows to watch, books

@@ -56,6 +56,35 @@ cycle.
 - Nothing else about the desktop app changes: this is purely "can be reached
   by another device I own, if I choose to open that door."
 
+### 1a. Pairing by QR (added 2026-12-21)
+
+Replaces typing the address and token by hand (still available as a fallback).
+
+- **Desktop, Settings → Pair phone.** Lists the addresses a phone could reach
+  (interface scan: Tailscale 100.64.0.0/10 first, then private LAN; never
+  loopback, public or container/VM bridges). If IO listens on loopback only, it
+  says so and offers "Allow phone access": that creates a random token
+  (`secrets.token_urlsafe(32)`) and sets `[service] remote_host` — an *extra*
+  listen address beside loopback — in the gitignored `config.local.toml`
+  (0600), effective on the next start. `remote_host` is never bound without a
+  token. "Show pairing QR" (explicit click) draws `io-pair:v1?url=<url>&token=<token>`
+  server-side with `segno` as inline SVG; it hides itself on the phone's first
+  authenticated request, after 5 minutes, on Hide, or when Settings closes.
+  "New token" rotates live, cutting every paired phone off; "Stop phone access"
+  clears `remote_host`.
+- **Auth.** The token check is ASGI middleware over http *and* websocket
+  routes, reading the token live. The desktop window is exempt only when the
+  peer and the `Host` header are loopback and no proxy forwarding header is
+  present. `/pair/*` answers loopback callers only, even with the token.
+- **Phone, `PairScreen`.** Camera frames (`camera`, CameraX) decoded on-device
+  by `zxing2` (pure Dart) — not ML Kit, which reports usage to Google. The payload
+  is validated (scheme, version, http(s) URL without path/query/userinfo,
+  url-safe token), saved to the keystore, then checked with `/health` + an
+  authenticated call. Reachable from Settings → Home server → "Scan desktop QR"
+  and pushable from onboarding.
+- **Follow-up:** a one-time pairing code valid only while the panel is open, so
+  a photographed QR can't pair later.
+
 ### 2. Phone data model
 
 SQLite (`sqflite`/`drift`) mirrors the synced subset of the Postgres schema:

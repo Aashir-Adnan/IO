@@ -36,3 +36,32 @@ def test_no_external_requests(ui_page):
     ui_page.goto_view("conversation")
     page.wait_for_timeout(200)
     assert external == [], external
+
+
+def test_first_run_shows_the_tour_and_skip_marks_it_seen(ui_page):
+    ui_page.prefs["tour_seen"] = False
+    ui_page.open()
+    ui_page.wait_for(".tour")
+    assert ui_page.eval("document.querySelector('.tour-count').textContent") == "1 of 8"
+    ui_page.page.click(".tour-next")
+    assert ui_page.eval("document.querySelector('.tour').dataset.step") == "talk"
+    ui_page.page.click(".tour-skip")
+    ui_page.wait_for(".tour", state="detached")
+    assert ui_page.prefs["tour_seen"] is True
+    ui_page.open()                                   # next launch: no tour
+    ui_page.page.wait_for_timeout(300)
+    assert ui_page.eval("!document.querySelector('.tour')")
+
+
+def test_seen_tour_stays_hidden_and_settings_replays_it(ui_page):
+    ui_page.open()
+    ui_page.page.wait_for_timeout(300)
+    assert ui_page.eval("!document.querySelector('.tour')")
+    ui_page.page.click("#account")
+    ui_page.page.click('[data-act="tour"]')
+    ui_page.wait_for(".tour")
+    for _ in range(7):
+        ui_page.page.click(".tour-next")
+    assert ui_page.eval("document.querySelector('.tour-next').textContent") == "Done"
+    ui_page.page.click(".tour-next")
+    ui_page.wait_for(".tour", state="detached")

@@ -17,19 +17,21 @@ to a non-local host is a bug.
 
 ## Memory scaffold
 
-- `.claude/knowledge/` — architecture, data model, extraction, query pipeline,
-  local stack, model backends, conventions. Read the relevant file before working
+- `.claude/knowledge/` — architecture, data model, extraction, query pipeline, agent loop,
+  local stack, model backends, conventions, galaxy map. Read the relevant file before working
   in that area.
-- `.claude/rules/` — ENFORCED. local-first, llm-boundaries, test-discipline,
+- `.claude/rules/` — ENFORCED. local-first, llm-boundaries, test-discipline, session-per-task, discuss-first,
   migrations, resource-budget. These override default behavior.
-- `.claude/skills/` — add-entity-type, add-query-capability, run-local.
+- `.claude/skills/` — add-entity-type, add-query-capability, add-widget, frontend, run-local,
+  cut-release (installers + GitHub Releases; knowledge in `knowledge/packaging.md`).
 - `.claude/state/` — backlog.md, completed.md, session.md. Update session.md when
   you start something; move finished items from backlog.md to completed.md (dated,
   newest first) at the end of a session with meaningful work.
 
 ## Running it
 
-`.\dev.ps1 up` starts everything (Docker Postgres + Ollama check + migrate + the
+On Linux use `./dev.sh` (same verbs; `./dev.sh install` adds an "IO" app-menu
+entry + `io-desktop`). On Windows, `.\dev.ps1 up` starts everything (Docker Postgres + Ollama check + migrate + the
 `io` FastAPI service) **and opens the desktop window** — closing the window
 shuts the stack down. `.\dev.ps1 serve` (or `up -NoWindow`) starts it headless
 for tests/background use; `.\dev.ps1 down` stops it; `.\dev.ps1 test [args]`

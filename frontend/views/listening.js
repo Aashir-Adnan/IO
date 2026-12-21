@@ -2,21 +2,19 @@ import { Orb } from "../components/orb.js";
 import { WavRecorder } from "../vendor/recorder.js";
 
 export async function mount(root, ctx) {
-  const status = document.getElementById("status");
-  if (status) status.innerHTML = `<span class="mic-live">● MIC LIVE</span>`;
 
   root.innerHTML = `
     <section class="listening">
       <div class="listening-head">
-        <div class="mono kicker accent">LISTENING</div>
-        <div class="statrow mono">
+        <div class="lbl kicker accent">LISTENING</div>
+        <div class="statrow lbl">
           <span><b id="l-gain">-∞</b> GAIN</span><span class="sep">·</span>
           <span><b>ON</b> VAD</span><span class="sep">·</span>
           <span><b id="l-elapsed">0:00</b> ELAPSED</span>
         </div>
       </div>
       <div class="listening-orb"></div>
-      <div class="listening-hint mono">RELEASE <b>ALT SPACE</b> TO SEND · <b>ESC</b> TO CANCEL</div>
+      <div class="listening-hint lbl">RELEASE <b>ALT SPACE</b> TO SEND · <b>ESC</b> TO CANCEL</div>
     </section>`;
 
   const orb = Orb(root.querySelector(".listening-orb"), { mode: "listening", size: 300 });

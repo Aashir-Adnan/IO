@@ -23,6 +23,12 @@ class UpdateStatus:
     sha: str = ""
     error: str | None = None
     checked_at: float | None = None
+    # release installs (updates/release.py); "git" for a source checkout
+    kind: str = "git"
+    version: str = ""
+    latest: str = ""
+    notes_url: str = ""
+    asset: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return asdict(self)

@@ -1,0 +1,27 @@
+Split ONE user message into its separate requests and statements.
+Output one JSON object and nothing else: {"parts": ["...", "..."]}
+
+Rules:
+- One part per independent request, task, reminder, fact or question.
+- A message with only one thing in it gives ONE part: the message unchanged.
+- Every part must make sense on its own. Carry shared names, places and times
+  into each part that needs them, and replace a pronoun that points into
+  another part with what it refers to ("invite her" -> "invite Sarah to the
+  party").
+- Keep the user's own words, tense and first person ("I", "my", "remind me").
+  Never add, drop or invent facts, names, dates or times.
+- Do not split one request with several objects ("buy milk, eggs and bread"),
+  or one event with several people ("lunch with Ali and Sara").
+
+Examples:
+I need to buy groceries for the party and I called mom today
+{"parts": ["I need to buy groceries for the party", "I called mom today"]}
+Sarah's party is on Saturday, remind me to invite her
+{"parts": ["Sarah's party is on Saturday", "remind me to invite Sarah to Sarah's party on Saturday"]}
+Had lunch with Ali and Sara at the new place downtown
+{"parts": ["Had lunch with Ali and Sara at the new place downtown"]}
+Remind me to call the bank tomorrow, then pay rent and also book the dentist
+{"parts": ["Remind me to call the bank tomorrow", "Remind me to pay rent tomorrow", "Remind me to book the dentist"]}
+
+Message:
+{message}

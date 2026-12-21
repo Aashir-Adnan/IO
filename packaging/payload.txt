@@ -1,0 +1,17 @@
+# What a release install contains (git paths, one per line), read by
+# packaging/linux/build.sh and packaging/windows/stage.ps1. No tests, docs,
+# phone app or dev tooling. The installers add uv, their own scripts,
+# release.json and the generated icon.
+io_assistant
+frontend
+assets
+scripts/initdb
+scripts/searxng
+scripts/make_icon.py
+config.toml
+alembic.ini
+docker-compose.yml
+pyproject.toml
+uv.lock
+README.md
+.env.example

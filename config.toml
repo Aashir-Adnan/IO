@@ -2,14 +2,15 @@ database_url = "postgresql+psycopg://io:io@localhost:5432/io"
 embedding_dim = 768
 
 [backend]
-provider = "anthropic"      # "local" | "anthropic" | "hybrid"
+provider = "local"          # "local" | "anthropic" | "hybrid"
 decide = "auto"             # "auto" | "combined" | "split" — see docs/superpowers/specs/2026-09-09-unified-decide-pipeline-design.md
 profile = "light"           # "light" | "quality"
 anthropic_model = "claude-haiku-4-5"
 ollama_url = "http://localhost:11434"
-ollama_keep_alive = "30s"
-instruct_model = "llama3.2:3b"   # overridden per-profile in load_config
+ollama_keep_alive = "15m"   # model stays warm while IO is in use; launch loads it, closing IO unloads it
+instruct_model = "qwen3:4b-instruct-2507-q4_K_M"   # overridden per-profile in load_config
 embed_model = "nomic-embed-text"
+embedder = "builtin"         # same nomic-embed-text v1.5 on the CPU (fastembed); keeps Ollama to one model, so memory search never evicts Qwen
 num_thread = 0              # 0 = auto (physical cores - 2)
 
 [service]
@@ -52,6 +53,32 @@ min_think_ms = 600
 enabled = true
 allowlist_roots = ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures"]
 max_file_bytes = 2000000
+
+[agent]
+# Multi-step tool loop: IO explores and reads files to answer a task
+# ("find my lease and tell me when it renews", "add X to my todo"). It reaches
+# exactly what [files] allows (allowlist_roots + registered folders). Changes
+# ask once per folder per task; `io agent-undo <run>` reverses them; writes =
+# false keeps it read-only. With a cloud [backend].provider, file text it
+# reads is sent to api.anthropic.com.
+enabled = true
+max_steps = 24
+num_ctx = 16384
+
+[coding]
+# Hand coding work on your git projects to Claude Code ("I want X done on <project>").
+# Off by default. Runs the `claude` CLI headless on a local Ollama model, in a
+# separate git worktree/branch; merging only when you say so; never pushes.
+enabled = false
+# server = "ollama"; base_url = "http://localhost:11434"
+# model = "qwen3:4b-instruct-2507-q4_K_M"   # bigger = better; e.g. qwen3-coder:30b
+# real_claude = false   # true = your own Claude login: project code leaves the machine
+
+[importer]
+# Model for importing AI exports / a pasted summary. "" = the instruct model.
+# Always local (imports never use the cloud backend). "qwen3:8b" labels names
+# better; it loads only while an import runs and is unloaded 30 s after.
+model = ""
 
 [web]
 # Opt-in web-backed answers ("what's the news on Korea?", "USD to PKR").

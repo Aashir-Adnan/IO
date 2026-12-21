@@ -4,6 +4,9 @@ import 'core/secure_store.dart';
 import 'features/chat/chat_screen.dart';
 import 'features/chat/chat_state.dart';
 import 'features/onboarding/api_key_screen.dart';
+import 'features/onboarding/intro_screen.dart';
+import 'features/onboarding/intro_store.dart';
+import 'features/pair/pair_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'core/home_server.dart';
@@ -28,6 +31,9 @@ class AppServices {
   });
 
   Future<bool> hasKey() async => (await secureStore.getApiKey())?.isNotEmpty ?? false;
+
+  /// The first-run intro flag, kept beside the key.
+  IntroStore get intro => IntroStore(secureStore.kv);
 }
 
 class IoApp extends StatelessWidget {
@@ -63,6 +69,7 @@ class _Root extends StatefulWidget {
 class _RootState extends State<_Root> {
   AppServices? _s;
   bool? _hasKey;
+  bool? _introSeen;
 
   @override
   void initState() {
@@ -73,7 +80,15 @@ class _RootState extends State<_Root> {
   Future<void> _boot() async {
     final s = await widget.bootstrap();
     final has = await s.hasKey();
-    if (mounted) setState(() { _s = s; _hasKey = has; });
+    final seen = await s.intro.seen();
+    if (mounted) setState(() { _s = s; _hasKey = has; _introSeen = seen; });
+  }
+
+  Future<void> _introDone() async {
+    final s = _s!;
+    await s.intro.markSeen();
+    final has = await s.hasKey();
+    if (mounted) setState(() { _introSeen = true; _hasKey = has; });
   }
 
   @override
@@ -85,21 +100,35 @@ class _RootState extends State<_Root> {
   @override
   Widget build(BuildContext context) {
     final s = _s;
-    if (s == null || _hasKey == null) return const BootScreen();
+    if (s == null || _hasKey == null || _introSeen == null) return const BootScreen();
+    if (!_introSeen!) {
+      return IntroScreen(
+        needsKey: !_hasKey!, store: s.secureStore, client: s.client, onDone: _introDone,
+        onPair: s.home == null || s.homeCheck == null ? null : () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (ctx) => PairScreen(
+                home: s.home!, check: s.homeCheck!, onManual: () => Navigator.of(ctx).pop()))),
+      );
+    }
     if (!_hasKey!) {
       return ApiKeyScreen(
         store: s.secureStore, client: s.client,
         onDone: () => setState(() => _hasKey = true),
       );
     }
-    return HomeScreen(services: s, onKeyRemoved: () => setState(() => _hasKey = false));
+    return HomeScreen(
+      services: s,
+      onKeyRemoved: () => setState(() => _hasKey = false),
+      onReplayIntro: () => setState(() => _introSeen = false),
+    );
   }
 }
 
 class HomeScreen extends StatefulWidget {
   final AppServices services;
   final VoidCallback onKeyRemoved;
-  const HomeScreen({super.key, required this.services, required this.onKeyRemoved});
+  final VoidCallback? onReplayIntro;
+  const HomeScreen(
+      {super.key, required this.services, required this.onKeyRemoved, this.onReplayIntro});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -115,7 +144,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ChatScreen(state: s.chat),
         TasksScreen(state: s.tasks),
         SettingsScreen(store: s.secureStore, sync: s.sync, home: s.home,
-            homeCheck: s.homeCheck, onKeyRemoved: widget.onKeyRemoved),
+            homeCheck: s.homeCheck, onKeyRemoved: widget.onKeyRemoved,
+            onReplayIntro: widget.onReplayIntro),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,

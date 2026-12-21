@@ -1,7 +1,11 @@
 import { icon } from "../vendor/icons.js";
+import { panelIn, panelOut } from "../motion.js";
 import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
+import { mountPair } from "./pair.js";
+import { gmailMessage } from "../gmail.js";
+import { mountImport } from "./importer.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -38,6 +42,33 @@ function mountAccount(box, ctx) {
   load();
 }
 
+function mountGmail(box, ctx) {
+  let timer = null;
+  const load = () => ctx.api.gmail().then(paint).catch(() => paint(null));
+  const paint = (s) => {
+    const m = gmailMessage(s);
+    box.innerHTML = `
+      <p class="settings-note upd-msg">${esc(m.text)}</p>
+      <div class="upd-actions">
+        ${m.canConnect ? `<button type="button" class="upd-btn primary" data-act="connect">${esc(m.connectLabel)}</button>` : ""}
+        ${m.canDisconnect ? '<button type="button" class="upd-btn" data-act="disconnect">Disconnect Gmail</button>' : ""}
+      </div>`;
+    const on = (act, fn) => {
+      const b = box.querySelector(`[data-act="${act}"]`);
+      if (b) b.onclick = async () => {
+        b.disabled = true;
+        try { await fn(); } catch { /* the next status shows the error */ }
+        load();
+      };
+    };
+    on("connect", () => ctx.api.gmailConnect());
+    on("disconnect", () => ctx.api.gmailDisconnect());
+    clearTimeout(timer);
+    if (m.busy && box.isConnected) timer = setTimeout(load, 1500);   // follow the browser sign-in
+  };
+  load();
+}
+
 function mountUpdates(box, ctx) {
   const paint = (u, note = "") => {
     const m = updateMessage(u);
@@ -45,8 +76,7 @@ function mountUpdates(box, ctx) {
     const when = u && u.checked_at ? new Date(u.checked_at * 1000).toLocaleString() : "not yet";
     const subjects = ((u && u.subjects) || []).map((s) => `<li>${esc(s)}</li>`).join("");
     box.innerHTML = `
-      <p class="settings-note">${where}last checked ${esc(when)}</p>
-      <p class="settings-note upd-msg">${esc(m.text)}</p>
+      <p class="settings-note upd-msg" title="${where}last checked ${esc(when)}">${esc(m.text)}</p>
       ${subjects ? `<ul class="upd-list">${subjects}</ul>` : ""}
       ${m.blocked ? `<p class="settings-note">${esc(m.blocked)}</p>` : ""}
       ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
@@ -81,34 +111,91 @@ function mountUpdates(box, ctx) {
   ctx.api.update().then((u) => { ctx.setUpdate(u); paint(u); }).catch(() => paint(null));
 }
 
-// The single "other place" in the app: window prefs + folder management.
+// IO configuration: whitelisted config options (server-checked), saved to
+// config.local.toml; they apply the next time IO opens.
+function mountConfig(box, ctx) {
+  const paint = (body, note = "") => {
+    const groups = [];
+    for (const f of body.fields) {
+      let g = groups.find((x) => x.name === f.group);
+      if (!g) groups.push(g = { name: f.group, fields: [] });
+      g.fields.push(f);
+    }
+    const control = (f) => {
+      if (f.kind === "bool") {
+        return `<input type="checkbox" class="cfg-switch" data-key="${esc(f.key)}" ${f.value ? "checked" : ""} />`;
+      }
+      if (f.kind === "choice") {
+        return `<select class="cfg-select" data-key="${esc(f.key)}">${
+          f.choices.map((c) => `<option value="${esc(c)}" ${c === f.value ? "selected" : ""}>${esc(c)}</option>`).join("")
+        }</select>`;
+      }
+      return `<input type="text" class="cfg-text" data-key="${esc(f.key)}" value="${esc(f.value)}" spellcheck="false" />`;
+    };
+    box.innerHTML = `
+      ${body.restart_needed ? '<p class="cfg-banner">Saved. These changes apply the next time IO opens.</p>' : ""}
+      ${note ? `<p class="cfg-banner bad">${esc(note)}</p>` : ""}
+      ${groups.map((g) => `
+        <section class="settings-sec">
+          <div class="settings-sec-h">${esc(g.name)}</div>
+          ${g.fields.map((f) => `
+            <label class="cfg-row">
+              <span class="cfg-l">${esc(f.label)}${f.help ? `<small>${esc(f.help)}</small>` : ""}</span>
+              ${control(f)}
+            </label>`).join("")}
+        </section>`).join("")}`;
+    const save = async (key, value) => {
+      try { paint(await ctx.api.saveSettingsConfig({ [key]: value })); }
+      catch (err) { paint(body, err.detail || String(err.message || err)); }
+    };
+    box.querySelectorAll(".cfg-switch").forEach((i) => { i.onchange = () => save(i.dataset.key, i.checked); });
+    box.querySelectorAll(".cfg-select").forEach((i) => { i.onchange = () => save(i.dataset.key, i.value); });
+    box.querySelectorAll(".cfg-text").forEach((i) => {
+      i.onchange = () => save(i.dataset.key, i.value.trim());
+      i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); };
+    });
+  };
+  box.innerHTML = '<p class="settings-note">Loading…</p>';
+  ctx.api.settingsConfig().then((b) => paint(b))
+    .catch(() => { box.innerHTML = '<p class="settings-note">Couldn\'t load the configuration.</p>'; });
+}
+
+// Account panel (bottom-left button): settings + IO configuration.
 export function Settings(el, scrim, ctx) {
+  let unpair = null;                  // hides a showing pairing QR on close
+  let tab = "settings";
+  let pendingFile = null;   // an export dropped into chat, handed to the Import tab
   function render() {
     const s = ctx.store.get();
     el.innerHTML = `
       <header class="settings-head">
-        <h2>Settings</h2>
-        <button class="settings-close" aria-label="Close">${icon("check", { size: 16 })}</button>
+        <h2>Account</h2>
+        <button class="settings-close" aria-label="Close">${icon("x", { size: 16 })}</button>
       </header>
-      <div class="settings-body">
-        <section class="settings-sec">
-          <div class="settings-sec-h">Appearance</div>
-          <div class="theme-toggle" role="group" aria-label="Theme">
-            <button type="button" data-theme-set="dark">Dark</button>
-            <button type="button" data-theme-set="light">Light</button>
-          </div>
-        </section>
+      <div class="acct-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="settings" class="${tab === "settings" ? "on" : ""}">Settings</button>
+        <button type="button" role="tab" data-tab="config" class="${tab === "config" ? "on" : ""}">IO configuration</button>
+        <button type="button" role="tab" data-tab="import" class="${tab === "import" ? "on" : ""}">Import</button>
+      </div>
+      <div class="settings-body settings-config" ${tab === "config" ? "" : "hidden"}></div>
+      <div class="settings-body settings-import" ${tab === "import" ? "" : "hidden"}></div>
+      <div class="settings-body" ${tab === "settings" ? "" : "hidden"}>
         <section class="settings-sec">
           <div class="settings-sec-h">Voice</div>
           <label class="settings-row">
             <span>Speak replies aloud</span>
             <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
           </label>
-          <p class="settings-note">${s.voiceOk ? "Voice ready." : esc(s.voiceReason || "Voice model downloads on first use.")}</p>
+          ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Voice model downloads on first use.")}</p>`}
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Account &amp; sync</div>
           <div class="settings-account"></div>
+          <div class="settings-gmail"></div>
+        </section>
+        <section class="settings-sec" data-tour="pair">
+          <div class="settings-sec-h">Pair phone</div>
+          <div class="settings-pair"></div>
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Updates</div>
@@ -118,6 +205,13 @@ export function Settings(el, scrim, ctx) {
           <div class="settings-sec-h">Folders IO can read</div>
           <div class="settings-folders"></div>
         </section>
+        <section class="settings-sec">
+          <div class="settings-sec-h">Walkthrough</div>
+          <p class="settings-note">A short tour of what IO can do.</p>
+          <div class="upd-actions">
+            <button type="button" class="upd-btn" data-act="tour">Replay walkthrough</button>
+          </div>
+        </section>
       </div>`;
 
     el.querySelector(".settings-close").onclick = close;
@@ -125,40 +219,64 @@ export function Settings(el, scrim, ctx) {
       ctx.store.set({ autoSpeak: e.target.checked ? "always" : "never" });
     };
 
-    const curTheme = document.documentElement.getAttribute("data-theme") || "dark";
-    const tt = el.querySelector(".theme-toggle");
-    const paint = () => {
-      const t = document.documentElement.getAttribute("data-theme") || "dark";
-      tt.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.themeSet === t));
-    };
-    tt.querySelectorAll("button").forEach((b) => {
-      b.onclick = () => {
-        const t = b.dataset.themeSet;
-        document.documentElement.setAttribute("data-theme", t);
-        try { localStorage.setItem("io.theme", t); } catch { /* private mode */ }
-        paint();
-      };
-    });
-    if (curTheme) paint();
 
+    el.querySelector('[data-act="tour"]').onclick = () => {
+      close();
+      ctx.goto("standby");
+      ctx.startTour && ctx.startTour();
+    };
+    el.querySelectorAll("[data-tab]").forEach((b) => {
+      b.onclick = () => { tab = b.dataset.tab; render(); };
+    });
+    if (tab === "config") mountConfig(el.querySelector(".settings-config"), ctx);
+    if (tab === "import") {
+      mountImport(el.querySelector(".settings-import"), ctx, { file: pendingFile });
+      pendingFile = null;
+    }
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
+    mountGmail(el.querySelector(".settings-gmail"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);
+    unpair = mountPair(el.querySelector(".settings-pair"), ctx);
   }
 
+  // Kinetic-type motion (motion.js): slides in, the heading cascades, the
+  // sections rise; closing slides it back out.
+  let seq = 0;
   function open() {
+    seq++;
+    el.getAnimations().forEach((a) => a.cancel());
     render();
     el.hidden = false;
     scrim.hidden = false;
-    requestAnimationFrame(() => el.classList.add("in"));
+    el.classList.add("in");
+    panelIn(el);
   }
   function close() {
-    el.classList.remove("in");
+    if (unpair) { unpair(); unpair = null; }
+    const mine = ++seq;
     scrim.hidden = true;
-    setTimeout(() => { el.hidden = true; }, 180);
+    panelOut(el).then(() => {
+      if (mine !== seq) return;            // reopened meanwhile
+      el.classList.remove("in");
+      el.hidden = true;
+    });
   }
   function toggle() { el.hidden ? open() : close(); }
+  // Open straight on Import, optionally with a file dropped elsewhere.
+  function openImport(file = null) {
+    tab = "import";
+    pendingFile = file;
+    open();
+  }
+
+  // Show a tab: opens the panel, or just switches tab if it's already open
+  // (the walkthrough steps through tabs without replaying the slide-in).
+  function show(t) {
+    tab = t;
+    if (el.hidden) open(); else render();
+  }
 
   scrim.addEventListener("click", close);
-  return { open, close, toggle };
+  return { open, close, toggle, openImport, show };
 }

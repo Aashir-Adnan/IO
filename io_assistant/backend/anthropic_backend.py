@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from importlib import resources
 
 from io_assistant.config import Config
 from io_assistant.models_domain import ExtractionResult, Intent, AnswerShape, Plan
@@ -41,7 +40,9 @@ def _make_client():
 
 
 def _prompt(name: str) -> str:
-    return resources.files("io_assistant.prompts").joinpath(name).read_text()
+    from io_assistant.prompts import load_prompt
+
+    return load_prompt(name)   # voiced prompts carry the persona
 
 
 # The extraction schema and few-shot block are identical on every call, so they
@@ -75,6 +76,20 @@ class AnthropicBackend:
             raise AnthropicBackendError(str(e)) from e
         parts = [b.text for b in msg.content if getattr(b, "type", None) == "text"]
         return "".join(parts).strip()
+
+    def agent_step(self, messages: list[dict], tools: list):
+        """One round of the agent loop via Messages API tool use."""
+        from io_assistant.agent.wire import anthropic_messages, anthropic_tools, parse_anthropic
+
+        system, msgs = anthropic_messages(messages)
+        kw = {"model": self._model, "max_tokens": 2048, "system": system, "messages": msgs}
+        if tools:
+            kw["tools"] = anthropic_tools(tools)
+        try:
+            msg = self._client.messages.create(**kw)
+        except Exception as e:
+            raise AnthropicBackendError(str(e)) from e
+        return parse_anthropic(msg.content)
 
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         out = self._complete(
@@ -154,6 +169,37 @@ class AnthropicBackend:
             raise BackendParseError(f"plan is not an object: {out!r}")
         return data
 
+    def split_message(self, text: str) -> list[str]:
+        from io_assistant.backend.interface import parse_split
+
+        out = self._complete(
+            "You split a message into self-contained parts. Output one JSON object and nothing else.",
+            _prompt("split.txt").replace("{message}", text),
+            max_tokens=400,
+        )
+        return parse_split(out)
+
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        """A *proposed* galaxy-theme patch; io_assistant.galaxy.themes.clamp_patch
+        validates every value before anything is applied."""
+        out = self._complete(
+            "You propose a visual theme change. Output one JSON object and nothing else.",
+            _prompt("theme.txt").format(
+                presets=", ".join(presets), planet=planet,
+                current=json.dumps(current), request=request,
+            ),
+            max_tokens=400,
+        )
+        out = out.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"theme is not an object: {out!r}")
+        return data
+
     def phrase(
         self, question: str, rows: list[dict], shape: AnswerShape,
         *, context: str | None = None,
@@ -220,3 +266,17 @@ class AnthropicBackend:
             ),
             max_tokens=500,
         )
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        from io_assistant.mail.model import compose_prompt, parse_composed
+
+        return parse_composed(self._complete(
+            "You write short emails for the user. Output JSON only.",
+            compose_prompt(_prompt, instruction, to_name, reply_to), max_tokens=700))
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        from io_assistant.mail.model import summary_prompt
+
+        return self._complete("You answer strictly from the provided emails.",
+                              summary_prompt(_prompt, question, messages), max_tokens=500)

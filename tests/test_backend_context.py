@@ -9,7 +9,8 @@ NOW = dt.datetime(2026, 9, 8, 20, 0, tzinfo=dt.timezone.utc)
 
 
 @requires_db
-def test_build_fact_list_from_written_rows(db):
+def test_build_fact_list_from_written_rows(db, monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")     # NOW is written in UTC wall time
     u = m.Utterance(text="x", source="text", captured_at=NOW)
     db.add(u)
     db.flush()

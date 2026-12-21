@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime
-from importlib import resources
 
 import httpx
 
@@ -13,10 +12,14 @@ from io_assistant.extract.schema import SCHEMA_JSON, FEWSHOT  # Task 8 provides 
 
 from io_assistant.backend.interface import (  # single shared class
     BackendParseError,
+    parse_split,
+    ModelCallPreempted,
     render_context,
 )
 
-__all__ = ["LocalBackend", "LocalBackendError", "BackendParseError"]
+__all__ = ["LocalBackend", "LocalBackendError", "BackendParseError", "NAME_LABELS"]
+
+NAME_LABELS = ("person", "place", "thing", "organisation", "other")
 
 
 class LocalBackendError(Exception):
@@ -27,7 +30,9 @@ _INTENTS = {"STORE": "store", "QUERY": "query", "FILE": "file", "UNKNOWN": "unkn
 
 
 def _load_prompt(name: str) -> str:
-    return resources.files("io_assistant.prompts").joinpath(name).read_text()
+    from io_assistant.prompts import load_prompt
+
+    return load_prompt(name)   # voiced prompts carry the persona
 
 
 def _resolve_threads(n: int) -> int:
@@ -37,13 +42,79 @@ def _resolve_threads(n: int) -> int:
 
 
 class LocalBackend:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, *, model: str | None = None):
         self._url = config.backend.ollama_url.rstrip("/") + "/api/chat"
-        self._model = config.backend.instruct_model
-        self._keep_alive = config.backend.ollama_keep_alive
+        self._model = model or config.backend.instruct_model
+        # A second model (the import model) is let go quickly so the chat
+        # model gets the GPU back; only one model is loaded at a time.
+        self._keep_alive = (config.backend.ollama_keep_alive
+                            if self._model == config.backend.instruct_model else "30s")
         self._num_thread = _resolve_threads(config.backend.num_thread)
+        # ONE context size for every call: Ollama reloads the model whenever
+        # num_ctx changes, so planner and agent calls must agree (~4 s each).
+        self._agent_ctx = config.agent.num_ctx
+        self._interrupt = None
 
-    def _chat(self, system: str, user: str, *, json_mode: bool) -> str:
+    def set_interrupt(self, fn) -> None:
+        """Background use (the import worker): `fn()` is polled while a call
+        streams; when it turns true the request is closed — Ollama stops
+        generating on disconnect — and ModelCallPreempted is raised, so a chat
+        turn gets the model at once instead of after the whole batch."""
+        self._interrupt = fn
+
+    def _post_chat(self, body: dict, timeout: float) -> dict:
+        if self._interrupt is None:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(self._url, json=body)
+                resp.raise_for_status()
+                return resp.json()
+        body = {**body, "stream": True}
+        parts: list[str] = []
+        last: dict = {}
+        if self._interrupt():
+            raise ModelCallPreempted("a chat turn is running")
+        with httpx.Client(timeout=timeout) as client:
+            with client.stream("POST", self._url, json=body) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if self._interrupt():
+                        raise ModelCallPreempted("a chat turn started")
+                    if not line.strip():
+                        continue
+                    last = json.loads(line)
+                    parts.append(((last.get("message") or {}).get("content")) or "")
+        return {**last, "message": {"role": "assistant", "content": "".join(parts)}}
+
+    def _options(self) -> dict:
+        # temperature 0 + a fixed seed: the same prompt gives the same answer
+        return {"num_thread": self._num_thread, "temperature": 0, "seed": 7,
+                "num_ctx": self._agent_ctx}
+
+    def _post(self, body: dict, timeout: float = 120) -> dict:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.post(self._url, json=body)
+            resp.raise_for_status()
+            return resp.json()
+
+    def warm(self) -> None:
+        """Load the model now (launch), with the shared options, so the first
+        message doesn't pay the load. Released by keep_alive / release()."""
+        try:
+            self._post({"model": self._model, "messages": [], "stream": False,
+                        "keep_alive": self._keep_alive, "options": self._options()},
+                       timeout=180)
+        except httpx.HTTPError as e:
+            raise LocalBackendError(f"couldn't load {self._model}: {e}") from e
+
+    def release(self) -> None:
+        """Unload the model (IO closing): the GPU/RAM is free again at once."""
+        try:
+            self._post({"model": self._model, "messages": [], "stream": False,
+                        "keep_alive": 0}, timeout=10)
+        except httpx.HTTPError:
+            pass
+
+    def _chat(self, system: str, user: str, *, json_mode: bool | dict) -> str:
         body = {
             "model": self._model,
             "messages": [
@@ -52,16 +123,16 @@ class LocalBackend:
             ],
             "stream": False,
             "keep_alive": self._keep_alive,
-            "options": {"num_thread": self._num_thread, "temperature": 0},
+            "think": False,   # hybrid (Qwen3) models: no hidden reasoning pass
+            "options": self._options(),
         }
-        if json_mode:
+        if isinstance(json_mode, dict):
+            body["format"] = json_mode        # a JSON schema: Ollama decodes to it exactly
+        elif json_mode:
             body["format"] = "json"
         try:
-            with httpx.Client(timeout=120) as client:
-                resp = client.post(self._url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
-        except httpx.HTTPError as e:
+            data = self._post_chat(body, 120)
+        except (httpx.HTTPError, json.JSONDecodeError) as e:
             raise LocalBackendError(f"ollama chat failed: {e}") from e
         try:
             return data["message"]["content"]
@@ -69,6 +140,39 @@ class LocalBackend:
             raise LocalBackendError(
                 f"ollama chat returned an unexpected body: {data!r}"
             ) from e
+
+    def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
+        """One round of the agent loop via Ollama native tool calling."""
+        from io_assistant.agent.wire import parse_ollama
+
+        return parse_ollama(self.agent_message(messages, tools), {t.name for t in tools})
+
+    def agent_message(self, messages: list[dict], tools: list) -> dict:
+        """The raw Ollama reply message for one agent round (the benchmark
+        parses it both with and without tool-call repair)."""
+        from io_assistant.agent.wire import ollama_messages, ollama_tools
+
+        body = {
+            "model": self._model,
+            "messages": ollama_messages(messages),
+            "stream": False,
+            "keep_alive": self._keep_alive,
+            "think": False,
+            "options": self._options(),
+        }
+        if tools:
+            body["tools"] = ollama_tools(tools)
+        try:
+            with httpx.Client(timeout=300) as client:
+                resp = client.post(self._url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+        except httpx.HTTPError as e:
+            raise LocalBackendError(f"ollama chat failed: {e}") from e
+        message = data.get("message") if isinstance(data, dict) else None
+        if not isinstance(message, dict):
+            raise LocalBackendError(f"ollama chat returned an unexpected body: {data!r}")
+        return message
 
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         out = self._chat(
@@ -100,6 +204,34 @@ class LocalBackend:
         except Exception as e:
             raise BackendParseError(str(e)) from e
 
+    def label_names(self, names: list[str], text: str) -> dict[str, str]:
+        """Label each name (found by code, importer/names.py) as one of
+        NAME_LABELS. The output schema lists exactly these names, each with
+        that enum, so the model can't add, drop or rename one. Anything off
+        the list is ignored; an unknown label becomes "other"."""
+        if not names:
+            return {}
+        schema = {
+            "type": "object",
+            "properties": {n: {"type": "string", "enum": list(NAME_LABELS)} for n in names},
+            "required": list(names),
+            "additionalProperties": False,
+        }
+        out = self._chat(
+            "You label names found in a text. Output one JSON object only.",
+            _load_prompt("label_names.txt").format(
+                text=text, names="\n".join(f"- {n}" for n in names)),
+            json_mode=schema,
+        )
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"labels are not an object: {out!r}")
+        return {n: (data.get(n) if data.get(n) in NAME_LABELS else "other")
+                for n in names if n in data}
+
     def plan(
         self, question: str, now: datetime, *, context: str | None = None
     ) -> dict:
@@ -118,6 +250,34 @@ class LocalBackend:
             raise BackendParseError(str(e)) from e
         if not isinstance(data, dict):
             raise BackendParseError(f"plan is not an object: {out!r}")
+        return data
+
+    def split_message(self, text: str) -> list[str]:
+        out = self._chat(
+            "You split a message into self-contained parts. Output one JSON object and nothing else.",
+            _load_prompt("split.txt").replace("{message}", text),
+            json_mode=True,
+        )
+        return parse_split(out)
+
+    def propose_theme(self, request: str, planet: str, current: dict,
+                      presets: list[str]) -> dict:
+        """A *proposed* galaxy-theme patch; io_assistant.galaxy.themes.clamp_patch
+        validates every value before anything is applied."""
+        out = self._chat(
+            "You propose a visual theme change. Output one JSON object and nothing else.",
+            _load_prompt("theme.txt").format(
+                presets=", ".join(presets), planet=planet,
+                current=json.dumps(current), request=request,
+            ),
+            json_mode=True,
+        )
+        try:
+            data = json.loads(out)
+        except (json.JSONDecodeError, TypeError) as e:
+            raise BackendParseError(str(e)) from e
+        if not isinstance(data, dict):
+            raise BackendParseError(f"theme is not an object: {out!r}")
         return data
 
     def phrase(
@@ -183,3 +343,18 @@ class LocalBackend:
             ),
             json_mode=False,
         ).strip()
+
+    def compose_mail(self, instruction: str, *, to_name: str,
+                     reply_to: dict | None) -> dict:
+        from io_assistant.mail.model import compose_prompt, parse_composed
+
+        return parse_composed(self._chat(
+            "You write short emails for the user. Output JSON only.",
+            compose_prompt(_load_prompt, instruction, to_name, reply_to), json_mode=True))
+
+    def summarize_mail(self, question: str, messages: list[dict]) -> str:
+        from io_assistant.mail.model import summary_prompt
+
+        return self._chat("You answer strictly from the provided emails.",
+                          summary_prompt(_load_prompt, question, messages),
+                          json_mode=False).strip()

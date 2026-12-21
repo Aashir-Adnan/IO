@@ -10,7 +10,7 @@ from tests.conftest import StubEmbedder, requires_db
 from io_assistant.actions.registry import describe_capabilities
 from io_assistant.models_domain import Plan, Step
 from io_assistant.orchestrator import Orchestrator
-from io_assistant.web.answer import WebAnswer
+from io_assistant.web.answer import WEB_DOWN, WebAnswer
 
 NOW = dt.datetime(2026, 9, 9, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -150,3 +150,92 @@ def test_track_action_registers_and_acks(config, fake_backend, db, monkeypatch):
     from io_assistant.db import models as m
     rows = db.execute(m.Tracker.__table__.select()).fetchall()
     assert any(r.label == "Bitcoin price (USD)" for r in rows)
+
+
+# --- SearXNG down: a template, never the agent ---------------------------
+class _DownSearcher:
+    enabled = True
+
+    def search(self, q, *, categories="general", limit=8):
+        from io_assistant.web.search import WebSearchError
+        raise WebSearchError("SearXNG search failed: connection refused")
+
+
+@requires_db
+def test_web_down_says_so_and_skips_the_agent(config, fake_backend, db):
+    from io_assistant.agent.types import AgentTurn
+    from io_assistant.web.answer import WebAnswerer
+
+    config.web.enabled = True
+    config.agent.enabled = True
+    fake_backend.set_agent_turns([AgentTurn("I can't search the web.", [])])
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    o._embedder = StubEmbedder()
+    o._web_answerer_cached = WebAnswerer(config, fake_backend, searcher=_DownSearcher())
+
+    res = o.handle("what's the news on Korea", captured_at=NOW)
+    assert res.message == WEB_DOWN
+    assert "agent_step" not in fake_backend.calls
+    assert "decide" not in fake_backend.calls and "route" not in fake_backend.calls
+
+
+@requires_db
+def test_web_action_when_down_uses_the_same_template(config, fake_backend, db):
+    from io_assistant.web.answer import WebAnswerer
+
+    config.backend.provider = "anthropic"              # combined mode
+    config.web.enabled = True
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    o._embedder = StubEmbedder()
+    o._web_answerer_cached = WebAnswerer(config, fake_backend, searcher=_DownSearcher())
+    fake_backend.set_decide(Plan(steps=[
+        Step(kind="action", action="web", args={"query": "petrol price", "kind": "fact"}),
+    ]))
+    res = o.handle("give me the going rate for a litre of petrol", captured_at=NOW)
+    assert res.message == WEB_DOWN
+
+
+# --- general-knowledge shapes reach the web without a planner call ------
+@pytest.mark.parametrize("text", [
+    "How tall is Mount Everest?",
+    "how big is the Pacific Ocean",
+    "How far is the moon from earth?",
+    "How old is the universe?",
+    "how many people live in Tokyo",
+    "What is the capital of Peru?",
+    "what's the population of Canada",
+    "Who wrote Pride and Prejudice?",
+    "who invented the telephone",
+    "Who is the president of France?",
+    "When was the Eiffel Tower built?",
+    "what does ephemeral mean",
+])
+def test_general_knowledge_goes_to_the_web(config, fake_backend, text):
+    config.web.enabled = True
+    o = Orchestrator(config, session_factory=lambda: None, backend=fake_backend)
+    assert o._web_precheck(text) == "fact"
+
+
+@pytest.mark.parametrize("text", [
+    "How old is Maya?",                 # a known person: memory
+    "How tall am I?",                   # first person: memory
+    "how many files are in my Downloads",
+    "how big is report.pdf",            # a file
+    "How do I install docker?",
+])
+def test_general_knowledge_shape_yields_to_memory_and_files(config, fake_backend, text):
+    config.web.enabled = True
+    o = Orchestrator(config, session_factory=lambda: None, backend=fake_backend)
+    known = text.startswith("How old is Maya")
+    assert o._web_precheck(text, known_entity=known) is None
+
+
+@requires_db
+def test_everest_reaches_the_web_without_the_planner(config, fake_backend, db):
+    ans = WebAnswer(text="Mount Everest is 8,849 m tall.", kind="instant", tier="a",
+                    sources=[])
+    o = _orch(config, fake_backend, db, ans)
+    res = o.handle("How tall is Mount Everest?", captured_at=NOW)
+    assert res.message == "Mount Everest is 8,849 m tall."
+    assert o._web_answerer_cached.calls == [("How tall is Mount Everest?", "fact")]
+    assert "decide" not in fake_backend.calls and "route" not in fake_backend.calls

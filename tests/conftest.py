@@ -15,17 +15,21 @@ from io_assistant.db.base import make_engine, make_session_factory, Base
 from io_assistant.db import models  # noqa: F401 — register mappers
 from sqlalchemy import text
 
+from tests._hygiene import (  # noqa: F401 — re-exported for tests
+    ContainerGuardError, _guard_command, assert_test_database_url)
+
 
 @pytest.fixture
 def config() -> Config:
     return Config(
-        database_url="postgresql+psycopg://io:io@localhost:5432/io_test",
+        database_url=os.environ.get(
+            "IO_TEST_DATABASE_URL", "postgresql+psycopg://io:io@localhost:5432/io_test"),
         embedding_dim=768,
         backend=BackendConfig(
             provider="local", profile="light",
             anthropic_model="claude-haiku-4-5",
             ollama_url="http://localhost:11434", ollama_keep_alive="30s",
-            instruct_model="llama3.2:3b", embed_model="nomic-embed-text",
+            instruct_model="qwen3:4b-instruct-2507-q4_K_M", embed_model="nomic-embed-text",
             num_thread=0,
         ),
         resolver=ResolverConfig(
@@ -42,6 +46,34 @@ def config() -> Config:
 
 TEST_DB_URL = os.environ.get("IO_TEST_DATABASE_URL")
 requires_db = pytest.mark.skipif(not TEST_DB_URL, reason="IO_TEST_DATABASE_URL not set")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_container_management():
+    if os.environ.get("IO_DOCKER_TESTS") == "1":
+        yield
+        return
+    import subprocess
+
+    real_popen, real_system = subprocess.Popen, os.system
+
+    class GuardedPopen(real_popen):
+        def __init__(self, args, *a, **k):
+            _guard_command(args)
+            super().__init__(args, *a, **k)
+
+    def guarded_system(cmd):
+        _guard_command(cmd)
+        return real_system(cmd)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "Popen", GuardedPopen)
+        mp.setattr(os, "system", guarded_system)
+        yield
+
+
+if TEST_DB_URL:
+    assert_test_database_url(TEST_DB_URL)
 
 
 def _alembic_config():
@@ -126,6 +158,18 @@ class FakeBackend:
     def set_plan(self, d: dict):
         self._plan = d
 
+    def set_agent_turns(self, turns):
+        """turns: AgentTurn list returned in order by agent_step."""
+        self._agent_turns = list(turns)
+
+    def agent_step(self, messages, tools):
+        from io_assistant.agent.types import AgentTurn
+        self.calls.append("agent_step")
+        self.last_agent_messages = [dict(x) for x in messages]
+        self.last_agent_tools = list(tools)
+        turns = getattr(self, "_agent_turns", [])
+        return turns.pop(0) if turns else AgentTurn(text=self._answer, tool_calls=[])
+
     def set_decide(self, plan):
         """plan: a models_domain.Plan (enables combined-mode `decide`)."""
         self._decide_plan = plan
@@ -142,14 +186,45 @@ class FakeBackend:
     def set_ack(self, s: str):
         self._ack = s
 
+    def set_split(self, parts):
+        """parts: list[str] the split call returns, or an Exception it raises."""
+        self._split = parts
+
+    def split_message(self, text: str) -> list[str]:
+        self.calls.append("split")
+        self.split_inputs = getattr(self, "split_inputs", []) + [text]
+        s = getattr(self, "_split", None)
+        if isinstance(s, Exception):
+            raise s
+        return list(s) if s is not None else [text]
+
+    def set_turns(self, mapping):
+        """{utterance text: (intent, ExtractionResult)} — per-utterance
+        route/extract answers, for multi-part turns."""
+        self._by_text = dict(mapping)
+
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         self._ctx(context)
         self.calls.append("route")
+        by = getattr(self, "_by_text", {})
+        if utterance in by:
+            return by[utterance][0]
         return self._intent
+
+    def label_names(self, names, text):
+        """Labels from the scripted extraction's people/places/items."""
+        self.calls.append("label_names")
+        kinds = {**{p.name: "person" for p in self._extraction.people},
+                 **{p.name: "place" for p in self._extraction.places},
+                 **{i.name: "thing" for i in self._extraction.items}}
+        return {n: kinds.get(n, "other") for n in names}
 
     def extract(self, utterance: str, now: datetime, *, context: str | None = None) -> ExtractionResult:
         self._ctx(context)
         self.calls.append("extract")
+        by = getattr(self, "_by_text", {})
+        if utterance in by:
+            return by[utterance][1]
         return self._extraction
 
     def plan(self, question: str, now: datetime, *, context: str | None = None) -> dict:
@@ -184,6 +259,38 @@ class FakeBackend:
         self.calls.append("answer_from_files")
         self.last_files = files
         return self._file_answer
+
+    def set_theme(self, patch):
+        """The galaxy-theme proposal: a dict, or an Exception to raise."""
+        self._theme = patch
+
+    def propose_theme(self, request, planet, current, presets):
+        self.calls.append("propose_theme")
+        self.last_theme_args = (request, planet, current, list(presets))
+        t = getattr(self, "_theme", {})
+        if isinstance(t, Exception):
+            raise t
+        return t
+
+
+    def set_composed(self, d):
+        self._composed = d
+
+    def set_mail_summary(self, s):
+        self._mail_summary = s
+
+    def compose_mail(self, instruction, *, to_name, reply_to):
+        self.calls.append("compose_mail")
+        self.last_compose = (instruction, to_name, reply_to)
+        c = getattr(self, "_composed", None)
+        if isinstance(c, Exception):
+            raise c
+        return c or {"subject": "Hello", "body": instruction}
+
+    def summarize_mail(self, question, messages):
+        self.calls.append("summarize_mail")
+        self.last_mail = messages
+        return getattr(self, "_mail_summary", "summary")
 
 
 @pytest.fixture
@@ -271,7 +378,10 @@ def _make_ui_server():
     import json as _json
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+    ui_prefs = {"tour_seen": True}   # tests that want the tour set it False
+
     canned_get = {
+        "/ui/prefs": lambda: dict(ui_prefs),
         "/standby": lambda: _ui_fixture("standby.json"),
         "/voice/health": lambda: _ui_fixture("voice_health.json"),
         "/conversations": lambda: _ui_fixture("conversations.json"),
@@ -320,6 +430,14 @@ def _make_ui_server():
             self.end_headers()
             self.wfile.write(data)
 
+        def do_PUT(self):
+            path = self.path.split("?", 1)[0]
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if path == "/ui/prefs":
+                ui_prefs.update(_json.loads(body or b"{}"))
+                return self._send_json(dict(ui_prefs))
+            self._send_json({}, status=404)
+
         def do_POST(self):
             path = self.path.split("?", 1)[0]
             if path == "/conversation":
@@ -333,6 +451,7 @@ def _make_ui_server():
             self._send_json({}, status=404)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv.ui_prefs = ui_prefs
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
@@ -363,6 +482,7 @@ def ui_page():
         def __init__(self):
             self.page = page
             self.base = base
+            self.prefs = srv.ui_prefs
 
         def open(self):
             page.goto(f"{base}/app/")

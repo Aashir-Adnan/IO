@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Scan the desktop's pairing QR (Settings → Scan desktop QR). Optional:
+         manual entry works on a phone without a camera. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="io_phone"
         android:name="${applicationName}"

@@ -105,6 +105,11 @@ def checkable_kinds(session) -> set[str]:
     }
 
 
+def collection_kinds(session) -> set[str]:
+    """Every registered list's kind slug (checkable or not)."""
+    return set(session.execute(select(m.Collection.kind_slug)).scalars().all())
+
+
 def seen_kinds(session, *, limit: int = 12) -> list[str]:
     """Non-core `records.kind` slugs by row count, most common first — cheap
     reinforcement so even an unregistered ad-hoc list tends to have its slug

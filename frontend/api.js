@@ -53,6 +53,13 @@ export function Api(base = "") {
       if (domain) q.set("domain", domain);
       return j(await fetch(`${b}/records?${q}`));
     },
+    async galaxy() { return j(await fetch(`${b}/galaxy`)); },
+    async galaxyTheme(id, theme) {
+      return j(await fetch(`${b}/galaxy/theme/${id}`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(theme),
+      }));
+    },
+    async galaxyReset(id) { return j(await fetch(`${b}/galaxy/theme/${id}`, { method: "DELETE" })); },
     async collections() { return j(await fetch(`${b}/collections`)); },
     async editRecord(id, patch) {
       return j(await fetch(`${b}/record/${id}`, {
@@ -91,15 +98,69 @@ export function Api(base = "") {
         method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc),
       }));
     },
+    async uiPrefs() { return j(await fetch(`${b}/ui/prefs`)); },
+    async saveUiPrefs(prefs) {
+      return j(await fetch(`${b}/ui/prefs`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(prefs),
+      }));
+    },
     async weatherSearch(q) { return j(await fetch(`${b}/weather/search?q=` + encodeURIComponent(q))); },
     async weather(lat, lon) { return j(await fetch(`${b}/weather?lat=${lat}&lon=${lon}`)); },
+    async codingJob(id) { return j(await fetch(`${b}/coding/jobs/${encodeURIComponent(id)}`)); },
+    async codingCancel(id) { return j(await fetch(`${b}/coding/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" })); },
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
+    async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
     async gmailImportant() { return j(await fetch(`${b}/gmail/important`)); },
     async sync() { return j(await fetch(`${b}/sync`)); },
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },
     async syncSignIn() { return j(await fetch(`${b}/sync/signin`, { method: "POST" })); },
     async syncSignOut() { return j(await fetch(`${b}/sync/signout`, { method: "POST" })); },
+    // Phone pairing (loopback-only on the server).
+    async pair() { return j(await fetch(`${b}/pair`)); },
+    async pairBind(address) {
+      return j(await fetch(`${b}/pair/bind`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      }));
+    },
+    async pairUnbind() { return j(await fetch(`${b}/pair/unbind`, { method: "POST" })); },
+    async pairShow(address) {
+      return j(await fetch(`${b}/pair/show`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      }));
+    },
+    async pairStatus() { return j(await fetch(`${b}/pair/status`)); },
+    async pairHide() { return j(await fetch(`${b}/pair/hide`, { method: "POST" })); },
+    async pairRotate() { return j(await fetch(`${b}/pair/rotate`, { method: "POST" })); },
+    async settingsConfig() { return j(await fetch(`${b}/settings/config`)); },
+    async saveSettingsConfig(changes) {
+      return j(await fetch(`${b}/settings/config`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(changes),
+      }));
+    },
+    async importHelp() { return j(await fetch(`${b}/import/help`)); },
+    async imports() { return j(await fetch(`${b}/imports`)); },
+    async importUpload(file) {
+      const fd = new FormData();
+      fd.append("file", file, file.name);
+      return j(await fetch(`${b}/import`, { method: "POST", body: fd }));
+    },
+    async importText(text) {
+      return j(await fetch(`${b}/import/text`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }),
+      }));
+    },
+    async importPreview(id) { return j(await fetch(`${b}/import/${id}/preview`)); },
+    async importCommit(id, body) {
+      return j(await fetch(`${b}/import/${id}/commit`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+    },
+    async importCancel(id) { return j(await fetch(`${b}/import/${id}/cancel`, { method: "POST" })); },
+    async importResume(id) { return j(await fetch(`${b}/import/${id}/resume`, { method: "POST" })); },
+    async importUndo(id) { return j(await fetch(`${b}/import/${id}/undo`, { method: "POST" })); },
     async update(refresh = false) { return j(await fetch(`${b}/update${refresh ? "?refresh=1" : ""}`)); },
     async applyUpdate() { return j(await fetch(`${b}/update/apply`, { method: "POST" })); },
 
