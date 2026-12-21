@@ -20,6 +20,9 @@ __pycache__/
 # Docker volumes handled by compose; nothing to ignore here
 
 # Packaging build artifacts
+# the signed phone APK staged for the installers (never the key; see packaging/stage_phone_apk.py)
+/phone-app/
+/packaging/phone/
 assets/io.ico
 assets/io-512.png
 build/

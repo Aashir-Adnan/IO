@@ -4,8 +4,12 @@ All deterministic — no model call anywhere:
 - which addresses the phone could reach: interface inspection (psutil),
   Tailscale (100.64.0.0/10) first, then private LAN ranges; loopback, link-local,
   public and container/VM bridges are never offered;
-- the QR: `io-pair:v1?url=…&token=…`, drawn server-side by `segno` (pure
-  Python, BSD-3) as inline SVG — no CDN, nothing leaves the machine;
+- the QR: a plain link `http://<address>:<port>/phone?code=<one-time code>` a
+  phone's camera opens; IO's own /phone page (service/phone_app.py) then offers
+  the bundled APK and an `io-pair:v1?url=…&token=…` link the app handles. Drawn
+  server-side by `segno` (pure Python, BSD-3) as inline SVG — no CDN, nothing
+  leaves the machine. The code is NOT the token: it only opens /phone and the
+  APK route, and only while the panel is open, unexpired and unpaired;
 - the token: `secrets.token_urlsafe`, written to the gitignored
   config.local.toml (never config.toml), applied live so a rotate cuts old
   pairings off at once.
@@ -28,10 +32,15 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
+
+from io_assistant.service import phone_app
 
 PAIR_SCHEME = "io-pair:v1"
 PAIR_TTL_S = 300          # the QR hides itself after this, paired or not
+PHONE_PATHS = ("/phone", "/phone/io.apk")
+APK_FETCHES_PER_CODE = 10  # range/resume retries, not a free-for-all
 
 _TAILNET = ipaddress.ip_network("100.64.0.0/10")
 _LAN = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
@@ -105,6 +114,32 @@ def pair_payload(url: str, token: str) -> str:
     return f"{PAIR_SCHEME}?url={quote(url, safe='')}&token={quote(token, safe='')}"
 
 
+def new_code() -> str:
+    return secrets.token_urlsafe(18)
+
+
+def phone_link(url: str, code: str) -> str:
+    """What the QR holds: an ordinary link any camera app opens."""
+    return f"{url}/phone?code={quote(code, safe='')}"
+
+
+def code_valid(st, code: str) -> bool:
+    """Right, unexpired, panel still open, nobody paired yet."""
+    want = getattr(st, "pair_code", "")
+    if not code or not want or not getattr(st, "pair_open", False) or getattr(st, "pair_paired", False):
+        return False
+    if time.monotonic() - st.pair_shown_at > PAIR_TTL_S:
+        return False
+    return secrets.compare_digest(code.encode("utf-8", "replace"), want.encode())
+
+
+def _query_code(scope) -> str:
+    from urllib.parse import parse_qs
+
+    q = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
+    return (q.get("code") or [""])[0]
+
+
 def qr_svg(payload: str) -> str:
     import io
 
@@ -174,6 +209,13 @@ def is_local_scope(scope) -> bool:
     return host.lower() in _LOOPBACK_HOSTS
 
 
+async def _send(send, status: int, ctype: str, body: bytes) -> None:
+    await send({"type": "http.response.start", "status": status,
+                "headers": [(b"content-type", ctype.encode()), (b"content-length", str(len(body)).encode()),
+                            (b"cache-control", b"no-store"), (b"referrer-policy", b"no-referrer")]})
+    await send({"type": "http.response.body", "body": body})
+
+
 class RemoteAuth:
     """ASGI middleware: with a token set, every http AND websocket route but
     /health needs `Authorization: Bearer <token>` — except the desktop window on
@@ -184,6 +226,14 @@ class RemoteAuth:
 
     async def __call__(self, scope, receive, send):
         st = self.state
+        if scope["type"] == "http" and scope.get("path") in PHONE_PATHS and scope.get("method") == "GET":
+            # The phone has no bearer token yet: the one-time code is the credential,
+            # for these two routes only. A bad code gets the plain expired page.
+            if not code_valid(st, _query_code(scope)):
+                await _send(send, 403, "text/html; charset=utf-8", phone_app.expired_page().encode())
+                return
+            await self.app(scope, receive, send)
+            return
         token = getattr(st, "remote_token", "")
         if (scope["type"] in ("http", "websocket") and token
                 and scope.get("path") != "/health" and not is_local_scope(scope)):
@@ -215,6 +265,8 @@ def register(app, config) -> None:
     st.listening = listen_addresses(config)
     st.pending_host = config.service.remote_host if config.service.remote_token else ""
     st.pair_open, st.pair_paired, st.pair_shown_at = False, False, 0.0
+    st.pair_code, st.pair_url, st.pair_fetches = "", "", 0
+    st.phone_dir = phone_app.default_dir()
     st.ifaddrs = system_ifaddrs
     if not hasattr(st, "local_config_path"):
         from io_assistant.config import config_source
@@ -298,7 +350,8 @@ def register(app, config) -> None:
                                 detail="IO isn't listening on that address yet — allow it, then restart IO.")
         _ensure_token()
         url = f"http://{a['ip']}:{port}"
-        payload = pair_payload(url, st.remote_token)
+        st.pair_code, st.pair_url, st.pair_fetches = new_code(), url, 0
+        payload = phone_link(url, st.pair_code)           # a link; the token is not in it
         st.pair_open, st.pair_paired, st.pair_shown_at = True, False, time.monotonic()
         return {"url": url, "payload": payload, "svg": qr_svg(payload), "expires_in": PAIR_TTL_S}
 
@@ -313,12 +366,44 @@ def register(app, config) -> None:
     @app.post("/pair/hide")
     def pair_hide(request: Request):
         _local(request)
-        st.pair_open = False
+        st.pair_open, st.pair_code = False, ""
         return {"ok": True}
 
     @app.post("/pair/rotate")
     def pair_rotate(request: Request):
         _local(request)
         _set_token(new_token())
-        st.pair_open, st.pair_paired = False, False
+        st.pair_open, st.pair_paired, st.pair_code = False, False, ""
         return {"ok": True}
+
+    # ---- the phone's side: opened by camera, authorised by the code alone ----
+
+    _NOSTORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+    def _expired_response():
+        return HTMLResponse(phone_app.expired_page(), status_code=403, headers=_NOSTORE)
+
+    @app.get("/phone", include_in_schema=False)
+    def phone_page(request: Request, code: str = ""):
+        if not code_valid(st, code):
+            return _expired_response()
+        link = pair_payload(st.pair_url, st.remote_token)
+        return HTMLResponse(phone_app.page(status=phone_app.check_apk(st.phone_dir), code=code,
+                                           pair_link=link), headers=_NOSTORE)
+
+    @app.get("/phone/io.apk", include_in_schema=False)
+    def phone_apk(request: Request, code: str = ""):
+        if not code_valid(st, code):
+            return PlainTextResponse("Expired. Show a new QR on your desktop.", status_code=403,
+                                     headers=_NOSTORE)
+        status = phone_app.check_apk(st.phone_dir)
+        if not status.ok:
+            return PlainTextResponse(
+                phone_app.REASONS[status.reason], headers=_NOSTORE,
+                status_code=404 if status.reason == "missing" else 409)
+        if st.pair_fetches >= APK_FETCHES_PER_CODE:
+            return PlainTextResponse("Download limit reached. Show a new QR on your desktop.",
+                                     status_code=403, headers=_NOSTORE)
+        st.pair_fetches += 1
+        return FileResponse(status.path, media_type="application/vnd.android.package-archive",
+                            filename="IO.apk", headers=_NOSTORE)

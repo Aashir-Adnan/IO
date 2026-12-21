@@ -179,7 +179,9 @@ def _listening_app(config, tmp_path):
 def test_show_returns_payload_and_qr_for_a_listening_address(config, tmp_path):
     with TestClient(_listening_app(config, tmp_path), **LOCAL) as c:
         r = c.post("/pair/show", json={"address": "100.101.102.103"}).json()
-    assert r["payload"] == p.pair_payload("http://100.101.102.103:8765", "s3cret")
+    u = urlsplit(r["payload"])
+    assert (u.scheme, u.netloc, u.path) == ("http", "100.101.102.103:8765", "/phone")
+    assert "s3cret" not in r["payload"]
     assert r["svg"].startswith("<svg") and r["expires_in"] > 0
 
 

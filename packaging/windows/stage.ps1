@@ -41,6 +41,12 @@ if (Test-Path LICENSE) { Copy-Item LICENSE $Stage }
 if (-not (Test-Path "assets\io.ico")) { uv run --quiet --no-project --with pillow python scripts\make_icon.py | Out-Null }
 Copy-Item "assets\io.ico", "assets\io-512.png" (Join-Path $Stage "assets")
 
+# The signed phone APK + checksum record (IO serves it to the user's own phone
+# behind the pairing code). No APK: warns and ships without; tag builds set
+# IO_REQUIRE_PHONE_APK=1. See packaging\stage_phone_apk.py.
+& $UvExe run --quiet --no-project python packaging\stage_phone_apk.py (Join-Path $Stage "phone-app") --version $Version
+if ($LASTEXITCODE -ne 0) { throw "stage_phone_apk failed ($LASTEXITCODE)" }
+
 Copy-Item $UvExe (Join-Path $Stage "bin\uv.exe")
 Copy-Item "packaging\windows\setup-deps.ps1" $Stage
 $uvVersion = ((& $UvExe --version) -split " ")[1]

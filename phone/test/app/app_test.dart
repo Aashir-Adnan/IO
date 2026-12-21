@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -6,6 +8,7 @@ import 'package:io_phone/app.dart';
 import 'package:io_phone/core/anthropic_client.dart';
 import 'package:io_phone/core/chat_store.dart';
 import 'package:io_phone/core/home_server.dart';
+import 'package:io_phone/core/pair_link.dart';
 import 'package:io_phone/core/secure_store.dart';
 import 'package:io_phone/features/chat/chat_state.dart';
 import 'package:io_phone/features/pair/pair_screen.dart';
@@ -74,9 +77,51 @@ AppServices services(
   );
 }
 
-Widget app(AppServices s) => IoApp(bootstrap: () async => s);
+Widget app(AppServices s, {PairLinks? links}) => IoApp(bootstrap: () async => s, links: links ?? FakeLinks());
+
+class FakeLinks implements PairLinks {
+  final String? first;
+  final ctrl = StreamController<String>.broadcast();
+  FakeLinks({this.first});
+  @override
+  Future<String?> initial() async => first;
+  @override
+  Stream<String> get stream => ctrl.stream;
+}
+
+const _tok = 'Zq3_fixture-token-not-a-secret-0123456789abcd';
+final _link = 'io-pair:v1?url=${Uri.encodeComponent('http://100.64.0.2:8765')}&token=$_tok';
 
 void main() {
+  group('io-pair: links', () {
+    testWidgets('a link that launched the app opens the confirm screen, then pairs', (tester) async {
+      final s = services(key: 'sk-ant-x');
+      await tester.pumpWidget(app(s, links: FakeLinks(first: _link)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pair-confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pair-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('Paired with your desktop.'), findsOneWidget);
+      expect((await s.home!.load())!.token, _tok);
+    });
+
+    testWidgets('a link arriving while the app is open does the same', (tester) async {
+      final links = FakeLinks();
+      await tester.pumpWidget(app(services(key: 'sk-ant-x'), links: links));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pair-confirm')), findsNothing);
+      links.ctrl.add(_link);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pair-confirm')), findsOneWidget);
+    });
+
+    test('only io-pair links are offered to the pairing screen', () {
+      expect(isPairLink(_link), isTrue);
+      expect(isPairLink('https://example.com'), isFalse);
+      expect(isPairLink(null), isFalse);
+    });
+  });
+
   testWidgets('without a stored key the first screen is the API key prompt', (tester) async {
     await tester.pumpWidget(app(services()));
     await tester.pumpAndSettle();
