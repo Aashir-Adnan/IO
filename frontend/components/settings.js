@@ -6,6 +6,7 @@ import { syncMessage } from "../sync.js";
 import { mountPair } from "./pair.js";
 import { gmailMessage } from "../gmail.js";
 import { mountImport } from "./importer.js";
+import { mountVoiceStudio } from "./voicestudio.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -187,6 +188,7 @@ export function Settings(el, scrim, ctx) {
             <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
           </label>
           ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Voice model downloads on first use.")}</p>`}
+          <div class="settings-voice-studio"></div>
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Account &amp; sync</div>
@@ -233,6 +235,7 @@ export function Settings(el, scrim, ctx) {
       mountImport(el.querySelector(".settings-import"), ctx, { file: pendingFile });
       pendingFile = null;
     }
+    mountVoiceStudio(el.querySelector(".settings-voice-studio"), ctx);
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);

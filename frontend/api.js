@@ -134,6 +134,23 @@ export function Api(base = "") {
     async pairStatus() { return j(await fetch(`${b}/pair/status`)); },
     async pairHide() { return j(await fetch(`${b}/pair/hide`, { method: "POST" })); },
     async pairRotate() { return j(await fetch(`${b}/pair/rotate`, { method: "POST" })); },
+    // Voice studio (Settings → Voice)
+    async voiceStudio() { return j(await fetch(`${b}/voice/studio`)); },
+    async voiceStudioPreview(text, settings) {
+      return j(await fetch(`${b}/voice/studio/preview`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, settings }),
+      }));
+    },
+    async voiceStudioSave(settings) {
+      return j(await fetch(`${b}/voice/studio`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings }),
+      }));
+    },
+    async kokoroDownload(model) {
+      return j(await fetch(`${b}/voice/studio/kokoro/download`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }),
+      }));
+    },
     async settingsConfig() { return j(await fetch(`${b}/settings/config`)); },
     async saveSettingsConfig(changes) {
       return j(await fetch(`${b}/settings/config`, {

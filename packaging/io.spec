@@ -55,6 +55,7 @@ _VOICE_HIDDEN = [
     "webrtcvad", "sounddevice", "pynput", "pynput.keyboard", "pynput.mouse",
     "faster_whisper", "ctranslate2", "onnxruntime", "av",
     "piper", "piper.voice", "piper.phonemize_espeak",
+    "kokoro_onnx", "espeakng_loader", "phonemizer",   # the Kokoro voice engine
 ]
 
 # built-in embedder (fastembed) — lets IO run without Ollama; model downloads on
@@ -74,7 +75,8 @@ if __name__ != "__spec_probe__":
     _datas = [(str(ROOT / s), d) for s, d in DATAS]
     _hidden = list(HIDDEN_IMPORTS) + list(_VOICE_HIDDEN) + list(_EMBED_HIDDEN)
     for pkg in ("piper", "faster_whisper", "sounddevice", "_sounddevice_data",
-                "ctranslate2", "onnxruntime", "av", "fastembed"):
+                "ctranslate2", "onnxruntime", "av", "fastembed",
+                "kokoro_onnx", "espeakng_loader", "phonemizer"):
         d, b, h = collect_all(pkg)
         _datas += d
         _binaries += b

@@ -49,6 +49,7 @@ from io_assistant.service.panels import (
     entity_panel, record_brief, records_list, standby_panel,
 )
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
+from io_assistant.speak.interface import SpeakError
 from io_assistant.service import ui_prefs
 from io_assistant.service.ui_prefs import UiPrefs
 from io_assistant.widgets.store import WidgetsDoc
@@ -185,6 +186,72 @@ def create_app(
     @app.post("/utterance", response_model=TurnResponse)
     def utterance(body: UtteranceIn):
         return _run(body)
+
+    # ── Voice studio (Settings → Voice) ─────────────────────────────────────
+    from io_assistant.service.voice import PreviewGate
+    from io_assistant.speak import studio as vstudio
+    from io_assistant.speak.kokoro_assets import MODEL_FILES as _KOKORO_MODELS
+
+    app.state.preview_gate = PreviewGate()
+    _PREVIEW_MAX_CHARS = 700
+
+    @app.get("/voice/studio")
+    def studio_state():
+        return app.state.voice.studio_state()
+
+    @app.post("/voice/studio/preview")
+    def studio_preview(body: dict):
+        import time as _time
+
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise HTTPException(status_code=400, detail="Type a line to hear first.")
+        if len(text) > _PREVIEW_MAX_CHARS:
+            raise HTTPException(status_code=400, detail=f"Keep the test line under {_PREVIEW_MAX_CHARS} characters.")
+        try:
+            overrides = vstudio.validate(body.get("settings") or {})
+        except vstudio.VoiceSettingsError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        try:
+            with app.state.preview_gate.slot():
+                t0 = _time.monotonic()
+                try:
+                    speaker = app.state.voice.preview_speaker(overrides)
+                    data = speaker.synthesize(text)
+                except VoiceUnavailable as e:
+                    raise HTTPException(status_code=409 if "isn't downloaded" in e.reason else 503,
+                                        detail=e.reason + (" Use Download to fetch it." if "isn't downloaded" in e.reason else "")) from e
+                except SpeakError as e:
+                    raise HTTPException(status_code=503, detail=str(e)) from e
+                took = _time.monotonic() - t0
+        except PreviewGate.Busy as e:
+            raise HTTPException(status_code=429, detail=str(e)) from e
+        from io_assistant.speak import audio as _audio
+
+        x, rate = _audio.from_wav(data)
+        return {"audio_b64": base64.b64encode(data).decode("ascii"),
+                "seconds": round(len(x) / rate, 2), "synth_seconds": round(took, 2)}
+
+    @app.put("/voice/studio")
+    def studio_save(body: dict):
+        from io_assistant.service import settings_edit as _se
+
+        try:
+            values = vstudio.validate(body.get("settings") or {})
+        except vstudio.VoiceSettingsError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        _se.write_values(app.state.settings_path, {("voice", k): v for k, v in values.items()})
+        for k, v in values.items():
+            setattr(config.voice, k, v)          # replies use it from now on
+        app.state.voice.reset_speaker()
+        return app.state.voice.studio_state()
+
+    @app.post("/voice/studio/kokoro/download")
+    def studio_kokoro_download(body: dict):
+        model = body.get("model", config.voice.kokoro_model)
+        if model not in _KOKORO_MODELS:
+            raise HTTPException(status_code=400, detail="model must be fp16 or int8")
+        return app.state.voice.start_kokoro_download(model)
 
     @app.get("/voice/health", response_model=VoiceHealthOut)
     def voice_health():
