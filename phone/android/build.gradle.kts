@@ -22,3 +22,10 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+// AGP's release "lintVital" pass crashes inside some plugin libraries (a
+// lint/Kotlin version mismatch, e.g. camera_android_camerax). It is a
+// build-time check only; skipping it does not change the APK.
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
