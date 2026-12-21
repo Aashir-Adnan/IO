@@ -143,7 +143,14 @@ class LocalBackend:
 
     def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
         """One round of the agent loop via Ollama native tool calling."""
-        from io_assistant.agent.wire import ollama_messages, ollama_tools, parse_ollama
+        from io_assistant.agent.wire import parse_ollama
+
+        return parse_ollama(self.agent_message(messages, tools), {t.name for t in tools})
+
+    def agent_message(self, messages: list[dict], tools: list) -> dict:
+        """The raw Ollama reply message for one agent round (the benchmark
+        parses it both with and without tool-call repair)."""
+        from io_assistant.agent.wire import ollama_messages, ollama_tools
 
         body = {
             "model": self._model,
@@ -165,7 +172,7 @@ class LocalBackend:
         message = data.get("message") if isinstance(data, dict) else None
         if not isinstance(message, dict):
             raise LocalBackendError(f"ollama chat returned an unexpected body: {data!r}")
-        return parse_ollama(message, {t.name for t in tools})
+        return message
 
     def route(self, utterance: str, *, context: str | None = None) -> Intent:
         out = self._chat(
