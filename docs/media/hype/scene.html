@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<!-- IO hype video, "Event Horizon" (20 s cut). Rendered frame by frame by
+     render.py on a virtual clock: window.__step(ms) advances time, runs the
+     black hole's animation callbacks, composites every layer onto one canvas
+     and POSTs it as a PNG back to render.py (no screen grab, so it works
+     headless with WebGL). Not part of the app. Storyboard: STORYBOARDS.md. -->
+<html>
+<head>
+<meta charset="utf-8">
+<script>
+  // Virtual clock: the black hole (frontend/components/blackhole.js) animates
+  // from requestAnimationFrame timestamps, so own them.
+  window.__vt = 0;
+  let __cbs = [];
+  window.requestAnimationFrame = (cb) => { __cbs.push(cb); return __cbs.length; };
+  window.cancelAnimationFrame = () => {};
+  performance.now = () => window.__vt;
+  window.__runFrames = (ms) => { window.__vt = ms; const l = __cbs; __cbs = []; l.forEach((cb) => cb(ms)); };
+  // Know when the black hole really drew (standby draws at 20 fps, so some
+  // 30 fps steps skip): the snapshot is only refreshed after a draw.
+  window.__bhDrew = false;
+  const __gc = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, opts) {
+    const ctx = __gc.call(this, type, opts);
+    if (type === "webgl2" && ctx && !ctx.__wrapped) {
+      const da = ctx.drawArrays.bind(ctx);
+      ctx.drawArrays = (...a) => { da(...a); window.__bhDrew = true; };
+      ctx.__wrapped = true;
+    }
+    return ctx;
+  };
+</script>
+<style>
+  @font-face { font-family: "Unbounded"; src: url("/frontend/vendor/fonts/Unbounded-VF.ttf"); font-weight: 200 900; }
+  @font-face { font-family: "Inter"; src: url("/frontend/vendor/fonts/Inter-300.woff2"); font-weight: 300; }
+  @font-face { font-family: "Inter"; src: url("/frontend/vendor/fonts/Inter-400.woff2"); font-weight: 400; }
+  @font-face { font-family: "Plex"; src: url("/frontend/vendor/fonts/IBMPlexMono-400.woff2"); font-weight: 400; }
+  html, body { margin: 0; width: 1920px; height: 1080px; background: #000; overflow: hidden; }
+  #out { position: absolute; inset: 0; }
+  #layers { position: absolute; left: 0; top: 0; }
+  #stars, #fx { display: none; }
+  #bhwrap { width: 1500px; height: 1500px; position: relative; }
+</style>
+</head>
+<body>
+<div id="layers"><div id="bhwrap"></div></div>
+<canvas id="out" width="1920" height="1080"></canvas>
+<canvas id="stars" width="1920" height="1080"></canvas>
+<canvas id="fx" width="1920" height="1080"></canvas>
+<script type="module">
+import { BlackHole } from "/frontend/components/blackhole.js";
+
+const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
+const params = new URLSearchParams(location.search);
+const bh = BlackHole(document.getElementById("bhwrap"), { variant: params.get("variant") || "gargantua", fill: true, transparent: true, fps: 30 });
+const bhCanvas = document.querySelector("#bhwrap canvas");
+window.__webgl = !!bhCanvas;
+const snap = Object.assign(document.createElement("canvas"), { width: 1500, height: 1500 });
+const sctx = snap.getContext("2d");
+const outC = document.getElementById("out"), out = outC.getContext("2d");
+const starsC = document.getElementById("stars"), fxC = document.getElementById("fx");
+const sc = document.getElementById("stars").getContext("2d");
+const fx = document.getElementById("fx").getContext("2d");
+
+// ── helpers ────────────────────────────────────────────────────────────────
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));           // 0..1 within [a,b]
+const easeIn = (x) => x * x * x, easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const easeIO = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+const VIOLET = "167,139,250", INK = "236,233,245", GOLD = "255,217,160";
+
+// ── stars (fixed field, twinkle + slow drift) ──────────────────────────────
+const STARS = Array.from({ length: 420 }, () => ({
+  x: rnd() * W, y: rnd() * H, r: rnd() * 1.3 + 0.2, b: rnd() * 0.8 + 0.2, p: rnd() * 6.28 }));
+function drawStars(t, alpha, pull) {
+  sc.clearRect(0, 0, W, H);
+  for (const s of STARS) {
+    // pull: stars lens toward the centre as the camera pushes in
+    const dx = s.x - CX, dy = s.y - CY, d = Math.hypot(dx, dy) + 1;
+    const k = 1 + pull * 2.2 * (260 / d);
+    const x = CX + dx * k, y = CY + dy * k;
+    const a = alpha * s.b * (0.75 + 0.25 * Math.sin(t * 2 + s.p));
+    sc.fillStyle = `rgba(${INK},${a})`;
+    sc.beginPath(); sc.arc(x, y, s.r, 0, 6.283); sc.fill();
+  }
+}
+
+// ── memory fragments spiralling in ─────────────────────────────────────────
+const FRAGS = ["coffee with Maya", "renew car insurance · Fri", "lease.pdf", "Maya's birthday · Mar 3",
+  "call Mom · Sunday", "Blue Bottle", "pick up dry cleaning", "Taxes/2026", "Hunza trip photos"]
+  .map((text, i) => ({ text, a0: i * 2.39 + 0.6, r0: 1100 + (i % 3) * 140, t0: 2.5 + i * 0.42, dur: 3.0 + (i % 4) * 0.35 }));
+function drawFrags(t) {
+  fx.textAlign = "center"; fx.textBaseline = "middle";
+  for (const f of FRAGS) {
+    const k = seg(t, f.t0, f.t0 + f.dur);
+    if (k <= 0 || k >= 1 || t >= 7.55) continue;
+    const e = easeIn(k);
+    const r = f.r0 * (1 - e) + 70 * e;
+    const ang = f.a0 + e * 3.4;                  // tightening spiral
+    const x = CX + Math.cos(ang) * r * 1.0, y = CY + Math.sin(ang) * r * 0.42;
+    const size = 34 * (0.35 + 0.65 * (r / f.r0));
+    const near = 1 - r / f.r0;
+    const col = near > 0.75 ? GOLD : near > 0.4 ? VIOLET : INK;
+    const alpha = Math.min(seg(k, 0, 0.12), 1 - seg(k, 0.82, 1));
+    fx.save();
+    fx.translate(x, y);
+    let rot = Math.atan2(Math.cos(ang) * 0.42, -Math.sin(ang));        // orbit tangent
+    if (Math.abs(rot) > Math.PI / 2) rot += Math.PI;                   // keep text upright
+    fx.rotate(rot);
+    fx.scale(1 + near * 1.6, 1 - near * 0.45);                           // tidal stretch
+    fx.font = `400 ${size}px Inter`;
+    fx.shadowColor = `rgba(${col},0.9)`; fx.shadowBlur = 18;
+    fx.fillStyle = `rgba(${col},${alpha})`;
+    fx.fillText(f.text, 0, 0);
+    fx.restore();
+  }
+}
+
+// ── titles ─────────────────────────────────────────────────────────────────
+function title(text, t, t0, { size = 120, y = CY, font = "Unbounded", weight = 600, track = 0.18, col = INK, glow = VIOLET, out = 99 } = {}) {
+  const k = seg(t, t0, t0 + 0.9);
+  if (k <= 0) return;
+  const fade = 1 - seg(t, out, out + 0.35);
+  fx.save();
+  fx.font = `${weight} ${size}px ${font}`;
+  fx.textBaseline = "middle"; fx.textAlign = "left";
+  fx.letterSpacing = `${size * track}px`;
+  const chars = [...text];
+  const total = fx.measureText(text).width - size * track;
+  const x0 = CX - total / 2;
+  fx.letterSpacing = "0px";
+  chars.forEach((c, i) => {
+    fx.letterSpacing = `${size * track}px`;
+    const x = x0 + fx.measureText(text.slice(0, i)).width;   // prefix width: kerning-true
+    fx.letterSpacing = "0px";
+    const ci = clamp(k * chars.length * 1.3 - i);          // letters land one by one
+    const a = easeOut(ci) * fade;
+    fx.shadowColor = `rgba(${glow},${0.8 * a})`; fx.shadowBlur = 40;
+    fx.fillStyle = `rgba(${col},${a})`;
+    fx.fillText(c, x, y + (1 - easeOut(ci)) * 18);
+  });
+  fx.restore();
+}
+function line(text, t, t0, { size = 30, y, font = "Inter", weight = 300, col = INK, alpha = 1, out = 99, track = 0.04 } = {}) {
+  const a = easeOut(seg(t, t0, t0 + 0.6)) * (1 - seg(t, out, out + 0.35)) * alpha;
+  if (a <= 0) return;
+  fx.save();
+  fx.font = `${weight} ${size}px ${font}`;
+  fx.letterSpacing = `${size * track}px`;
+  fx.textAlign = "center"; fx.textBaseline = "middle";
+  fx.fillStyle = `rgba(${col},${a})`;
+  fx.fillText(text, CX, y);
+  fx.restore();
+}
+
+// ── a byte stream that tries to leave and is bent back ──────────────────────
+const BYTES = "7b 22 6d 65 6d 6f 72 79 22 3a 20 22 63 6f 66 66 65 65 20 77 69 74 68 20 4d 61 79 61 22 7d".split(" ");
+function drawStream(t) {
+  const k = seg(t, 10.8, 13.0);
+  if (k <= 0 || k >= 1) return;
+  fx.save();
+  fx.font = "400 26px Plex"; fx.textAlign = "center"; fx.textBaseline = "middle";
+  BYTES.forEach((b, i) => {
+    const u = clamp(k * 1.5 - i * 0.022);          // position along the path, 0..1
+    if (u <= 0 || u >= 1) return;
+    // out toward the right edge, then a hairpin back into the hole
+    const out = Math.sin(u * Math.PI);                // 0 → 1 → 0
+    const x = CX + out * 820 + (u > 0.5 ? -(u - 0.5) * 120 : 0);
+    const y = CY - Math.sin(u * Math.PI * 2) * 150 * (1 - u);
+    const a = Math.min(clamp(u * 8), clamp((1 - u) * 6));
+    const col = u > 0.5 ? GOLD : VIOLET;
+    fx.shadowColor = `rgba(${col},.9)`; fx.shadowBlur = 14;
+    fx.fillStyle = `rgba(${col},${a})`;
+    fx.fillText(b, x, y);
+  });
+  fx.restore();
+  line("outbound: 0 bytes", t, 11.2, { font: "Plex", weight: 400, size: 34, y: H - 150, col: INK, out: 12.7, track: 0.06 });
+}
+
+// ── real app footage (frames recorded by record_app.py) ────────────────────
+const recBase = params.get("rec") || "/rec";
+const REC = await fetch(recBase + "/frames.json").then((r) => r.json());
+// map video time → recording time (piecewise: typing, quick search, answer)
+const MAP = [[13.0, 2.3], [14.7, 4.9], [15.2, 8.6], [16.3, 12.2], [16.8, 15.5]];
+function recTime(t) {
+  for (let i = 0; i < MAP.length - 1; i++) {
+    const [a, ra] = MAP[i], [b, rb] = MAP[i + 1];
+    if (t <= b) return ra + (rb - ra) * clamp((t - a) / (b - a));
+  }
+  return MAP[MAP.length - 1][1];
+}
+const imgCache = new Map();
+function recFrame(rt) {
+  let best = REC[0];
+  for (const f of REC) { if (f[1] <= rt) best = f; else break; }
+  return `${recBase}/${best[0].split("/").pop()}`;
+}
+async function preload(src) {
+  if (imgCache.has(src)) return imgCache.get(src);
+  const im = new Image(); im.src = src; await im.decode(); imgCache.set(src, im); return im;
+}
+
+// ── the timeline ───────────────────────────────────────────────────────────
+async function render(t) {
+  fx.clearRect(0, 0, W, H);
+
+  // camera on the black hole
+  let scale, bhA = 1;
+  if (t < 2.5) scale = 0.32 + 0.05 * seg(t, 0, 2.5);
+  else if (t < 7.5) scale = 0.37 + 0.95 * easeIn(seg(t, 2.5, 7.5));
+  else if (t < 10.8) { scale = 1.3; bhA = 0; }
+  else if (t < 13.0) { scale = 0.55; bhA = easeOut(seg(t, 10.8, 11.3)); }
+  else if (t < 16.8) { scale = 0.55; bhA = 1 - seg(t, 13.0, 13.5); }
+  else { scale = 0.44 + 0.04 * seg(t, 16.8, 20); bhA = easeOut(seg(t, 16.8, 17.6)); }
+  const bhY = t >= 16.8 ? -150 : 0;
+  bhA *= t < 1.5 ? seg(t, 0.2, 1.5) : 1;
+  bh.setMode(t > 4 && t < 7.5 ? "thinking" : t >= 16.8 ? "speaking" : "standby");
+
+  const starA = t < 7.5 ? seg(t, 0, 1.6) : t < 10.8 ? 0 : t < 13.5 ? 1 : t < 16.8 ? 0.3 : 0.8;
+  drawStars(t, starA, t < 7.5 ? easeIn(seg(t, 2.5, 7.5)) : 0);
+
+  drawFrags(t);
+
+  // flash
+  if (t >= 7.4 && t < 8.1) {
+    const k = seg(t, 7.4, 8.1), a = k < 0.25 ? k / 0.25 : 1 - (k - 0.25) / 0.75;
+    fx.fillStyle = `rgba(${GOLD},${a})`; fx.fillRect(0, 0, W, H);
+  }
+  if (t >= 8.0 && t < 10.8) title("NOTHING ESCAPES.", t, 8.15, { size: 112, out: 10.4 });
+
+  drawStream(t);
+
+  // app footage
+  let appA = 0, appS = 1, appIm = null;
+  if (t >= 12.8 && t < 17.0) {
+    const k = seg(t, 12.8, 13.4), o = 1 - seg(t, 16.5, 16.9);
+    appA = easeOut(k) * o;
+    appS = 0.86 + 0.06 * easeOut(k) + 0.03 * seg(t, 13.4, 16.8);
+    appIm = await preload(recFrame(recTime(t)));
+  }
+
+  // end card
+  if (t >= 16.8) {
+    title("IO", t, 17.1, { size: 150, y: CY + 150, weight: 700, track: 0.35 });
+    line("Your memory. Your machine.", t, 17.7, { size: 40, y: CY + 265 });
+    line("v0.1  ·  Windows  ·  Linux  ·  github.com/Aashir-Adnan/IO", t, 18.3,
+         { size: 24, y: CY + 330, font: "Plex", weight: 400, col: VIOLET, track: 0.08 });
+  }
+  if (t > 19.6) { fx.fillStyle = `rgba(0,0,0,${seg(t, 19.6, 20)})`; fx.fillRect(0, 0, W, H); }
+
+  // ── composite: stars → black hole → app → overlay ──
+  out.globalAlpha = 1; out.fillStyle = "#000"; out.fillRect(0, 0, W, H);
+  out.drawImage(starsC, 0, 0);
+  if (bhA > 0) {
+    out.save(); out.globalAlpha = bhA;
+    out.translate(CX, CY + bhY); out.scale(scale, scale);
+    out.drawImage(snap, -750, -750, 1500, 1500);
+    out.restore();
+  }
+  if (appIm && appA > 0) {
+    const w = 1440 * appS, h = 1040 * appS, x = CX - w / 2, y = CY - h / 2;
+    out.save(); out.globalAlpha = appA;
+    out.shadowColor = "rgba(124,58,237,.45)"; out.shadowBlur = 120;
+    out.beginPath(); out.roundRect(x, y, w, h, 22 * appS); out.fillStyle = "#000"; out.fill();
+    out.shadowBlur = 0; out.clip();
+    out.drawImage(appIm, x, y, w, h);
+    out.strokeStyle = "#2a2340"; out.lineWidth = 2; out.stroke();
+    out.restore();
+  }
+  out.drawImage(fxC, 0, 0);
+}
+
+await document.fonts.load("600 100px Unbounded");
+await document.fonts.load("300 30px Inter");
+await document.fonts.load("400 30px Inter");
+await document.fonts.load("400 30px Plex");
+
+window.__step = async (ms, name) => {
+  window.__bhDrew = false;
+  window.__runFrames(ms);
+  if (window.__bhDrew && bhCanvas) {                 // same task as the draw: buffer still valid
+    sctx.globalCompositeOperation = "source-over";
+    sctx.clearRect(0, 0, 1500, 1500);
+    sctx.drawImage(bhCanvas, 0, 0, 1500, 1500);
+    // soft round edge: the bloom would otherwise show the canvas's square
+    sctx.globalCompositeOperation = "destination-in";
+    const g = sctx.createRadialGradient(750, 750, 520, 750, 750, 750);
+    g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    sctx.fillStyle = g; sctx.fillRect(0, 0, 1500, 1500);
+    sctx.globalCompositeOperation = "source-over";
+  }
+  await render(ms / 1000);
+  if (name) {
+    const blob = await new Promise((r) => outC.toBlob(r, "image/png"));
+    await fetch("/frame/" + name, { method: "POST", body: blob });
+  }
+  return true;
+};
+window.__ready = true;
+</script>
+</body>
+</html>

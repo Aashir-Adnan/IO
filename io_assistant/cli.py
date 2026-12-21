@@ -196,8 +196,18 @@ def update(
     """Check the git remote for a newer IO (the app applies it from Settings → Updates)."""
     from io_assistant.updates import check as ck
     from io_assistant.updates import localize as lz
+    from io_assistant.updates import release as rel
 
     config = load_config()
+    info = rel.read_install(rel.install_root())
+    if info is not None and not localize:
+        s = rel.check_release(info, config.updates.manifest_url)
+        if s.error:
+            print(f"Couldn't check for updates: {s.error}")
+            raise typer.Exit(1)
+        print(f"IO {s.latest} is available (you have {s.version}). Update from the app."
+              if s.available else f"IO is up to date ({s.version}).")
+        return
     repo = ck.find_repo(config)
     if repo is None:
         print("No git checkout found (set [updates] repo_dir).")

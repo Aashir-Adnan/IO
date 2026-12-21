@@ -154,6 +154,9 @@ class UpdatesConfig(BaseModel):
     branch: str = ""          # "" = the branch currently checked out
     interval_h: float = 6.0
     repo_dir: str = ""        # "" = auto (source checkout, else CWD)
+    # Installed builds (install.json present) check this release manifest
+    # instead of git; "" = the URL the installer recorded in install.json.
+    manifest_url: str = ""
 
 
 class SyncConfig(BaseModel):

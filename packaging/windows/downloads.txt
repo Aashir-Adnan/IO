@@ -1,0 +1,27 @@
+WHAT SETUP DOWNLOADS
+
+IO runs entirely on this computer. Setup copies IO (a few MB) and then
+downloads what it needs. A console window shows each step as it runs.
+
+Always (IO's own environment, into the install folder):
+  - Python 3.12 ............ ~30 MB    github.com (astral-sh/python-build-standalone)
+  - IO's Python packages ... ~200 MB   pypi.org (exact versions from uv.lock)
+
+Third-party software - only if missing, and only after you say yes:
+  - Docker Desktop ......... ~600 MB   docker.com via winget. Runs IO's
+    database (PostgreSQL). Needs administrator rights and usually a restart.
+    Its licence is free for personal use and small businesses.
+  - Ollama ................. ~1 GB     ollama.com. Runs the local AI model.
+  - IO's database image .... ~250 MB   Docker Hub (pgvector/pgvector:pg16)
+
+Models (you can tick these off and let IO fetch them on first use):
+  - Local AI model ......... 2.5 GB    ollama.com (qwen3:4b-instruct-2507-q4_K_M)
+  - Memory-search model .... ~520 MB   huggingface.co (nomic-embed-text v1.5)
+  - Voice .................. ~61 MB    huggingface.co (Piper en_US-hfc_female-medium)
+
+Total: about 4.5 GB, ~7 GB on disk. Nothing about you is sent anywhere.
+After setup, IO only goes online for things you turn on (see the README's
+Privacy section) and to check GitHub for a newer IO release.
+
+Requirements: Windows 10/11 64-bit, 8 GB RAM (16 GB recommended), ~10 GB free.
+An NVIDIA GPU makes replies much faster but is not required.

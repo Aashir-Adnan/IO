@@ -447,11 +447,14 @@ def create_app(
 
         stoppers.append(backfiller.stop)   # stopped together at shutdown
 
-    from io_assistant.updates.apply import UpdateChecker, spawn_update
+    from io_assistant.updates.apply import spawn_update
+    from io_assistant.updates.release import ReleaseError, apply_release, make_updater
 
-    updater = UpdateChecker(config)
+    # an installed build (install.json) updates from Releases, a checkout from git
+    updater = make_updater(config)
     app.state.updater = updater
     app.state.spawn_update = spawn_update
+    app.state.apply_release = apply_release
     app.state.exit_fn = lambda: threading.Timer(1.0, os._exit, [0]).start()
     # background git fetch only in production (create_app owns its engine)
     if engine is None and config.updates.enabled:
@@ -668,6 +671,13 @@ def create_app(
             raise HTTPException(status_code=409, detail="Updates aren't available: no git checkout found.")
         if not st.available:
             raise HTTPException(status_code=409, detail="IO is already up to date.")
+        if st.kind == "release":
+            try:
+                app.state.apply_release(u)
+            except (ReleaseError, OSError) as e:
+                raise HTTPException(status_code=502, detail=f"Update failed: {e}") from e
+            app.state.exit_fn()
+            return {"ok": True}
         if st.dirty:
             raise HTTPException(
                 status_code=409,
