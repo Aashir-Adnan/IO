@@ -83,8 +83,9 @@ TASKS: tuple[Task, ...] = (
          lambda a, s: "hunza/itinerary.txt" in a and _ok(s, ("glob", "list_dir", "grep"))),
     Task("summarise_folder",
          "Summarise what's in my Documents/finance folder, one line per file.",
-         lambda a, s: "lease" in a.lower() and "electric" in a.lower()
-         and _ok(s, ("list_dir", "glob")) and _ok(s, "read_file")),
+         lambda a, s: bool(re.search(r"1,?450|landlord|rent|2027", a, re.I))
+         and bool(re.search(r"electric|internet|82|97", a, re.I))
+         and _ok(s, "read_file", "lease") and _ok(s, "read_file", "bills")),
     Task("read_answer", "When does my lease renew, and what's the rent?",
          lambda a, s: "1,450" in a and "2027" in a and _ok(s, "read_file", "lease.md")),
     Task("multi_step",
