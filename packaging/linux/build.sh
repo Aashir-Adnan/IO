@@ -45,6 +45,11 @@ if [[ ! -f assets/io-512.png ]]; then
 fi
 cp assets/io-512.png "$APP/assets/io-512.png"
 
+# The signed phone APK + checksum record (IO serves it to the user's own phone
+# behind the pairing code). No APK: warns and ships without; tag builds set
+# IO_REQUIRE_PHONE_APK=1. See packaging/stage_phone_apk.py.
+python3 packaging/stage_phone_apk.py "$APP/phone-app" --version "$VERSION"
+
 cp "$UV_BIN" "$APP/bin/uv"
 chmod 755 "$APP/bin/uv"
 cp packaging/linux/install.sh packaging/linux/uninstall.sh "$APP/"

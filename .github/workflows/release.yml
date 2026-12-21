@@ -44,6 +44,9 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       IO_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+      # Tag builds must bundle the signed phone APK, downloaded and hash-pinned
+      # via packaging/phone_apk.json. CI never signs; no keystore is in CI.
+      IO_REQUIRE_PHONE_APK: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -78,6 +81,9 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       IO_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+      # Tag builds must bundle the signed phone APK, downloaded and hash-pinned
+      # via packaging/phone_apk.json. CI never signs; no keystore is in CI.
+      IO_REQUIRE_PHONE_APK: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

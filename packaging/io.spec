@@ -29,6 +29,9 @@ DATAS = [
     ("io_assistant/prompts", "io_assistant/prompts"),
     ("assets/io-512.png", "assets"),
 ]
+# the signed phone APK + io-phone.json, when staged (packaging/stage_phone_apk.py)
+if (ROOT / "phone-app" / "io-phone.apk").is_file():
+    DATAS.append(("phone-app", "phone-app"))
 
 HIDDEN_IMPORTS = [
     "uvicorn.logging",

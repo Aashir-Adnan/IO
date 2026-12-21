@@ -1,9 +1,9 @@
 // What Settings → Pair phone says, given GET /pair and the chosen address.
 // Pure so it can be tested (tests/test_frontend_pair.py).
-// Static, shown whether or not a QR is up: the QR only pairs an app that is
-// already installed. A plain link; IO itself makes no request to it.
+// Static, shown whether or not a QR is up: the fallback for a phone that can't
+// reach this computer yet. A plain link; IO itself makes no request to it.
 export const PHONE_APP_URL = "https://github.com/Aashir-Adnan/IO/releases";
-export const PHONE_APP_HINT = "The QR pairs a phone that already has the IO app.";
+export const PHONE_APP_HINT = "The QR installs and pairs the IO app from this computer. If your phone can't reach it yet, get the app from GitHub:";
 
 export function pairView(s, ip) {
   if (!s) return { state: "error", text: "Pairing is unavailable.", note: "", ip: null };

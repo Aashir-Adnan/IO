@@ -30,7 +30,7 @@ class FakeScanner {
 }
 
 Future<(HomeServerStore, FakeScanner, List<String>)> pump(WidgetTester tester,
-    {String checkResult = HomeWebClient.connected, VoidCallback? onManual}) async {
+    {String checkResult = HomeWebClient.connected, VoidCallback? onManual, String? link}) async {
   final home = HomeServerStore(MemKv());
   final scanner = FakeScanner();
   final calls = <String>[];
@@ -43,7 +43,8 @@ Future<(HomeServerStore, FakeScanner, List<String>)> pump(WidgetTester tester,
             return checkResult;
           },
           scanner: scanner.build,
-          onManual: onManual)));
+          onManual: onManual,
+          initialLink: link)));
   await tester.pumpAndSettle();
   return (home, scanner, calls);
 }
@@ -102,5 +103,29 @@ void main() {
     scanner.onCode!(good);
     await tester.pumpAndSettle();
     expect(calls.length, 1);
+  });
+
+  group('opened by a link (the desktop\'s "Pair now")', () {
+    testWidgets('asks for one tap, then saves, tests and reports paired', (tester) async {
+      final (home, _, calls) = await pump(tester, link: good);
+      expect(find.byKey(const Key('fake-scanner')), findsNothing);
+      expect(find.textContaining('http://100.64.0.2:8765'), findsOneWidget);
+      expect(await home.load(), isNull);                     // nothing saved before the tap
+      expect(calls, isEmpty);
+      await tester.tap(find.byKey(const Key('pair-confirm')));
+      await tester.pumpAndSettle();
+      expect(calls, ['http://100.64.0.2:8765|$tok']);
+      expect((await home.load())!.token, tok);
+      expect(find.text('Paired with your desktop.'), findsOneWidget);
+    });
+
+    testWidgets('a damaged link shows why and falls back to scanning', (tester) async {
+      final (home, _, calls) = await pump(tester, link: 'io-pair:v1?url=nonsense&token=short');
+      expect(find.byKey(const Key('pair-confirm')), findsNothing);
+      expect(find.byKey(const Key('pair-message')), findsOneWidget);
+      expect(find.byKey(const Key('fake-scanner')), findsOneWidget);
+      expect(await home.load(), isNull);
+      expect(calls, isEmpty);
+    });
   });
 }

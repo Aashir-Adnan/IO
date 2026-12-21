@@ -71,7 +71,7 @@ def test_phone_app_link_is_static_and_points_at_the_releases_page():
     assert r.returncode == 0, r.stderr
     url, hint = json.loads(r.stdout)
     assert url == "https://github.com/Aashir-Adnan/IO/releases"
-    assert "already" in hint
+    assert "installs and pairs" in hint
 
 
 def test_pair_panel_renders_the_link_and_readme_mentions_it():

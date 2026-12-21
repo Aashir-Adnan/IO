@@ -48,7 +48,8 @@ export function mountPair(box, ctx) {
       ${picker}
       ${qr ? `
         <div class="pair-qr" aria-label="Pairing QR code">${qr.svg}</div>
-        <p class="settings-note">On your phone: IO → Settings → <b>Scan desktop QR</b>.
+        <p class="settings-note">Scan it with your phone's camera: it downloads the IO app from this
+          computer and pairs it. Already installed? Scanning from IO → Settings → <b>Scan desktop QR</b> works too.
           Hides itself in ${Math.round(qr.expires_in / 60)} min.</p>`
       : `<p class="settings-note upd-msg">${esc(done === "paired" ? "Phone paired." : v.text)}</p>`}
       ${v.note && v.state !== "error" ? `<p class="settings-note">${esc(v.note)}</p>` : ""}
