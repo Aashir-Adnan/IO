@@ -378,7 +378,10 @@ def _make_ui_server():
     import json as _json
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+    ui_prefs = {"tour_seen": True}   # tests that want the tour set it False
+
     canned_get = {
+        "/ui/prefs": lambda: dict(ui_prefs),
         "/standby": lambda: _ui_fixture("standby.json"),
         "/voice/health": lambda: _ui_fixture("voice_health.json"),
         "/conversations": lambda: _ui_fixture("conversations.json"),
@@ -427,6 +430,14 @@ def _make_ui_server():
             self.end_headers()
             self.wfile.write(data)
 
+        def do_PUT(self):
+            path = self.path.split("?", 1)[0]
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if path == "/ui/prefs":
+                ui_prefs.update(_json.loads(body or b"{}"))
+                return self._send_json(dict(ui_prefs))
+            self._send_json({}, status=404)
+
         def do_POST(self):
             path = self.path.split("?", 1)[0]
             if path == "/conversation":
@@ -440,6 +451,7 @@ def _make_ui_server():
             self._send_json({}, status=404)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv.ui_prefs = ui_prefs
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
@@ -470,6 +482,7 @@ def ui_page():
         def __init__(self):
             self.page = page
             self.base = base
+            self.prefs = srv.ui_prefs
 
         def open(self):
             page.goto(f"{base}/app/")

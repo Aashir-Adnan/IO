@@ -199,6 +199,13 @@ export function Settings(el, scrim, ctx) {
           <div class="settings-sec-h">Folders IO can read</div>
           <div class="settings-folders"></div>
         </section>
+        <section class="settings-sec">
+          <div class="settings-sec-h">Walkthrough</div>
+          <p class="settings-note">A short tour of what IO can do.</p>
+          <div class="upd-actions">
+            <button type="button" class="upd-btn" data-act="tour">Replay walkthrough</button>
+          </div>
+        </section>
       </div>`;
 
     el.querySelector(".settings-close").onclick = close;
@@ -207,6 +214,11 @@ export function Settings(el, scrim, ctx) {
     };
 
 
+    el.querySelector('[data-act="tour"]').onclick = () => {
+      close();
+      ctx.goto("standby");
+      ctx.startTour && ctx.startTour();
+    };
     el.querySelectorAll("[data-tab]").forEach((b) => {
       b.onclick = () => { tab = b.dataset.tab; render(); };
     });
@@ -250,6 +262,13 @@ export function Settings(el, scrim, ctx) {
     open();
   }
 
+  // Show a tab: opens the panel, or just switches tab if it's already open
+  // (the walkthrough steps through tabs without replaying the slide-in).
+  function show(t) {
+    tab = t;
+    if (el.hidden) open(); else render();
+  }
+
   scrim.addEventListener("click", close);
-  return { open, close, toggle, openImport };
+  return { open, close, toggle, openImport, show };
 }

@@ -49,6 +49,8 @@ from io_assistant.service.panels import (
     entity_panel, record_brief, records_list, standby_panel,
 )
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
+from io_assistant.service import ui_prefs
+from io_assistant.service.ui_prefs import UiPrefs
 from io_assistant.widgets.store import WidgetsDoc
 from io_assistant.galaxy.themes import Theme, ThemeStore
 from io_assistant.resolve.dates import local_now as _local_now
@@ -473,6 +475,17 @@ def create_app(
     def widgets_put(doc: WidgetsDoc):
         widget_store.save(app.state.widgets_path, doc)
         return {"ok": True}
+
+    # --- small per-device UI flags (first-run tour) ---
+    app.state.ui_prefs_path = ui_prefs.default_path(config.ui.prefs_path)
+
+    @app.get("/ui/prefs")
+    def ui_prefs_get():
+        return ui_prefs.load(app.state.ui_prefs_path)
+
+    @app.put("/ui/prefs")
+    def ui_prefs_put(prefs: UiPrefs):
+        return ui_prefs.save(app.state.ui_prefs_path, prefs.model_dump())
 
     # --- galaxy map: everything IO knows, as planets (read-only) + themes ---
     from io_assistant.galaxy.build import build_galaxy

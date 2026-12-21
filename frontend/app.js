@@ -13,6 +13,7 @@ import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
 import { createTurns } from "./turns.js";
 import { leaveView, enterView } from "./motion.js";
+import { startTour, shouldStart } from "./tour.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -74,6 +75,9 @@ const ctx = {
     store.set({ view: v });
   },
   openSettings: () => settings && settings.open(),
+  showSettingsTab: (t) => settings && settings.show(t),
+  closeSettings: () => settings && settings.close(),
+  startTour: () => startTour(ctx),
   setUpdate: (u) => paintUpdate(u),
   setSync: (s) => paintSync(s),
 };
@@ -296,6 +300,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
   } catch { /* fresh */ }
   route();
+  // first launch: the walkthrough (Account → Settings replays it)
+  api.uiPrefs().then((p) => { if (shouldStart(p)) startTour(ctx); }).catch(() => { /* older server */ });
   document.getElementById("update-pill").onclick = () => settings.open();
   checkSync();
   setInterval(checkSync, 30 * 1000);

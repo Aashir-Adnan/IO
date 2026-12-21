@@ -98,6 +98,12 @@ export function Api(base = "") {
         method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc),
       }));
     },
+    async uiPrefs() { return j(await fetch(`${b}/ui/prefs`)); },
+    async saveUiPrefs(prefs) {
+      return j(await fetch(`${b}/ui/prefs`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(prefs),
+      }));
+    },
     async weatherSearch(q) { return j(await fetch(`${b}/weather/search?q=` + encodeURIComponent(q))); },
     async weather(lat, lon) { return j(await fetch(`${b}/weather?lat=${lat}&lon=${lon}`)); },
     async gmail() { return j(await fetch(`${b}/gmail`)); },

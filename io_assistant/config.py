@@ -97,6 +97,8 @@ class UiConfig(BaseModel):
     min_think_ms: int = 600
     # per-planet looks for the galaxy map (overrides only; local, never synced)
     galaxy_themes: str = "~/.local/share/io/galaxy.json"
+    # small per-device UI flags (first-run tour seen); local, never synced
+    prefs_path: str = "~/.local/share/io/ui.json"
 
 class FilesConfig(BaseModel):
     enabled: bool = False
