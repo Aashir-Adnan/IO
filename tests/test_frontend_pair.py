@@ -59,7 +59,7 @@ def test_listening_is_ready_to_show_the_qr():
     assert v["state"] == "ready"
 
 
-def test_phone_app_link_is_static_and_points_at_the_latest_release():
+def test_phone_app_link_is_static_and_points_at_the_releases_page():
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
@@ -70,7 +70,7 @@ def test_phone_app_link_is_static_and_points_at_the_latest_release():
     r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     url, hint = json.loads(r.stdout)
-    assert url == "https://github.com/Aashir-Adnan/IO/releases/latest"
+    assert url == "https://github.com/Aashir-Adnan/IO/releases"
     assert "already" in hint
 
 
@@ -78,4 +78,5 @@ def test_pair_panel_renders_the_link_and_readme_mentions_it():
     comp = (FRONTEND / "components" / "pair.js").read_text()
     assert "Get the phone app" in comp and "PHONE_APP_URL" in comp
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
-    assert "https://github.com/Aashir-Adnan/IO/releases/latest" in readme
+    assert "https://github.com/Aashir-Adnan/IO/releases" in readme
+    assert "android.apk" in readme and "doesn't download it" in readme
