@@ -24,6 +24,7 @@ class ToolCall:
 class AgentTurn:
     text: str
     tool_calls: list[ToolCall] = field(default_factory=list)
+    repaired: bool = False    # calls came from agent/repair.py, not clean tool_calls
 
 
 @dataclass(frozen=True)

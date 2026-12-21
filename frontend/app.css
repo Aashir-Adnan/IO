@@ -148,6 +148,9 @@ a:hover { color: var(--color-accent-300); }
 .upd-btn:hover:not(:disabled) { background: var(--fill-strong); }
 .upd-btn.primary { background: var(--color-accent); color: #fff; }
 .upd-btn:disabled { opacity: .5; cursor: default; }
+.pair-qr { width: 216px; margin: 10px 0 4px; padding: 0; border-radius: 10px; overflow: hidden; background: #fff; }
+.pair-qr svg { display: block; width: 100%; height: auto; }
+.pair-ip { color: var(--ink-3); font-size: 12px; margin-left: 6px; }
 .topbar-gear {
   width: 22px; height: 22px; display: grid; place-items: center;
   border-radius: 6px; color: var(--ink-2);
@@ -631,7 +634,7 @@ a:hover { color: var(--color-accent-300); }
 .msg.io .io-body p:last-child { margin: 0; }
 .msg.io .io-body ul, .msg.io .io-body ol { margin: 0 0 10px; padding-left: 20px; }
 .msg.io .io-body code {
-  font-family: var(--font-mono); font-size: 12px;
+  font-size: 12px;
   background: var(--wash); padding: 1px 4px; border-radius: 3px;
 }
 .msg.io .io-body pre.code {
@@ -1598,3 +1601,13 @@ a:hover { color: var(--color-accent-300); }
 @media (prefers-reduced-motion: reduce) {
   .tour-spot, .tour-card { transition: none; }
 }
+
+/* Claude Code handoff card */
+.card-coding { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.card-coding .cd-h { display: flex; align-items: baseline; gap: 10px; }
+.card-coding .cd-branch { font-size: 12px; opacity: .7; }
+.card-coding .cd-st { margin-left: auto; font-size: 12px; opacity: .7; }
+.card-coding .cd-step, .card-coding .cd-files { font-size: 13px; }
+.card-coding .cd-diff { font-size: 11.5px; margin: 0; overflow-x: auto; opacity: .85; }
+.card-coding .cd-sum { font-size: 13px; white-space: pre-wrap; }
+.card-coding .cd-act { display: flex; }

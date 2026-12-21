@@ -30,7 +30,7 @@ export const STEPS = [
     body: "Voice, sync, updates and the folders IO can read are all here. You can replay this walkthrough from here too.",
     target: "#settings", panel: "settings" },
   { id: "phone", title: "Pair your phone",
-    body: "IO has an Android app. Pair it with this computer here, and your phone can reach your desktop IO.",
+    body: "IO has an Android app. Show the pairing QR here and scan it from the phone app, and your phone can reach this computer.",
     target: ['[data-tour="pair"]', "#settings"], panel: "settings" },
 ];
 
@@ -117,6 +117,11 @@ export function startTour(ctx, { onEnd } = {}) {
       ctx.showSettingsTab && ctx.showSettingsTab(step.panel);
     } else if (panelOpen()) {
       ctx.closeSettings && ctx.closeSettings();
+    }
+    // the Account panel scrolls: bring the target into view
+    for (const sel of [].concat(step.target || [])) {
+      const el = document.querySelector(sel);
+      if (el && el.scrollIntoView) { el.scrollIntoView({ block: "center" }); break; }
     }
     root.dataset.step = step.id;
     root.querySelector(".tour-count").textContent = `${i + 1} of ${STEPS.length}`;

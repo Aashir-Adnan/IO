@@ -106,6 +106,8 @@ export function Api(base = "") {
     },
     async weatherSearch(q) { return j(await fetch(`${b}/weather/search?q=` + encodeURIComponent(q))); },
     async weather(lat, lon) { return j(await fetch(`${b}/weather?lat=${lat}&lon=${lon}`)); },
+    async codingJob(id) { return j(await fetch(`${b}/coding/jobs/${encodeURIComponent(id)}`)); },
+    async codingCancel(id) { return j(await fetch(`${b}/coding/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" })); },
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
     async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
@@ -114,6 +116,24 @@ export function Api(base = "") {
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },
     async syncSignIn() { return j(await fetch(`${b}/sync/signin`, { method: "POST" })); },
     async syncSignOut() { return j(await fetch(`${b}/sync/signout`, { method: "POST" })); },
+    // Phone pairing (loopback-only on the server).
+    async pair() { return j(await fetch(`${b}/pair`)); },
+    async pairBind(address) {
+      return j(await fetch(`${b}/pair/bind`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      }));
+    },
+    async pairUnbind() { return j(await fetch(`${b}/pair/unbind`, { method: "POST" })); },
+    async pairShow(address) {
+      return j(await fetch(`${b}/pair/show`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      }));
+    },
+    async pairStatus() { return j(await fetch(`${b}/pair/status`)); },
+    async pairHide() { return j(await fetch(`${b}/pair/hide`, { method: "POST" })); },
+    async pairRotate() { return j(await fetch(`${b}/pair/rotate`, { method: "POST" })); },
     async settingsConfig() { return j(await fetch(`${b}/settings/config`)); },
     async saveSettingsConfig(changes) {
       return j(await fetch(`${b}/settings/config`, {

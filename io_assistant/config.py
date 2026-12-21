@@ -47,6 +47,11 @@ class ServiceConfig(BaseModel):
     # own devices — the phone app — call this service. See
     # rules/local-first.md case 11.
     remote_token: str = ""
+    # An extra address to listen on besides `host` (e.g. your Tailscale IP),
+    # so the desktop window stays on loopback while the phone reaches this one.
+    # Bound only when remote_token is set. Settings → Pair phone writes both to
+    # config.local.toml.
+    remote_host: str = ""
 
 class VoiceConfig(BaseModel):
     tts_voice: str = "en_US-hfc_female-medium"
@@ -184,6 +189,28 @@ class ImporterConfig(BaseModel):
     model: str = ""
 
 
+class CodingConfig(BaseModel):
+    # Hand coding work on the user's git projects to Claude Code ("I want X
+    # done on <project>"). Off by default; spec 2026-12-21-claude-code-handoff.
+    enabled: bool = False
+    # The model server Claude Code talks to. "ollama" = Ollama's Anthropic-
+    # compatible API at base_url. (Route B, a llama.cpp proxy, would be a new
+    # value here plus a launcher.)
+    server: Literal["ollama"] = "ollama"
+    base_url: str = "http://localhost:11434"
+    model: str = "qwen3:4b-instruct-2507-q4_K_M"
+    # Opt-in: the user's own Claude Code login (no base-URL override, no
+    # --bare). The ONE path where project code leaves the machine.
+    real_claude: bool = False
+    claude_bin: str = "claude"
+    max_minutes: float = 30.0
+    # git repos are looked for this many folders below each reachable root
+    search_depth: int = 3
+    # extra Bash commands Claude Code may run, as prefixes ("make lint")
+    extra_commands: list[str] = []
+    data_dir: str = "~/.local/share/io/coding"
+
+
 class Config(BaseModel):
     database_url: str
     embedding_dim: int
@@ -199,6 +226,7 @@ class Config(BaseModel):
     sync: SyncConfig = SyncConfig()
     agent: AgentConfig = AgentConfig()
     importer: ImporterConfig = ImporterConfig()
+    coding: CodingConfig = CodingConfig()
 
     @property
     def owner_name(self) -> str:

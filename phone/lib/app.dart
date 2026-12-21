@@ -6,8 +6,7 @@ import 'features/chat/chat_state.dart';
 import 'features/onboarding/api_key_screen.dart';
 import 'features/onboarding/intro_screen.dart';
 import 'features/onboarding/intro_store.dart';
-import 'features/onboarding/pair_placeholder.dart';
-import 'routes.dart';
+import 'features/pair/pair_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'core/home_server.dart';
@@ -49,10 +48,6 @@ class IoApp extends StatelessWidget {
           useMaterial3: true, brightness: Brightness.dark,
           colorSchemeSeed: const Color(0xFF9184D9)),
       home: _Root(bootstrap: bootstrap),
-      routes: {
-        // io-qr-pairing's PairScreen replaces the placeholder at merge
-        Routes.pair: (_) => const PairPlaceholder(),
-      },
     );
   }
 }
@@ -109,6 +104,9 @@ class _RootState extends State<_Root> {
     if (!_introSeen!) {
       return IntroScreen(
         needsKey: !_hasKey!, store: s.secureStore, client: s.client, onDone: _introDone,
+        onPair: s.home == null || s.homeCheck == null ? null : () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (ctx) => PairScreen(
+                home: s.home!, check: s.homeCheck!, onManual: () => Navigator.of(ctx).pop()))),
       );
     }
     if (!_hasKey!) {

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/anthropic_client.dart';
 import '../../core/secure_store.dart';
-import '../../routes.dart';
 import 'api_key_screen.dart';
 
 /// First-run intro: what IO is, that it works with your desktop, pairing,
@@ -12,9 +11,13 @@ class IntroScreen extends StatefulWidget {
   final SecureStore store;
   final AnthropicClient client;
   final VoidCallback onDone;
+
+  /// Opens the QR PairScreen (the host builds it from its services); the
+  /// Pair button is hidden when null.
+  final VoidCallback? onPair;
   const IntroScreen({
     super.key, required this.needsKey, required this.store,
-    required this.client, required this.onDone,
+    required this.client, required this.onDone, this.onPair,
   });
 
   @override
@@ -78,9 +81,9 @@ class _IntroScreenState extends State<IntroScreen> {
           body: 'Open IO on your computer and show its pairing code, then scan '
               'it with this phone. You can also do this later in Settings.',
           icon: Icons.qr_code_scanner,
-          action: FilledButton.icon(
+          action: widget.onPair == null ? null : FilledButton.icon(
             key: const Key('intro-pair'),
-            onPressed: () => Navigator.of(context).pushNamed(Routes.pair),
+            onPressed: widget.onPair,
             icon: const Icon(Icons.qr_code_scanner),
             label: const Text('Pair with desktop'),
           ),

@@ -454,6 +454,8 @@ class Orchestrator:
         self._files = self._file_index = self._indexer = self._gate = None
         self._index_queue = None   # set by the service so _file_open defers indexing
         self.mail = None           # GmailConnector, set by the service (chat mail)
+        self.coding = None         # HandoffManager (Claude Code handoff), set below / by the service
+        self._coding_turn = None
         self._mail_turn = None
         if config.files.enabled:
             from io_assistant.files.paths import AccessGate
@@ -530,6 +532,10 @@ class Orchestrator:
             _emit("Working on your computer", "approved" if approve else "declined")
             return self._agent_outcome(pending.loop, pending.session,
                                        pending.loop.resume(approve=approve))
+        from io_assistant.coding.turn import PendingCodingChoice, PendingCodingMerge
+        if isinstance(pending, (PendingCodingChoice, PendingCodingMerge)):
+            _emit("Claude Code", "answer")
+            return self._coding_result(self._coding_turn_obj().resolve(pending, text))
         if isinstance(pending, PendingMail):
             # Allow / Don't allow on a send, archive or mark-read — no model call.
             approve = bool(_YES.match(text or ""))
@@ -588,6 +594,15 @@ class Orchestrator:
                 reuse_uid = done.utterance_id
             elif done is not None:
                 return done
+
+        if self._config.coding.enabled and not confirmed and reuse_uid is None:
+            reply = self._coding_turn_obj().precheck(text)
+            if reply is not None:
+                _emit("Claude Code", "handoff")
+                self._log_utterance(session, text=text, source=source,
+                                    captured_at=captured_at, resolved_intent="query",
+                                    marker="coding")
+                return self._coding_result(reply)
 
         if self.mail is not None and not confirmed and reuse_uid is None:
             res = self._mail_precheck(session, text, now,
@@ -1602,6 +1617,38 @@ class Orchestrator:
             return None
         _emit("Reading your files", phrase)
         return HandleResult("file", None, reply, intent_kind="answer", shape="markdown")
+
+    # ── Claude Code handoff: deterministic (coding/turn.py), no model call ──
+    def _coding_turn_obj(self):
+        if self._coding_turn is None:
+            from io_assistant.coding.jobs import HandoffManager
+            from io_assistant.coding.turn import CodingTurn
+
+            if self.coding is None:
+                self.coding = HandoffManager(self._config.coding, self._backend)
+            self._coding_turn = CodingTurn(self._config, self.coding, self._coding_roots)
+        return self._coding_turn
+
+    def _coding_roots(self) -> list:
+        """The folders IO may already read: the allowlist plus registered paths."""
+        from pathlib import Path
+
+        from io_assistant.files.paths import AccessGate
+        from io_assistant.files.store import FileIndex
+
+        # same reach as the agent loop (agent/__init__.build_agent)
+        roots = [Path(r) for r in AccessGate(self._config.files).roots]
+        s = self._session_factory()
+        try:
+            roots += [Path(n.path) for n in FileIndex(lambda: s).roots(s)]
+        except Exception:  # noqa: BLE001 — no index, no extra roots
+            pass
+        return roots
+
+    @staticmethod
+    def _coding_result(r) -> HandleResult:
+        return HandleResult("coding", None, r.message, pending=r.pending, cards=r.cards,
+                            intent_kind=r.kind, shape="markdown", gate_kind=r.gate_kind)
 
     # ── Gmail: deterministic first (mail/intent.py, mail/turn.py) ─────────
     def _mail(self):

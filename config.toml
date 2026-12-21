@@ -65,6 +65,15 @@ enabled = true
 max_steps = 24
 num_ctx = 16384
 
+[coding]
+# Hand coding work on your git projects to Claude Code ("I want X done on <project>").
+# Off by default. Runs the `claude` CLI headless on a local Ollama model, in a
+# separate git worktree/branch; merging only when you say so; never pushes.
+enabled = false
+# server = "ollama"; base_url = "http://localhost:11434"
+# model = "qwen3:4b-instruct-2507-q4_K_M"   # bigger = better; e.g. qwen3-coder:30b
+# real_claude = false   # true = your own Claude login: project code leaves the machine
+
 [importer]
 # Model for importing AI exports / a pasted summary. "" = the instruct model.
 # Always local (imports never use the cloud backend). "qwen3:8b" labels names

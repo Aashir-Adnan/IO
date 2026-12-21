@@ -83,17 +83,13 @@ def create_app(
 
         stop_concurrently(stoppers, timeout=2.0)
 
-    token = config.service.remote_token
 
-    @app.middleware("http")
-    async def _remote_auth(request, call_next):
-        # "" (default): no check at all, unchanged from before this existed.
-        # Set: every route but /health needs `Authorization: Bearer <token>` —
-        # applied once here so a new endpoint can't be added later and forget it.
-        if token and request.url.path != "/health":
-            if request.headers.get("authorization") != f"Bearer {token}":
-                return JSONResponse({"detail": "unauthorized"}, status_code=401)
-        return await call_next(request)
+    # Phone pairing + the remote-token check (http AND websocket routes; the
+    # desktop window on loopback is exempt). See service/pairing.py.
+    from io_assistant.service import pairing
+
+    app.add_middleware(pairing.RemoteAuth, state=app.state)
+    pairing.register(app, config)
 
     eng = engine if engine is not None else make_engine(config.database_url)
     factory = make_session_factory(eng)
@@ -579,6 +575,28 @@ def create_app(
         sync.start()
 
         stoppers.append(sync.stop)   # stopped together at shutdown
+
+    # ── Claude Code handoff (off unless [coding].enabled): job state for the
+    # chat card. Starting / merging happens in chat (coding/turn.py).
+    @app.get("/coding/jobs")
+    def coding_jobs():
+        mgr = getattr(orchestrator, "coding", None)
+        return [j.snapshot() for j in mgr.jobs()] if mgr is not None else []
+
+    @app.get("/coding/jobs/{job_id}")
+    def coding_job(job_id: str):
+        mgr = getattr(orchestrator, "coding", None)
+        job = mgr.get(job_id) if mgr is not None else None
+        if job is None:
+            raise HTTPException(status_code=404, detail="no such handoff")
+        return job.snapshot()
+
+    @app.post("/coding/jobs/{job_id}/cancel")
+    def coding_cancel(job_id: str):
+        mgr = getattr(orchestrator, "coding", None)
+        if mgr is None or mgr.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="no such handoff")
+        return {"cancelled": mgr.cancel(job_id)}
 
     # ── Import: ChatGPT / Claude / Gemini exports (Account → Import)
     from io_assistant.service import imports as _imports

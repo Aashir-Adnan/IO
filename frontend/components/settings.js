@@ -3,6 +3,7 @@ import { panelIn, panelOut } from "../motion.js";
 import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
+import { mountPair } from "./pair.js";
 import { gmailMessage } from "../gmail.js";
 import { mountImport } from "./importer.js";
 
@@ -161,6 +162,7 @@ function mountConfig(box, ctx) {
 
 // Account panel (bottom-left button): settings + IO configuration.
 export function Settings(el, scrim, ctx) {
+  let unpair = null;                  // hides a showing pairing QR on close
   let tab = "settings";
   let pendingFile = null;   // an export dropped into chat, handed to the Import tab
   function render() {
@@ -190,6 +192,10 @@ export function Settings(el, scrim, ctx) {
           <div class="settings-sec-h">Account &amp; sync</div>
           <div class="settings-account"></div>
           <div class="settings-gmail"></div>
+        </section>
+        <section class="settings-sec" data-tour="pair">
+          <div class="settings-sec-h">Pair phone</div>
+          <div class="settings-pair"></div>
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Updates</div>
@@ -231,6 +237,7 @@ export function Settings(el, scrim, ctx) {
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);
+    unpair = mountPair(el.querySelector(".settings-pair"), ctx);
   }
 
   // Kinetic-type motion (motion.js): slides in, the heading cascades, the
@@ -246,6 +253,7 @@ export function Settings(el, scrim, ctx) {
     panelIn(el);
   }
   function close() {
+    if (unpair) { unpair(); unpair = null; }
     const mine = ++seq;
     scrim.hidden = true;
     panelOut(el).then(() => {

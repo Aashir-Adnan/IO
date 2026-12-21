@@ -5,8 +5,11 @@ import 'package:http/testing.dart';
 import 'package:io_phone/app.dart';
 import 'package:io_phone/core/anthropic_client.dart';
 import 'package:io_phone/core/chat_store.dart';
+import 'package:io_phone/core/home_server.dart';
 import 'package:io_phone/core/secure_store.dart';
 import 'package:io_phone/features/chat/chat_state.dart';
+import 'package:io_phone/features/pair/pair_screen.dart';
+import 'package:io_phone/features/settings/settings_screen.dart';
 import 'package:io_phone/features/settings/sync_message.dart';
 import 'package:io_phone/features/tasks/tasks_state.dart';
 import 'package:io_phone/sync/sync_manager.dart';
@@ -65,6 +68,8 @@ AppServices services(
     chat: FakeChat(),
     tasks: tasks ?? FakeTasks(),
     sync: FakeSync(),
+    home: HomeServerStore(FakeKv()),
+    homeCheck: () async => 'Connected to your desktop.',
     dispose: () async {},
   );
 }
@@ -167,8 +172,10 @@ void main() {
       await next(tester);
       await next(tester);
       await tester.tap(find.byKey(const Key('intro-pair')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pair-screen')), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));   // the camera view never settles
+      expect(find.text('Pair with desktop'), findsWidgets);
+      expect(find.byType(PairScreen), findsOneWidget);
     });
 
     testWidgets('Settings replays the intro, without the key step', (tester) async {
@@ -177,7 +184,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Settings')));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.byKey(const Key('replay-intro')), 200);
+      await tester.scrollUntilVisible(find.byKey(const Key('replay-intro')), 200,
+          scrollable: find.descendant(
+              of: find.byType(SettingsScreen), matching: find.byType(Scrollable)).first);
       await tester.tap(find.byKey(const Key('replay-intro')));
       await tester.pumpAndSettle();
       expect(find.text('This is IO'), findsOneWidget);

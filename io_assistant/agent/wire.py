@@ -5,9 +5,9 @@ Pure functions; the backends add only the transport.
 from __future__ import annotations
 
 import json
-import re
 import uuid
 
+from io_assistant.agent.repair import recover_calls, repair_json, resolve_name
 from io_assistant.agent.tools import ToolSpec
 from io_assistant.agent.types import AgentTurn, ToolCall
 
@@ -45,58 +45,65 @@ def ollama_messages(messages: list[dict]) -> list[dict]:
     return out
 
 
-def _decode_args(raw) -> dict:
+def _strict_args(raw) -> dict | None:
     if isinstance(raw, dict):
         return raw
     if isinstance(raw, str):
         try:
             v = json.loads(raw)
-            return v if isinstance(v, dict) else {}
         except json.JSONDecodeError:
-            return {}
-    return {}
+            return None
+        return v if isinstance(v, dict) else None
+    return None
 
 
-_TAGGED = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
+def parse_ollama(message: dict, tool_names: set[str], *, repair: bool = True) -> AgentTurn:
+    """Ollama chat message -> AgentTurn.
 
-
-def _calls_in_text(text: str, tool_names: set[str]) -> list[ToolCall]:
-    """Small models sometimes write the call as text instead of a structured
-    tool_call. Recover it only when it names a real tool with object args."""
-    blobs = _TAGGED.findall(text)
-    if not blobs:
-        stripped = text.strip()
-        if stripped.startswith("{") and stripped.endswith("}"):
-            blobs = [stripped]
-    calls = []
-    for b in blobs:
-        try:
-            v = json.loads(b)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(v, dict):
-            continue
-        name = v.get("name")
-        args = v.get("arguments", v.get("parameters"))
-        if name in tool_names and isinstance(args, dict):
-            calls.append(ToolCall(_new_id(), name, args))
-    return calls
-
-
-def parse_ollama(message: dict, tool_names: set[str]) -> AgentTurn:
+    Clean native `tool_calls` (an offered tool name, object arguments) are used
+    as they are. Otherwise, with `repair`, the deterministic fallback in
+    agent/repair.py fixes damaged arguments and recovers calls the model wrote
+    into the content. Recovered calls are proposals like any other: the loop
+    still validates them (tools.validate_args) and FsTools checks the
+    AccessGate. Content that holds no recognisable call stays the text reply.
+    `repair=False` is the strict baseline the tool-call benchmark compares to.
+    """
     text = message.get("content") or ""
-    calls = []
+    native = []                                  # (id, name, strict args | None, raw args)
     for raw in message.get("tool_calls") or []:
         fn = raw.get("function") or {}
-        if not fn.get("name"):
-            continue
-        calls.append(ToolCall(raw.get("id") or _new_id(), fn["name"],
-                              _decode_args(fn.get("arguments"))))
-    if not calls and tool_names:
-        calls = _calls_in_text(text, tool_names)
-        if calls:
-            text = ""
-    return AgentTurn(text=text, tool_calls=calls)
+        if fn.get("name"):
+            native.append((raw.get("id") or _new_id(), fn["name"],
+                           _strict_args(fn.get("arguments")), fn.get("arguments")))
+    clean = bool(native) and all(a is not None and (not tool_names or n in tool_names)
+                                 for _, n, a, _ in native)
+    if clean or not repair:
+        calls = [ToolCall(i, n, a if a is not None else {}) for i, n, a, _ in native]
+        return AgentTurn(text=text, tool_calls=calls)
+    if not tool_names:
+        return AgentTurn(text=text, tool_calls=[ToolCall(i, n, a or {}) for i, n, a, _ in native])
+
+    fixed = []                                   # damaged native calls, repaired in place
+    for i, n, a, raw in native:
+        name = resolve_name(n, tool_names)
+        args = a if a is not None else _repair_args(raw)
+        fixed.append((i, name, args))
+    if fixed and all(name and args is not None for _, name, args in fixed):
+        return AgentTurn(text=text, tool_calls=[ToolCall(i, n, a) for i, n, a in fixed],
+                         repaired=True)
+    recovered = recover_calls(text, tool_names)
+    if recovered:
+        return AgentTurn(text="", tool_calls=[ToolCall(_new_id(), n, a) for n, a in recovered],
+                         repaired=True)
+    # Nothing recoverable: hand the native calls on as they are, so validation
+    # reports the problem back to the model instead of the turn vanishing.
+    return AgentTurn(text=text, tool_calls=[ToolCall(i, n, a if a is not None else {})
+                                            for i, n, a, _ in native])
+
+
+def _repair_args(raw) -> dict | None:
+    v = repair_json(raw) if isinstance(raw, str) else None
+    return v if isinstance(v, dict) else None
 
 
 # --- Anthropic ------------------------------------------------------------
