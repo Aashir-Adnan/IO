@@ -2,7 +2,7 @@
 // on an explicit click and hides again once the phone gets through, after the
 // server's timeout, or when Settings closes. The token itself is never shown
 // as text. Returns a cleanup for Settings.close().
-import { pairView } from "../pair.js";
+import { pairView, PHONE_APP_URL, PHONE_APP_HINT } from "../pair.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -54,6 +54,8 @@ export function mountPair(box, ctx) {
       ${v.note && v.state !== "error" ? `<p class="settings-note">${esc(v.note)}</p>` : ""}
       ${done === "expired" && !qr ? '<p class="settings-note">The QR timed out. Show it again when your phone is ready.</p>' : ""}
       ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
+      <p class="settings-note pair-get">${esc(PHONE_APP_HINT)}
+        <a href="${esc(PHONE_APP_URL)}" target="_blank" rel="noopener">Get the phone app</a></p>
       <div class="upd-actions">
         ${v.state === "allow" ? '<button type="button" class="upd-btn primary" data-act="bind">Allow phone access</button>' : ""}
         ${v.state === "ready" && !qr ? '<button type="button" class="upd-btn primary" data-act="show">Show pairing QR</button>' : ""}

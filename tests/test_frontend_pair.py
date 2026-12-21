@@ -57,3 +57,25 @@ def test_allowed_but_not_restarted():
 def test_listening_is_ready_to_show_the_qr():
     v = _view(_s(addresses=[{**TS, "listening": True}, LAN], token_set=True, loopback_only=False))
     assert v["state"] == "ready"
+
+
+def test_phone_app_link_is_static_and_points_at_the_latest_release():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    script = (
+        f"import {{ PHONE_APP_URL, PHONE_APP_HINT }} from {json.dumps((FRONTEND / 'pair.js').as_uri())};"
+        "console.log(JSON.stringify([PHONE_APP_URL, PHONE_APP_HINT]));"
+    )
+    r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    url, hint = json.loads(r.stdout)
+    assert url == "https://github.com/Aashir-Adnan/IO/releases/latest"
+    assert "already" in hint
+
+
+def test_pair_panel_renders_the_link_and_readme_mentions_it():
+    comp = (FRONTEND / "components" / "pair.js").read_text()
+    assert "Get the phone app" in comp and "PHONE_APP_URL" in comp
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    assert "https://github.com/Aashir-Adnan/IO/releases/latest" in readme

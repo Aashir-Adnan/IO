@@ -7,6 +7,9 @@ from fastapi.testclient import TestClient
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 _EXT_URL = re.compile(r"https?://(?!(127\.0\.0\.1|localhost))", re.I)
+# The only sanctioned external URL: a plain "Get the phone app" navigation link
+# the user clicks (frontend/pair.js). Never an asset; IO makes no request to it.
+_ALLOWED_LINKS = ("https://github.com/Aashir-Adnan/IO/releases/latest",)
 _IMPORT_URL = re.compile(r"@import\s+url\(\s*['\"]?https?:", re.I)
 
 _CORE = [
@@ -26,6 +29,8 @@ def test_no_external_urls():
     for path in FRONTEND.rglob("*"):
         if path.suffix.lower() in {".html", ".js", ".css"}:
             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                for ok in _ALLOWED_LINKS:
+                    line = line.replace(ok, "")
                 if _EXT_URL.search(line) or _IMPORT_URL.search(line):
                     bad.append(f"{path.relative_to(FRONTEND)}:{i}: {line.strip()}")
     assert not bad, "external ref(s):\n" + "\n".join(bad)
