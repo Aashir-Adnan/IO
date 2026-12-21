@@ -20,9 +20,19 @@ from io_assistant.progress import emit as _emit
 from io_assistant.web.fetch import WebFetchError, fetch_and_extract
 from io_assistant.web.search import SearchResponse, WebSearcher, WebSearchError
 
-__all__ = ["WebAnswer", "WebAnswerer"]
+__all__ = ["WEB_DOWN", "WebAnswer", "WebAnswerer", "WebUnavailable"]
 
 _WS = re.compile(r"\s+")
+
+
+# Said when IO's own search service (SearXNG) can't be reached. A template,
+# so a down search never falls through to the planner or the file agent.
+WEB_DOWN = ("Web search isn't available right now: IO's local search service "
+            "isn't responding, so I can't look that up. Try again once it's back.")
+
+
+class WebUnavailable(RuntimeError):
+    """SearXNG is enabled but unreachable (or answered with an error)."""
 
 
 @dataclass
@@ -93,7 +103,8 @@ class WebAnswerer:
     def answer(self, session, question: str, *, kind: str, now: dt.datetime) -> WebAnswer | None:
         """`kind` is "news" | "fact" (chosen by the regex pre-check). Returns
         None when the web path can't help (disabled, no results, fetch/model
-        failure) — the caller then falls back to "unknown"."""
+        failure) — the caller then falls back to "unknown". Raises
+        WebUnavailable when the search service itself can't be reached."""
         qn = normalize_query(question)
         if not qn:
             return None
@@ -116,8 +127,8 @@ class WebAnswerer:
             resp = self._searcher.search(
                 question, categories="news" if kind == "news" else "general"
             )
-        except WebSearchError:
-            return None
+        except WebSearchError as e:
+            raise WebUnavailable(str(e)) from e
         if resp.empty:
             return None
 

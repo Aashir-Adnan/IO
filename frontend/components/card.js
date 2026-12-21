@@ -36,11 +36,26 @@ export function renderCard(card, ctx) {
   el.className = "card card-" + card.type;
   el.dataset.type = card.type;
 
+  if (card.type === "galaxy_theme") {
+    const t = card.theme || {}, pal = t.palette || {};
+    el.innerHTML = `
+      <span class="gt-swatch" style="--a:${escape(pal.primary)};--b:${escape(pal.secondary)};--c:${escape(pal.accent)}"></span>
+      <span class="gt-t"><b>${escape(card.label)}</b><span>${escape(t.surface || "")}${t.rings && t.rings.enabled ? " · ringed" : ""}</span></span>
+      <button class="btn gt-open">Open galaxy</button>`;
+    el.querySelector(".gt-open").onclick = () => {
+      if (!ctx) return;
+      ctx.store.set({ galaxyFocus: card.planet });
+      ctx.goto("galaxy");
+    };
+    return el;
+  }
+  if (card.type === "coding") return codingCard(card, ctx, el);
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
-    const w = when(card.when || card.due);
+    const start = when(card.when || card.due);
+    const w = start && card.ends ? `${start} – ${when(card.ends)}` : start;
     el.innerHTML = `
-      <div class="card-h mono">
+      <div class="card-h lbl">
         <span class="card-glyph">${KIND_GLYPH[card.kind] || "·"}</span>
         <span>${meta}</span>${w ? `<span class="sep">—</span><span class="card-when">${w}</span>` : ""}
       </div>
@@ -60,7 +75,7 @@ export function renderCard(card, ctx) {
           ${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" })}
         </button>
         <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
-        <span class="mono task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
+        <span class="lbl task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
       </div>`).join("")}</div>`;
     if (ctx) {
       wireChecks(el, ctx);
@@ -68,7 +83,7 @@ export function renderCard(card, ctx) {
   } else if (card.type === "collection") {
     el.className = "card card-collection";
     el.innerHTML = `
-      <div class="cc-head">${escape(card.name)}<span class="mono">${card.items.length}</span></div>
+      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length}</span></div>
       <div class="cc-list">${card.items.map((it) => `
         <div class="task-row" data-id="${it.record_id}">
           ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14 })}</button>` : `<span class="cc-dot"></span>`}
@@ -84,11 +99,11 @@ export function renderCard(card, ctx) {
       });
     }
   } else if (card.type === "sources") {
-    el.className = "card-sources mono";
+    el.className = "card-sources lbl";
     el.innerHTML = `${icon("brain", { size: 13 })}<span>${card.count} ${card.count === 1 ? "MEMORY" : "MEMORIES"} USED</span>` +
       (card.labels || []).map((l) => `<span class="sep">·</span><span>${escape(l).toUpperCase()}</span>`).join("");
   } else if (card.type === "web") {
-    el.className = "card card-web mono";
+    el.className = "card card-web lbl";
     const tier = card.cached ? "CACHED" : (card.tier === "a" ? "INSTANT" : "WEB");
     el.innerHTML =
       `${icon("globe", { size: 13 })}<span>${tier} · ${escape(card.kind || "").toUpperCase()}</span>` +
@@ -99,22 +114,25 @@ export function renderCard(card, ctx) {
       }).join("");
   } else if (card.type === "files") {
     el.className = "card card-files";
-    el.innerHTML = `<div class="card-h mono"><span>${card.searched || 0} FILES SEARCHED</span></div>`;
-    for (const h of card.hits || []) {
-      const base = h.path.split(/[\\/]/).pop();
+    const hits = uniqueHits(card.hits || []);
+    const n = Math.max(card.searched || 0, hits.length);
+    el.innerHTML = `<div class="card-h lbl"><span>${n} ${n === 1 ? "FILE" : "FILES"} SEARCHED</span></div>`;
+    for (const h of hits) {
+      const name = fileName(h.path);
       const row = document.createElement("button");
       row.className = "file-row";
+      row.title = h.path;                         // the full path, on hover
+      const md = /\.(md|markdown)$/i.test(name);
       row.innerHTML =
-        `${icon(h.media_kind ? "file" : "fileText", { size: 14, cls: "file-i" })}` +
-        `<span class="file-title">${escape(h.title || base)}</span>` +
-        `<span class="file-path mono">${escape(h.path)}</span>` +
-        `<span class="file-why">${escape(h.why || "")}</span>`;
+        `${icon(h.media_kind ? "file" : md ? "fileMd" : "fileText", { size: 15, cls: "file-i" })}` +
+        `<span class="file-name">${escape(name)}</span>` +
+        (h.why ? `<span class="file-why">${escape(h.why)}</span>` : "");
       row.addEventListener("click", async () => {
         if (!ctx || !ctx.api) return;
         try {
           const doc = await ctx.api.fileContent(h.path);
           if (ctx.openInspector) {
-            ctx.openInspector({ kind: "file", title: doc.title || h.path, text: doc.text });
+            ctx.openInspector({ kind: "file", title: doc.title || fileName(h.path), path: h.path, text: doc.text });
           } else {
             const pre = document.createElement("pre");
             pre.className = "file-dump";
@@ -127,6 +145,51 @@ export function renderCard(card, ctx) {
     }
   }
   return el;
+}
+
+// A Claude Code handoff: polls the service while the job runs.
+function codingCard(card, ctx, el) {
+  el.classList.add("card-coding");
+  el.innerHTML = `
+    <div class="cd-h"><b>${escape(card.project)}</b><span class="cd-branch">${escape(card.branch)}</span><span class="cd-st"></span></div>
+    <div class="cd-step"></div>
+    <div class="cd-files"></div>
+    <pre class="cd-diff" hidden></pre>
+    <div class="cd-sum"></div>
+    <div class="cd-act"><button class="btn cd-cancel">Cancel</button></div>`;
+  const q = (c) => el.querySelector(c);
+  const fmt = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s` : `${Math.floor(s)}s`);
+  let timer = null;
+  const paint = (s) => {
+    const live = s.status === "running";
+    q(".cd-st").textContent = live ? `working · ${fmt(s.elapsed_s)}` : `${s.status} · ${fmt(s.elapsed_s)}`;
+    q(".cd-step").textContent = live ? s.step : "";
+    q(".cd-step").hidden = !live;
+    q(".cd-files").textContent = s.files_touched.length ? "Changed: " + s.files_touched.join(", ") : "";
+    q(".cd-cancel").hidden = !live;
+    if (!live) {
+      q(".cd-sum").textContent = s.summary || "";
+      if (s.diff && s.diff.text) { q(".cd-diff").textContent = s.diff.text; q(".cd-diff").hidden = false; }
+      if (timer) { clearInterval(timer); timer = null; }
+    }
+  };
+  const tick = async () => {
+    if (!el.isConnected && timer) { clearInterval(timer); timer = null; return; }
+    try { paint(await ctx.api.codingJob(card.job_id)); }
+    catch { q(".cd-st").textContent = "no longer tracked"; if (timer) { clearInterval(timer); timer = null; } }
+  };
+  q(".cd-cancel").onclick = async () => { try { await ctx.api.codingCancel(card.job_id); tick(); } catch { /* ignore */ } };
+  if (ctx && ctx.api) { tick(); timer = setInterval(tick, 2000); }
+  else q(".cd-act").hidden = true;
+  return el;
+}
+
+export const fileName = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || String(p || "");
+
+// one row per file, whatever the service sent
+export function uniqueHits(hits) {
+  const seen = new Set();
+  return hits.filter((h) => !seen.has(h.path) && seen.add(h.path));
 }
 
 function escape(s) {

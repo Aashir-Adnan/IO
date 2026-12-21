@@ -1,0 +1,830 @@
+{
+ "orbit": [
+  {
+   "label": "Orbit: view \u2192 convo",
+   "ms": 1553,
+   "frames": 92,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 thinking",
+   "ms": 1573,
+   "frames": 94,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 speaking",
+   "ms": 1571,
+   "frames": 94,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 standby",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: view \u2192 library",
+   "ms": 1553,
+   "frames": 92,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: view \u2192 memory",
+   "ms": 1558,
+   "frames": 92,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: list entrance",
+   "ms": 941,
+   "frames": 55,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: Account panel open",
+   "ms": 666,
+   "frames": 39,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: Account panel close",
+   "ms": 297,
+   "frames": 17,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: Tasks window open",
+   "ms": 728,
+   "frames": 43,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: Tasks window close",
+   "ms": 330,
+   "frames": 19,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: view \u2192 home",
+   "ms": 1529,
+   "frames": 91,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 listening",
+   "ms": 1603,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 thinking",
+   "ms": 1628,
+   "frames": 97,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 researching",
+   "ms": 1631,
+   "frames": 97,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 speaking",
+   "ms": 1613,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Orbit: mode \u2192 standby",
+   "ms": 1621,
+   "frames": 97,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  }
+ ],
+ "liquid": [
+  {
+   "label": "Liquid: view \u2192 convo",
+   "ms": 788,
+   "frames": 44,
+   "fps": 57,
+   "worst": 33,
+   "jank": 2
+  },
+  {
+   "label": "Liquid: mode \u2192 thinking",
+   "ms": 1631,
+   "frames": 96,
+   "fps": 59,
+   "worst": 33,
+   "jank": 1
+  },
+  {
+   "label": "Liquid: mode \u2192 speaking",
+   "ms": 1630,
+   "frames": 96,
+   "fps": 59,
+   "worst": 33,
+   "jank": 1
+  },
+  {
+   "label": "Liquid: mode \u2192 standby",
+   "ms": 1612,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: view \u2192 library",
+   "ms": 764,
+   "frames": 45,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: view \u2192 memory",
+   "ms": 774,
+   "frames": 45,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: list entrance",
+   "ms": 978,
+   "frames": 58,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: Account panel open",
+   "ms": 763,
+   "frames": 45,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: Account panel close",
+   "ms": 764,
+   "frames": 45,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: Tasks window open",
+   "ms": 749,
+   "frames": 44,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: Tasks window close",
+   "ms": 247,
+   "frames": 14,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: view \u2192 home",
+   "ms": 765,
+   "frames": 45,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: mode \u2192 listening",
+   "ms": 1603,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: mode \u2192 thinking",
+   "ms": 1613,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: mode \u2192 researching",
+   "ms": 1603,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: mode \u2192 speaking",
+   "ms": 1613,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Liquid: mode \u2192 standby",
+   "ms": 1603,
+   "frames": 96,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  }
+ ],
+ "depth": [
+  {
+   "label": "Depth: view \u2192 convo",
+   "ms": 880,
+   "frames": 52,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 thinking",
+   "ms": 1386,
+   "frames": 83,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 speaking",
+   "ms": 1394,
+   "frames": 83,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 standby",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: view \u2192 library",
+   "ms": 887,
+   "frames": 52,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: view \u2192 memory",
+   "ms": 888,
+   "frames": 52,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: list entrance",
+   "ms": 837,
+   "frames": 49,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: Account panel open",
+   "ms": 812,
+   "frames": 48,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: Account panel close",
+   "ms": 540,
+   "frames": 32,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: Tasks window open",
+   "ms": 820,
+   "frames": 48,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: Tasks window close",
+   "ms": 549,
+   "frames": 32,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: view \u2192 home",
+   "ms": 892,
+   "frames": 52,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 listening",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 thinking",
+   "ms": 901,
+   "frames": 54,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 researching",
+   "ms": 900,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 speaking",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Depth: mode \u2192 standby",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  }
+ ],
+ "instrument": [
+  {
+   "label": "Instrument: view \u2192 convo",
+   "ms": 602,
+   "frames": 35,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 thinking",
+   "ms": 1133,
+   "frames": 67,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 speaking",
+   "ms": 1135,
+   "frames": 68,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 standby",
+   "ms": 1130,
+   "frames": 67,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: view \u2192 library",
+   "ms": 627,
+   "frames": 37,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: view \u2192 memory",
+   "ms": 526,
+   "frames": 30,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: list entrance",
+   "ms": 400,
+   "frames": 23,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: Account panel open",
+   "ms": 435,
+   "frames": 25,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: Account panel close",
+   "ms": 224,
+   "frames": 12,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: Tasks window open",
+   "ms": 574,
+   "frames": 33,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: Tasks window close",
+   "ms": 253,
+   "frames": 14,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: view \u2192 home",
+   "ms": 427,
+   "frames": 24,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 listening",
+   "ms": 1131,
+   "frames": 67,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 thinking",
+   "ms": 1130,
+   "frames": 67,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 researching",
+   "ms": 1131,
+   "frames": 67,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 speaking",
+   "ms": 1139,
+   "frames": 68,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Instrument: mode \u2192 standby",
+   "ms": 1123,
+   "frames": 67,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  }
+ ],
+ "breath": [
+  {
+   "label": "Breath: view \u2192 convo",
+   "ms": 968,
+   "frames": 57,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 thinking",
+   "ms": 1530,
+   "frames": 91,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 speaking",
+   "ms": 1509,
+   "frames": 90,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 standby",
+   "ms": 902,
+   "frames": 54,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: view \u2192 library",
+   "ms": 956,
+   "frames": 56,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: view \u2192 memory",
+   "ms": 957,
+   "frames": 56,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: list entrance",
+   "ms": 1158,
+   "frames": 68,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: Account panel open",
+   "ms": 674,
+   "frames": 39,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: Account panel close",
+   "ms": 502,
+   "frames": 29,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: Tasks window open",
+   "ms": 692,
+   "frames": 40,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: Tasks window close",
+   "ms": 500,
+   "frames": 29,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: view \u2192 home",
+   "ms": 974,
+   "frames": 57,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 listening",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 thinking",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 researching",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 speaking",
+   "ms": 901,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Breath: mode \u2192 standby",
+   "ms": 900,
+   "frames": 53,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  }
+ ],
+ "kinetic": [
+  {
+   "label": "Kinetic type: view \u2192 convo",
+   "ms": 1260,
+   "frames": 73,
+   "fps": 59,
+   "worst": 33,
+   "jank": 1
+  },
+  {
+   "label": "Kinetic type: mode \u2192 thinking",
+   "ms": 1532,
+   "frames": 91,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: mode \u2192 speaking",
+   "ms": 1545,
+   "frames": 92,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: mode \u2192 standby",
+   "ms": 1498,
+   "frames": 89,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: view \u2192 library",
+   "ms": 1209,
+   "frames": 71,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: view \u2192 memory",
+   "ms": 1176,
+   "frames": 69,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: list entrance",
+   "ms": 726,
+   "frames": 42,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: Account panel open",
+   "ms": 792,
+   "frames": 46,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: Account panel close",
+   "ms": 321,
+   "frames": 18,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: Tasks window open",
+   "ms": 785,
+   "frames": 46,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: Tasks window close",
+   "ms": 320,
+   "frames": 18,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: view \u2192 home",
+   "ms": 1053,
+   "frames": 62,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: mode \u2192 listening",
+   "ms": 1552,
+   "frames": 92,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: mode \u2192 thinking",
+   "ms": 1523,
+   "frames": 91,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: mode \u2192 researching",
+   "ms": 1780,
+   "frames": 105,
+   "fps": 59,
+   "worst": 33,
+   "jank": 1
+  },
+  {
+   "label": "Kinetic type: mode \u2192 speaking",
+   "ms": 1537,
+   "frames": 92,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  },
+  {
+   "label": "Kinetic type: mode \u2192 standby",
+   "ms": 1495,
+   "frames": 89,
+   "fps": 60,
+   "worst": 17,
+   "jank": 0
+  }
+ ]
+}

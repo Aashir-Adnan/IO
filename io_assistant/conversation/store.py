@@ -19,6 +19,27 @@ class ConversationStore:
             s.commit()
             return conv.id
 
+    def fresh(self) -> int:
+        """A conversation for "New chat": an existing one with no messages yet
+        is reused (and made the active one) rather than piling up empties."""
+        with self._sf() as s:
+            empty = s.execute(
+                select(m.Conversation)
+                .where(m.Conversation.title.is_(None))
+                .where(~select(m.Message.id)
+                       .where(m.Message.conversation_id == m.Conversation.id)
+                       .exists())
+                .order_by(m.Conversation.last_at.desc(), m.Conversation.id.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if empty is None:
+                empty = m.Conversation()
+                s.add(empty)
+            else:
+                empty.last_at = func.now()
+            s.commit()
+            return empty.id
+
     def active_id(self) -> int | None:
         with self._sf() as s:
             return s.execute(
@@ -27,8 +48,23 @@ class ConversationStore:
                 .limit(1)
             ).scalar_one_or_none()
 
-    def ensure_active(self) -> int:
-        return self.active_id() or self.create()
+    def ensure_active(self, idle_min: float | None = None) -> int:
+        """The latest conversation, or a new one. With `idle_min`, a latest
+        conversation untouched for longer than that is left in history and a
+        fresh one starts (so every message doesn't pile into one thread)."""
+        cid = self.active_id()
+        if cid is not None and idle_min is not None:
+            with self._sf() as s:
+                last = s.get(m.Conversation, cid).last_at
+                age = s.execute(select(func.now() - last)).scalar_one()
+            if age.total_seconds() > idle_min * 60:
+                cid = None
+        return cid or self.create()
+
+    def title(self, conv_id: int) -> str | None:
+        with self._sf() as s:
+            conv = s.get(m.Conversation, conv_id)
+            return conv.title if conv is not None else None
 
     def append(
         self, conv_id, role, text, *, kind=None, intent=None,
@@ -83,7 +119,9 @@ class ConversationStore:
                     m.Conversation.id, m.Conversation.title, m.Conversation.last_at,
                     func.count(m.Message.id),
                 )
-                .outerjoin(m.Message, m.Message.conversation_id == m.Conversation.id)
+                # an inner join: a conversation with no messages (a "New
+                # chat" nobody wrote in yet) is not shown in the history
+                .join(m.Message, m.Message.conversation_id == m.Conversation.id)
                 .group_by(m.Conversation.id)
                 .order_by(m.Conversation.last_at.desc())
                 .limit(limit)

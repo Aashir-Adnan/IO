@@ -84,7 +84,7 @@ def test_voice_turn_transcribes_answers_and_speaks(config, fake_backend, db, mon
     body = r.json()
     assert r.status_code == 200
     assert body["transcript"] == "buy milk"
-    assert body["kind"] == "ack" and body["text"] == "Noted."
+    assert body["kind"] == "ack" and body["text"] == "Noted: buy milk."
     assert base64.b64decode(body["audio_b64"])[:4] == b"RIFF"
     assert db.query(m.Message).filter_by(source="voice").count() == 2
 

@@ -7,3 +7,11 @@ export function thoughtLabel(secs) {
   const m = Math.floor(s / 60), r = s % 60;
   return `Thought for ${m}m${r ? ` ${r}s` : ""}`;
 }
+
+// Which persona (Nexus) state an in-flight progress stage maps to: fetching
+// anything — the web, memory, files — is "researching"; every other stage
+// (understanding, planning, writing) is "thinking".
+const FETCHING = /web|search|reading|resolving/i;
+export function personaMode(stage) {
+  return FETCHING.test(String(stage || "")) ? "researching" : "thinking";
+}

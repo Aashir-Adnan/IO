@@ -14,6 +14,75 @@ const fmtSize = (b) => {
   return `${(b / 1073741824).toFixed(1)} GB`;
 };
 
+// ── folder hierarchy (pure; the service lists a folder recursively) ───────
+const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "");
+
+// The folder `sub` (inside the opened `root`) as a file manager shows it: its
+// subfolders (with how many files each holds, at any depth) and the files
+// directly in it.
+export function folderView(items, root, sub = root) {
+  const base = norm(sub) + "/";
+  const folders = new Map();
+  const files = [];
+  for (const it of items || []) {
+    const p = norm(it.path);
+    if (!p.startsWith(base)) continue;
+    const rest = p.slice(base.length);
+    const i = rest.indexOf("/");
+    if (i < 0) { files.push(it); continue; }
+    const name = rest.slice(0, i);
+    const f = folders.get(name) || { name, path: base + name, count: 0 };
+    f.count += 1;
+    folders.set(name, f);
+  }
+  return {
+    folders: [...folders.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    files,
+  };
+}
+
+// Breadcrumb segments from the opened root down to `sub`.
+export function crumbs(root, sub = root) {
+  const r = norm(root), s = norm(sub);
+  const out = [{ name: base(r), path: r }];
+  if (!s.startsWith(r + "/")) return out;
+  let acc = r;
+  for (const part of s.slice(r.length + 1).split("/").filter(Boolean)) {
+    acc += "/" + part;
+    out.push({ name: part, path: acc });
+  }
+  return out;
+}
+
+// The nav tree rows: every subfolder of `root`, children shown only under
+// folders on the path to `sub` (like a file manager's sidebar).
+export function folderTree(items, root, sub = root) {
+  const target = norm(sub);
+  const rows = [];
+  const walk = (path, depth) => {
+    for (const f of folderView(items, root, path).folders) {
+      const onPath = target === f.path || target.startsWith(f.path + "/");
+      rows.push({ ...f, depth, expanded: onPath, current: target === f.path });
+      if (onPath) walk(f.path, depth + 1);
+    }
+  };
+  walk(norm(root), 0);
+  return rows;
+}
+
+// The icon for a non-media file: markdown and PDF get their own.
+export function docGlyph(path, mediaKind) {
+  const ext = (String(path || "").match(/\.([A-Za-z0-9]+)$/) || [])[1]?.toLowerCase();
+  if (ext === "md" || ext === "markdown") return "fileMd";
+  if (ext === "pdf") return "filePdf";
+  return mediaKind === "doc" ? "fileText" : "file";
+}
+
+// "Ask about this …" in the inspector: photos, videos and voice notes only.
+export function askNoun(kind) {
+  return kind === "image" ? "photo" : kind === "video" ? "video" : kind === "audio" ? "note" : null;
+}
+
 const KIND_FILTERS = [
   { key: "all", label: "All files", glyph: "images" },
   { key: "image", label: "Photos", glyph: "image" },
@@ -51,9 +120,9 @@ export function mount(root, ctx) {
   const crumb = root.querySelector(".lib-crumb");
   const grid = root.querySelector(".lib-grid");
   const insp = root.querySelector(".lib-insp");
-  const status = document.getElementById("status");
 
   let open = ctx.store.get().gallery || null;   // gallery card: {folder_path, count, items}
+  let sub = open ? open.folder_path : null;     // the subfolder being browsed
   let filter = "all";
   let selected = null;
   let roots = [];
@@ -65,11 +134,6 @@ export function mount(root, ctx) {
   async function loadRoots() {
     try { roots = (await ctx.api.files()).roots || []; } catch { roots = []; }
     try { fstat = await ctx.api.filesStatus(); } catch { fstat = {}; }
-    if (status) {
-      status.innerHTML = `<span class="live">ON DEVICE</span><span>INDEXED ${
-        (fstat.indexed ?? 0).toLocaleString()
-      } FILE${fstat.indexed === 1 ? "" : "S"}${fstat.stale ? ` · ${fstat.stale} STALE` : ""}</span>`;
-    }
     renderNav();
   }
 
@@ -78,6 +142,7 @@ export function mount(root, ctx) {
       const card = await ctx.api.openFolder({ path });
       open = { type: "gallery", ...card };
       ctx.store.set({ gallery: open });
+      sub = open.folder_path;
       selected = null;
       filter = "all";
       renderAll();
@@ -121,6 +186,17 @@ export function mount(root, ctx) {
           </div>`).join("")
       : `<div class="lib-msg">No folders indexed yet.</div>`;
 
+    // the opened folder's hierarchy, expanded along the way down to the
+    // folder being browsed
+    const treeHtml = open && open.folder_path
+      ? folderTree(open.items, open.folder_path, sub).map((f) => `
+          <button class="lib-nav-item lib-nav-sub${f.current ? " on" : ""}" data-sub="${esc(f.path)}"
+                  style="--depth:${f.depth}" title="${esc(f.path)}">
+            ${icon(f.expanded ? "folderOpen" : "folder", { size: 13 })}<span>${esc(f.name)}</span>
+            <span class="lib-nav-n">${f.count}</span>
+          </button>`).join("")
+      : "";
+
     const filterHtml = open ? `
       <div class="lib-nav-group">SHOW</div>
       ${KIND_FILTERS.map((f) => `
@@ -134,6 +210,7 @@ export function mount(root, ctx) {
       </div>
       <div class="lib-nav-group">FOLDERS</div>
       ${foldersHtml}
+      ${treeHtml ? `<div class="lib-nav-tree">${treeHtml}</div>` : ""}
       <button class="lib-nav-pick">${icon("folderOpen", { size: 14 })} Choose folder…</button>
       ${filterHtml}`;
 
@@ -153,6 +230,9 @@ export function mount(root, ctx) {
         await loadRoots();
         renderAll();
       };
+    });
+    nav.querySelectorAll(".lib-nav-sub[data-sub]").forEach((b) => {
+      b.onclick = () => browse(b.dataset.sub);
     });
     nav.querySelectorAll(".lib-nav-item[data-filter]").forEach((b) => {
       b.onclick = () => { filter = b.dataset.filter; renderAll(); };
@@ -187,8 +267,11 @@ export function mount(root, ctx) {
     const busy = (fstat.queue_depth || 0) + (fstat.pending || 0);
     crumb.innerHTML = `
       <span>FILES</span>
-      ${icon("caretRight", { size: 10, cls: "cr-sep" })}
-      <span class="cr-cur">${esc(base(open.folder_path)).toUpperCase()}</span>
+      ${crumbs(open.folder_path, sub).map((c, i, all) => `
+        ${icon("caretRight", { size: 10, cls: "cr-sep" })}
+        ${i === all.length - 1
+          ? `<span class="cr-cur" title="${esc(c.path)}">${esc(c.name).toUpperCase()}</span>`
+          : `<button class="cr-seg" data-sub="${esc(c.path)}" title="${esc(c.path)}">${esc(c.name).toUpperCase()}</button>`}`).join("")}
       ${busy ? `<span class="cr-indexing">${icon("circleNotch", { size: 12 })} indexing ${busy}…</span>` : ""}
       <span class="cr-tools">
         <button class="cr-tool${lview === "grid" ? " on" : ""}" data-view="grid" title="Grid">${icon("squaresFour", { size: 14 })}</button>
@@ -197,6 +280,9 @@ export function mount(root, ctx) {
         <button class="cr-tool" data-size="down" title="Smaller"${lsize === "sm" ? " disabled" : ""}>${icon("minus", { size: 13 })}</button>
         <button class="cr-tool" data-size="up" title="Larger"${lsize === "lg" ? " disabled" : ""}>${icon("plus", { size: 13 })}</button>
       </span>`;
+    crumb.querySelectorAll(".cr-seg[data-sub]").forEach((b) => {
+      b.onclick = () => browse(b.dataset.sub);
+    });
     crumb.querySelectorAll(".cr-tool[data-view]").forEach((b) => {
       b.onclick = () => { lview = b.dataset.view; localStorage.setItem("io.lib.view", lview); renderCrumb(); renderGrid(); };
     });
@@ -211,9 +297,21 @@ export function mount(root, ctx) {
     });
   }
 
+  // "All files": the folder being browsed, like a file manager. A kind
+  // filter (Photos, Documents…) lists every match below it, flat.
   function items() {
     const all = (open && open.items) || [];
-    return filter === "all" ? all : all.filter((it) => kindOf(it) === filter);
+    if (filter === "all") return folderView(all, open.folder_path, sub).files;
+    const under = norm(sub) + "/";
+    return all.filter((it) => kindOf(it) === filter && norm(it.path).startsWith(under));
+  }
+  function subfolders() {
+    return open && filter === "all" ? folderView(open.items, open.folder_path, sub).folders : [];
+  }
+  function browse(path) {
+    sub = path;
+    selected = null;
+    renderAll();
   }
 
   // double-click / "open" — media → lightbox, text file → text viewer
@@ -239,17 +337,28 @@ export function mount(root, ctx) {
     grid.dataset.view = lview;
     grid.dataset.size = lsize;
     const all = items();
-    if (!all.length) { grid.innerHTML = `<div class="lib-empty">Nothing here yet.</div>`; return; }
+    const dirs = subfolders();
+    if (!all.length && !dirs.length) { grid.innerHTML = `<div class="lib-empty">Nothing here yet.</div>`; return; }
     const MAX = lview === "list" ? 800 : 400;
     const its = all.slice(0, MAX);
     grid.innerHTML = "";
+    for (const f of dirs) {
+      const tile = document.createElement("button");
+      tile.className = "lib-tile lib-folder";
+      tile.title = f.path;
+      tile.innerHTML = `
+        <span class="lib-tile-thumb">${icon("folder", { size: 34 })}</span>
+        <span class="lib-tile-name">${esc(f.name)}<span> · ${f.count} ${f.count === 1 ? "file" : "files"}</span></span>`;
+      tile.onclick = () => browse(f.path);
+      grid.appendChild(tile);
+    }
     for (const it of its) {
       const tile = document.createElement("button");
       tile.className = "lib-tile" + (selected && selected.path === it.path ? " on" : "");
       const k = kindOf(it);
       const glyph = k === "audio" ? "waveform"
         : k === "video" ? "filmSlate"
-        : it.media_kind === "doc" ? "fileText" : "file";
+        : docGlyph(it.path, it.media_kind);
       tile.innerHTML = `
         <span class="lib-tile-thumb">${
           it.thumb_url
@@ -284,7 +393,7 @@ export function mount(root, ctx) {
           ? `<video controls preload="metadata" src="${it.raw_url}"></video>`
           : k === "image" && it.raw_url
             ? `<img src="${it.raw_url}" alt="">`
-            : icon(k === "audio" ? "waveform" : it.media_kind === "doc" ? "fileText" : "file", { size: 44 })
+            : icon(k === "audio" ? "waveform" : docGlyph(it.path, it.media_kind), { size: 44 })
       }</div>
       <div>
         <div class="lib-insp-name">${esc(base(it.path))}</div>
@@ -306,7 +415,7 @@ export function mount(root, ctx) {
         }</div>
       </div>
       <span class="grow"></span>
-      <button class="btn btn-primary lib-insp-ask">Ask about this ${k === "audio" ? "note" : k === "video" ? "video" : "photo"}</button>`;
+      ${askNoun(k) ? `<button class="btn btn-primary lib-insp-ask">Ask about this ${askNoun(k)}</button>` : ""}`;
 
     const pv = insp.querySelector(".lib-insp-preview");
     if (k === "image" || k === "video" || k === "doc") {
@@ -331,7 +440,8 @@ export function mount(root, ctx) {
     insp.querySelectorAll(".lib-insp-chips .chip[data-etype]").forEach((c) => {
       c.onclick = () => ctx.openInspector && ctx.openInspector(c.dataset.etype, +c.dataset.id);
     });
-    insp.querySelector(".lib-insp-ask").onclick = () => {
+    const ask = insp.querySelector(".lib-insp-ask");
+    if (ask) ask.onclick = () => {
       ctx._pending = `Tell me about ${base(it.path)}`;
       ctx.goto("conversation");
     };

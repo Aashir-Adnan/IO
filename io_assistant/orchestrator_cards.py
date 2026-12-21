@@ -44,7 +44,7 @@ def store_cards(session, persist_result) -> list[Card]:
         cards.append(RecordCard(
             record_id=rec.id, kind=rec.kind, domain=rec.domain, title=rec.title,
             entities=_entities_for(session, rec.id),
-            when=rec.occurred_at, due=rec.due_at, status=rec.status,
+            when=rec.occurred_at, due=rec.due_at, ends=rec.ends_at, status=rec.status,
         ))
     return cards
 

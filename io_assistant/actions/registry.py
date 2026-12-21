@@ -35,6 +35,16 @@ REGISTRY: dict[str, Capability] = {
         args={"what": "string — the task or item being completed, as the user "
                       "named it"},
     ),
+    "theme_planet": Capability(
+        slug="theme_planet",
+        summary=("Restyle a planet in IO's galaxy map of memory (family, friends, "
+                 "work, places, items, occasions, a list or a domain): colours, "
+                 "surface look (desert, ice, lava, ocean, gas, rocky, crystal, "
+                 "verdant), rings, glow — 'make the family planet warmer', 'give "
+                 "places a desert look'."),
+        args={"planet": "string — the planet as the user named it",
+              "request": "string — the requested look, in the user's words"},
+    ),
     "open_folder": Capability(
         slug="open_folder",
         summary="Open a folder the user names and show its contents as a grid.",

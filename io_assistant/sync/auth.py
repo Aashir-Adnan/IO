@@ -27,6 +27,11 @@ def sign_in(client_id: str, client_secret: str, *, scopes=None, account: str = _
     import keyring
     from google_auth_oauthlib.flow import InstalledAppFlow
 
+    import os
+
+    # Google may grant fewer scopes than asked (unticked box): keep the token
+    # and let the caller compare, instead of oauthlib raising.
+    os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
     flow = InstalledAppFlow.from_client_config(
         _client_config(client_id, client_secret), scopes or SCOPES)
     creds = flow.run_local_server(port=0, access_type="offline", prompt="consent",
@@ -34,8 +39,27 @@ def sign_in(client_id: str, client_secret: str, *, scopes=None, account: str = _
     if not creds.refresh_token:
         raise RuntimeError("Google returned no refresh token; revoke IO's access at "
                            "myaccount.google.com/permissions and sign in again.")
-    keyring.set_password(_SERVICE, account, creds.refresh_token)
+    granted = list(getattr(creds, "granted_scopes", None) or creds.scopes or scopes or SCOPES)
+    save_granted(account, creds.refresh_token, granted)
     return creds
+
+
+def save_granted(account: str, refresh_token: str, scopes) -> None:
+    """The refresh token plus the scopes Google actually granted (a user can
+    untick a box on the consent screen), so a scope change is noticed."""
+    import keyring
+
+    keyring.set_password(_SERVICE, account, refresh_token)
+    keyring.set_password(_SERVICE, account + ".scopes", " ".join(scopes))
+
+
+def granted_scopes(*, account: str = _USER) -> list[str] | None:
+    """Scopes granted with the stored token; None if unknown (a token saved
+    before IO tracked them) or not signed in."""
+    import keyring
+
+    raw = keyring.get_password(_SERVICE, account + ".scopes")
+    return raw.split() if raw else None
 
 
 def load(client_id: str, client_secret: str, *, scopes=None, account: str = _USER):
@@ -53,10 +77,11 @@ def load(client_id: str, client_secret: str, *, scopes=None, account: str = _USE
 def clear(*, account: str = _USER) -> None:
     import keyring
 
-    try:
-        keyring.delete_password(_SERVICE, account)
-    except keyring.errors.PasswordDeleteError:
-        pass
+    for user in (account, account + ".scopes"):
+        try:
+            keyring.delete_password(_SERVICE, user)
+        except (keyring.errors.PasswordDeleteError, KeyError):
+            pass
 
 
 def build_service(creds):

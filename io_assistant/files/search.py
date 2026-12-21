@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from io_assistant.models_domain import FileHit
 from io_assistant.query.entities import resolve_query_entities
 from io_assistant.resolve.resolver import EntityResolver
 
-__all__ = ["FileSearcher", "FileAnswer"]
+__all__ = ["FileSearcher", "FileAnswer", "strip_path_citations"]
 
 _RELS = ("contains", "references", "shares_entity")
 _ENTITY_MODEL = {"person": m.Person, "place": m.Place, "item": m.Item, "occasion": m.Occasion}
@@ -24,6 +25,35 @@ _ENTITY_NAME = {
     "person": m.Person.canonical_name, "place": m.Place.name,
     "item": m.Item.name, "occasion": m.Occasion.name,
 }
+
+
+_PAREN = re.compile(r"\s*\(([^()]*)\)")
+_PATHLIKE = re.compile(r"^(?:[~/\\]|[A-Za-z]:[\\/]).*[\\/].+$")
+_FILENAME = re.compile(r"^[\w .-]+\.[A-Za-z0-9]{1,6}$")
+
+
+def strip_path_citations(text: str, paths: list[str]) -> str:
+    """Deterministic clean-up of a file answer: the files card already lists
+    the sources, so a parenthetical that only cites files — "(/home/u/x.md)",
+    "(a.md, b.md)" — is dropped, and a full path left in running text becomes
+    its file name. Ordinary parentheses stay."""
+    names = {p.replace("\\", "/").rsplit("/", 1)[-1] for p in paths}
+    known = set(paths) | names
+
+    def is_cite(tok: str) -> bool:
+        tok = tok.strip().strip("`'\"")
+        return bool(tok) and (tok in known or bool(_PATHLIKE.match(tok))
+                              or (bool(_FILENAME.match(tok)) and tok in names))
+
+    def drop(m: re.Match) -> str:
+        parts = re.split(r",|;|\band\b", m.group(1))
+        return "" if parts and all(is_cite(t) for t in parts) else m.group(0)
+
+    out = _PAREN.sub(drop, text)
+    for p in sorted(paths, key=len, reverse=True):
+        out = out.replace(p, p.replace("\\", "/").rsplit("/", 1)[-1])
+    out = re.sub(r"\s+([.,;:!?])", r"\1", out)
+    return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
 @dataclass
@@ -133,7 +163,6 @@ class FileSearcher:
             for nb in self._index.neighbors(session, fid, _RELS, limit=8):
                 bump(nb.id, neighbor=0.3, why="linked to a match")
 
-        searched = len(cands)
         if not cands:
             return FileAnswer("I don't have any files that cover that yet.",
                               "text", [], 0)
@@ -141,6 +170,8 @@ class FileSearcher:
         nodes = {n.id: n for n in session.execute(
             select(m.FileNode).where(m.FileNode.id.in_(list(cands)))
         ).scalars()}
+        # "N files searched": unique files only (folder nodes are candidates too)
+        searched = len({n.path_key for n in nodes.values() if n.kind == "file"})
         scored: list[tuple[float, _Cand, m.FileNode]] = []
         for c in cands.values():
             n = nodes.get(c.file_id)
@@ -186,4 +217,5 @@ class FileSearcher:
                                 why=c.why or "match", media_kind=n.media_kind))
         answer = self._backend.answer_from_files(question, payload, "text",
                                                  context=context)
-        return FileAnswer(answer.strip(), "text", hits, searched)
+        text = strip_path_citations(answer.strip(), [h.path for h in hits])
+        return FileAnswer(text, "text", hits, searched)

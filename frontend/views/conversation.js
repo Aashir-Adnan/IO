@@ -6,20 +6,24 @@ import { Composer } from "../components/composer.js";
 import { mountInspector } from "../components/inspector.js";
 import { HistoryList } from "../components/history.js";
 import { icon } from "../vendor/icons.js";
-import { thoughtLabel } from "../progress.js";
+import { thoughtLabel, personaMode } from "../progress.js";
+import { BlackHole } from "../components/blackhole.js";
+import { titleAfter, provisionalTitle, errorLine } from "../turns.js";
+import { personaState } from "../motion.js";
 
 let session = { recalls: 0, writes: 0 };
+
+// Nexus in the conversation header mirrors the turn: thinking → researching
+// (web / memory / files) → replying (speaking) → standby.
+let persona = null;
+// #win[data-persona] lets motion.css react (status word, clock weight)
+const setPersona = (m) => { if (persona) persona.setMode(m); personaState(m); };
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export async function mount(root, ctx) {
-  const status = document.getElementById("status");
-  if (status) {
-    status.innerHTML = `<span class="live">ON DEVICE</span><span id="convo-status">OLLAMA · IDLE</span>`;
-  }
-
   root.innerHTML = `
     <section class="convo">
       <aside class="convo-side">
@@ -36,7 +40,7 @@ export async function mount(root, ctx) {
         <div class="convo-head">
           <span class="ch-orb"></span>
           <span class="ch-title"></span>
-          <span class="ch-meta mono"></span>
+          <span class="ch-meta lbl"></span>
         </div>
         <div class="thread" id="thread"></div>
         <div class="convo-composer"></div>
@@ -46,6 +50,9 @@ export async function mount(root, ctx) {
 
   root.querySelector(".convo-back").onclick = () => ctx.goto("standby");
 
+  persona?.destroy();
+  persona = BlackHole(root.querySelector(".ch-orb"),
+    { variant: "nexus", mode: "standby", fill: true, transparent: true });
   const titleEl = root.querySelector(".ch-title");
   const metaEl = root.querySelector(".ch-meta");
   const setTitle = () => { titleEl.textContent = ctx.store.get().conversationTitle || "New conversation"; };
@@ -56,6 +63,18 @@ export async function mount(root, ctx) {
   };
   setTitle();
   setMeta();
+  // the header always shows the current conversation's title, whatever
+  // changed it (a reply, a new chat, picking one from the history)
+  let shownTitle = ctx.store.get().conversationTitle;
+  const unsubTitle = ctx.store.subscribe((st) => {
+    if (st.conversationTitle !== shownTitle) { shownTitle = st.conversationTitle; setTitle(); }
+  });
+  root._cleanup = () => {
+    persona?.destroy(); persona = null;
+    unsubTitle();
+    if (ctx.onStale === onStale) ctx.onStale = null;
+    if (ctx.onTurnError === onTurnError) ctx.onTurnError = null;
+  };
 
   // the search field is presentational for now — no backend search endpoint
   root.querySelector(".history-search input").addEventListener("keydown", (e) => {
@@ -98,12 +117,32 @@ export async function mount(root, ctx) {
   hydrate();
 
   const history = HistoryList(root.querySelector(".history-mount"), ctx, {
-    onPick: () => { hydrate(); setTitle(); setMeta(); },
+    // another chat is current now: drop the old one's in-flight UI with it
+    onPick: () => {
+      ctx._cancelReveal && ctx._cancelReveal();
+      ctx._composer && ctx._composer.setBusy(false);
+      setPersona("standby");
+      hydrate(); setTitle(); setMeta();
+    },
   });
+  // a reply for a chat the user has left: it's saved there; just refresh
+  const onStale = () => {
+    history.refresh();
+    if (!ctx.turns || !ctx.turns.pendingHere()) {
+      clearProgress(thread);
+      ctx._composer && ctx._composer.setBusy(false);
+      setPersona("standby");
+    }
+  };
+  ctx.onStale = onStale;
 
   ctx.onTurn = (frame) => renderAssistant(thread, frame, ctx, () => { setMeta(); history.refresh(); setTitle(); });
+  // the shell's one error path (app.js handleError) lands here while the chat is mounted
+  const onTurnError = (frame) => renderAssistant(thread, { ...frame, type: "error" }, ctx, () => { history.refresh(); setTitle(); });
+  ctx.onTurnError = onTurnError;
   ctx.onProgress = (f) => {
     addProgress(thread, f.stage, f.detail);
+    setPersona(personaMode(f.stage));
     ctx._composer && ctx._composer.setStatus(f.stage);
   };
   ctx.onAsk = (t) => sendTurn(ctx, t);
@@ -127,12 +166,18 @@ export async function mount(root, ctx) {
 export function sendTurn(ctx, text, { confirmToken } = {}) {
   const thread = document.getElementById("thread");
   if (thread) { thread.appendChild(userBubble(text)); scroll(thread); }
-  ctx.store.update((s) => ({ transcript: [...s.transcript, { role: "user", text }] }));
+  ctx.store.update((s) => ({
+    transcript: [...s.transcript, { role: "user", text }],
+    // a brand-new chat is titled by its first message (the service's rule)
+    conversationTitle: s.conversationTitle || provisionalTitle(text),
+  }));
 
   const frame = { text, source: "text", conversation_id: ctx.store.get().conversationId };
   if (confirmToken) frame.confirm_token = confirmToken;
 
   const viaWs = ctx.ws && ctx.ws.send(frame);
+  const turn = ctx.turns ? ctx.turns.sent(frame.conversation_id) : null;
+  setPersona("thinking");
   if (thread) startProgress(thread, viaWs);
   if (ctx._composer) {
     ctx._composer.setBusy(true);
@@ -140,8 +185,12 @@ export function sendTurn(ctx, text, { confirmToken } = {}) {
   }
   if (!viaWs) {
     ctx.api.sendText({ text, conversationId: frame.conversation_id, confirmToken })
-      .then((r) => (ctx.handleTurn || ctx.onTurn)({ ...r, type: "answer" }))
-      .catch(() => { clearProgress(thread); ctx._composer && ctx._composer.setBusy(false); renderError(thread); });
+      .then((r) => (ctx.handleTurn || ctx.onTurn)({ ...r, type: "answer" }, turn))
+      .catch(() => {
+        const err = { type: "error", message: null };
+        if (ctx.handleError) ctx.handleError(err, turn);
+        else ctx.onTurnError && ctx.onTurnError(err);
+      });
   }
 }
 
@@ -155,7 +204,7 @@ function startProgress(thread, live) {
     <button class="tp-head" type="button" aria-expanded="false">
       <span class="tp-glyph"></span>
       <span class="tp-stage shimmer">${live ? "Working on it…" : "Thinking…"}</span>
-      <span class="tp-elapsed mono"></span>
+      <span class="tp-elapsed lbl"></span>
       <span class="tp-chev">${icon("caretRight", { size: 12 })}</span>
     </button>
     <div class="tp-log" hidden></div>`;
@@ -213,12 +262,18 @@ function escHtml(s) {
 
 function renderAssistant(thread, frame, ctx, after) {
   if (frame.type === "error") {
+    setPersona("standby");
     clearProgress(thread);
     ctx._composer && ctx._composer.setBusy(false);
     renderError(thread, frame.message);
+    after && after();          // the user's message is saved: show the chat in the rail
     return;
   }
-  ctx.store.set({ conversationId: frame.conversation_id });
+  ctx.store.set({
+    conversationId: frame.conversation_id,
+    // the header shows THIS conversation's title (its first message)
+    conversationTitle: titleAfter(ctx.store.get(), frame),
+  });
   if (frame.intent === "query") session.recalls++;
   if (frame.kind === "ack") session.writes++;
 
@@ -244,6 +299,7 @@ function renderAssistant(thread, frame, ctx, after) {
     minThinkMs: ctx.store.get().minThinkMs,
     onProgress: () => scroll(thread),
     onDone: () => {
+      setPersona("standby");
       b.body.innerHTML = renderMarkdown(frame.text);
       b.setStreaming(false);
       renderCards(b, frame, ctx);
@@ -252,6 +308,7 @@ function renderAssistant(thread, frame, ctx, after) {
       after && after();
     },
   };
+  setPersona("speaking");
   const cancel = revealText(b.body, frame.text, opts);
   ctx._cancelReveal = cancel;
   ctx.store.update((s) => ({
@@ -262,6 +319,10 @@ function renderAssistant(thread, frame, ctx, after) {
     const bar = document.createElement("div");
     bar.className = "gate-actions";
     const dismiss = () => { bar.remove(); ctx._composer && ctx._composer.focus(); };
+    // A "Did you finish X?" gate: "no" must reach the server, which then
+    // files what the user said as a note — dismissing would leave it unfiled.
+    const confirmDone = frame.gate_kind === "confirm_done";
+    const sayNo = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     // gate-choice: a completion "which one do you mean?" gate lists numbered
     // candidates in frame.text ("1. call the dentist\n2. book the follow-up").
     // Two or more numbered lines → one button per candidate that answers with
@@ -270,23 +331,40 @@ function renderAssistant(thread, frame, ctx, after) {
     const choiceRe = /^\s*(\d+)\.\s+(.+?)\s*$/gm;
     let m;
     while ((m = choiceRe.exec(frame.text))) choices.push({ n: m[1], title: m[2] });
-    if (choices.length >= 2) {
+    if (frame.intent === "mail") {
+      // a send / archive / mark-read proposal: nothing happens without Allow
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
+    } else if (choices.length >= 2) {
       bar.innerHTML =
         choices
           .map((c) => `<button class="btn gate-choice" data-n="${esc(c.n)}">${esc(c.title)}</button>`)
           .join("") +
-        `<button class="btn" data-no>Never mind</button>`;
+        `<button class="btn" data-no>${confirmDone ? "No, save it" : "Never mind"}</button>`;
       bar.querySelectorAll("[data-n]").forEach((btn) => {
         btn.onclick = () => {
           bar.remove();
           sendTurn(ctx, String(btn.dataset.n), { confirmToken: frame.pending_token });
         };
       });
-      bar.querySelector("[data-no]").onclick = dismiss;
-    } else {
-      bar.innerHTML = `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
+      bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
+    } else if (frame.intent === "coding" && frame.gate_kind === "merge") {
+      // a local merge of the handoff branch; never pushed
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Merge</button><button class="btn" data-deny>Don't merge</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
-      bar.querySelector("[data-no]").onclick = dismiss;
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
+    } else if (frame.intent === "agent") {
+      // the agent paused for a per-folder grant: answer it either way
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow</button><button class="btn" data-deny>Don't allow</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
+    } else {
+      bar.innerHTML = confirmDone
+        ? `<button class="btn btn-primary" data-yes>Yes, done</button><button class="btn" data-no>No, save it</button>`
+        : `<button class="btn btn-primary" data-yes>Yes</button><button class="btn" data-no>Rephrase</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-no]").onclick = confirmDone ? sayNo : dismiss;
     }
     b.actions.appendChild(bar);
   }
@@ -331,9 +409,12 @@ function appendIoInstant(thread, m, ctx) {
 }
 
 function renderError(thread, msg) {
+  if (!thread) return;
   const d = document.createElement("div");
   d.className = "msg io error";
-  d.textContent = "⚠ " + (msg || "something went wrong");
+  d.setAttribute("role", "status");
+  d.innerHTML = `<span class="err-dot" aria-hidden="true"></span><span></span>`;
+  d.lastElementChild.textContent = errorLine(msg);
   thread.appendChild(d);
   scroll(thread);
 }

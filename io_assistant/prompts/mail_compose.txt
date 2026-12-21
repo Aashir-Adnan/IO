@@ -1,0 +1,10 @@
+Write a short email for the user, in the user's own voice (first person). Say
+what the user asked to say and nothing more: no promises, dates, facts or
+names they did not give. Plain text, no markdown, no signature placeholder
+like "[Your name]". Keep it brief and natural.
+
+Recipient: {to_name}
+{reply}The user wants to say:
+{instruction}
+
+Output one JSON object: {{"subject": "<short subject>", "body": "<email text>"}}

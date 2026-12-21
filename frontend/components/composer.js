@@ -1,10 +1,11 @@
 import { icon } from "../vendor/icons.js";
+import { statusWord } from "../motion.js";
 
 export function Composer(root, { onSend, onMic, compact = false, placeholder } = {}) {
   const el = document.createElement("div");
   el.className = "composer" + (compact ? " compact" : "");
   el.innerHTML = `
-    ${compact ? "" : '<span class="composer-lbl mono">INPUT</span>'}
+    ${compact ? "" : '<span class="composer-lbl lbl">INPUT</span>'}
     <button class="composer-mic" type="button" aria-label="Voice">${icon("mic", { size: 16 })}</button>
     <textarea rows="1" placeholder="${placeholder || "Ask IO anything"}"></textarea>
     ${compact ? `<button class="composer-send" type="button" aria-label="Send">${icon("arrowUp", { size: 16 })}</button>` : ""}
@@ -36,8 +37,8 @@ export function Composer(root, { onSend, onMic, compact = false, placeholder } =
   if (sendBtn) sendBtn.addEventListener("click", send);
 
   const setStatus = (text) => {
-    if (!text) { statusEl.hidden = true; statusTxt.textContent = ""; return; }
-    statusTxt.textContent = text;
+    if (!text) { statusEl.hidden = true; statusWord(statusTxt, ""); delete statusTxt.dataset.word; return; }
+    statusWord(statusTxt, text);   // letters, so motion.css can wave them
     statusEl.hidden = false;
   };
 

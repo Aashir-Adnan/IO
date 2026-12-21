@@ -24,3 +24,50 @@ def test_conversation_lifecycle(db):
     assert convs[0]["id"] == cid
     assert convs[0]["title"] == "what work do I have today?"
     assert convs[0]["message_count"] == 3
+
+
+@requires_db
+def test_an_idle_conversation_is_not_resumed(db):
+    # without a conversation id, IO continues only a recent conversation; an
+    # old one stays in history and a new message starts a fresh one
+    import datetime as dt
+    from io_assistant.db import models as m
+
+    store = ConversationStore(lambda: db)
+    old = store.ensure_active()
+    store.append(old, "user", "What are my tasks today?")
+    assert store.ensure_active(idle_min=30) == old           # still fresh
+    db.get(m.Conversation, old).last_at = (
+        dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2))
+    db.commit()
+    new = store.ensure_active(idle_min=30)
+    assert new != old
+    assert store.title(new) is None
+    store.append(new, "user", "hi")
+    assert store.title(new) == "hi"
+    assert store.title(old) == "What are my tasks today?"
+
+
+@requires_db
+def test_empty_conversations_are_hidden_from_history(db):
+    # "New chat" makes an empty conversation; until a message lands in it,
+    # it is not an "Untitled" row in the history
+    store = ConversationStore(lambda: db)
+    used = store.create()
+    store.append(used, "user", "dinner plans")
+    store.create()
+    ids = [c["id"] for c in store.list_conversations()]
+    assert ids == [used]
+
+
+@requires_db
+def test_fresh_reuses_an_empty_conversation(db):
+    # pressing New chat twice doesn't pile up empty conversations
+    store = ConversationStore(lambda: db)
+    a = store.fresh()
+    b = store.fresh()
+    assert a == b
+    store.append(b, "user", "hello")
+    c = store.fresh()
+    assert c != b
+    assert store.active_id() == c       # the fresh one is the active one

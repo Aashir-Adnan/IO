@@ -140,6 +140,8 @@ class Record(SyncMixin, Base):
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     occurred_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # last day of a span ("March 6 to 12", "last weekend"); NULL for one moment/day
+    ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str | None] = mapped_column(String(12), nullable=True)  # open|done|dropped
     completed_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -525,9 +527,103 @@ class SyncState(Base):
     value: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
 
+class AgentRun(Base):
+    """One multi-step agent task (system access). An audit log, not memory:
+    never synced, never embedded."""
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    goal: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    grants: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    started_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
+    ended_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    undone_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentStep(Base):
+    """One tool call inside an AgentRun: what was asked, whether it ran, and a
+    short digest of what came back."""
+    __tablename__ = "agent_steps"
+    __table_args__ = (Index("ix_agent_steps_run_seq", "run_id", "seq", unique=True),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    run_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool: Mapped[str] = mapped_column(Text, nullable=False)
+    args: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    result_digest: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    approved_by_user: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    pre_image_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # journal entry to reverse this step (op = create/overwrite/mkdir/move/trash)
+    undo: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ImportJob(Base):
+    """One import of a ChatGPT / Claude / Gemini data export (migration 0013,
+    io_assistant/importer/). Bookkeeping, not life memory: not synced."""
+    __tablename__ = "import_jobs"
+    __table_args__ = (Index("ix_import_jobs_status", "status"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    service: Mapped[str] = mapped_column(String(16), nullable=False)
+    filename: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    stats: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    total_batches: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    done_batches: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    model_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    committed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    undone_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ImportBatch(Base):
+    """A packed group of prefiltered sentences = one extraction call. Its
+    `extraction` (an ExtractionResult dump) is the staging area."""
+    __tablename__ = "import_batches"
+    __table_args__ = (Index("ix_import_batches_job_seq", "job_id", "seq", unique=True),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("import_jobs.id", ondelete="CASCADE"), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    lines: Mapped[list] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False, default="pending")
+    extraction: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ImportRow(Base):
+    """Provenance: a memory row an import created. Undo deletes these."""
+    __tablename__ = "import_rows"
+    __table_args__ = (Index("ix_import_rows_uniq", "job_id", "table_name", "row_id", unique=True),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    job_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("import_jobs.id", ondelete="CASCADE"), nullable=False)
+    table_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    row_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 from .sync_hooks import install as _install_sync_hooks  # noqa: E402
 
-_install_sync_hooks(
-    (Utterance, Person, Place, Item, Occasion, Record, Collection, Conversation, Message),
-    SyncTombstone,
+# Life memory that syncs across devices. Agent runs, the file index and caches
+# deliberately stay off this list.
+SYNCED_CLASSES = (
+    Utterance, Person, Place, Item, Occasion, Record, Collection, Conversation, Message,
 )
+_install_sync_hooks(SYNCED_CLASSES, SyncTombstone)

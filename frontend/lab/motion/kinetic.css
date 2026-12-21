@@ -1,0 +1,40 @@
+/* Kinetic type — Unbounded's weight axis (200–900) is the motion. */
+.io[data-theme=kinetic] { --k-out: cubic-bezier(.16, 1, .3, 1); }
+.io[data-theme=kinetic] .k-l { display: inline-block; font-weight: inherit; }
+
+/* the status word is the indicator: bigger, and it moves */
+.io[data-theme=kinetic] #nexus .status { font-size: 15px; font-weight: 300; color: var(--ink); letter-spacing: .01em; }
+.io[data-theme=kinetic] .status .think, .io[data-theme=kinetic] .convo-status .think { display: none !important; }
+.io[data-theme=kinetic] .convo-status [data-status-text] { font-family: var(--font-heading); font-size: 12px; }
+/* waves while thinking / searching: weight 300 ↔ 800 travelling across the letters */
+.io[data-theme=kinetic] .k-wave .k-l { animation: k-wave 1.3s var(--k-out) infinite; animation-delay: calc(var(--i) * 70ms); }
+@keyframes k-wave { 0%, 100% { font-variation-settings: "wght" 300; } 30% { font-variation-settings: "wght" 800; } }
+/* listening: weight follows the voice level */
+.io[data-theme=kinetic][data-mode=listening] [data-status-text] { font-variation-settings: "wght" calc(260 + var(--level, .3) * 620); transition: font-variation-settings .1s linear; }
+
+/* the clock's weight follows the state */
+.io[data-theme=kinetic] .home-clock .t { transition: font-variation-settings .9s var(--k-out), opacity .6s; font-variation-settings: "wght" 300; }
+.io[data-theme=kinetic][data-mode=listening] .home-clock .t { font-variation-settings: "wght" 200; opacity: .6; }
+.io[data-theme=kinetic]:is([data-mode=thinking], [data-mode=researching]) .home-clock .t { font-variation-settings: "wght" 500; }
+.io[data-theme=kinetic][data-mode=speaking] .home-clock .t { font-variation-settings: "wght" 400; }
+
+/* thinking bubble in the thread: the word itself waves */
+.io[data-theme=kinetic] .msg .think { font: 300 13px/1 var(--font-heading); color: var(--color-accent-200); gap: 0; }
+.io[data-theme=kinetic] .msg .think b { display: inline-block; font-weight: 300; animation: k-wave 1.3s var(--k-out) infinite; animation-delay: calc(var(--i) * 70ms); }
+
+/* no rings; a hairline underline under the status grows with the state */
+.io[data-theme=kinetic] .aura i { display: none; }
+.io[data-theme=kinetic] #nexus .status::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 1px; background: var(--color-accent-400);
+  transform: scaleX(0); transition: transform .6s var(--k-out); }
+.io[data-theme=kinetic]:not([data-mode=standby]) #nexus .status::after { transform: scaleX(1); }
+
+/* micro: weight bumps instead of scale (on short labels only) */
+.io[data-theme=kinetic] :is(.send, .chip, .acct) { transition: font-variation-settings .22s var(--k-out), background-color .2s; }
+.io[data-theme=kinetic] :is(.send, .chip, .acct):active { font-variation-settings: "wght" 700; }
+.io[data-theme=kinetic] .chip[aria-pressed=true] { font-variation-settings: "wght" 600; }
+.io[data-theme=kinetic] .tg i { transition: transform .26s var(--k-out), background-color .2s; }
+.io[data-theme=kinetic] .set label > span { transition: font-variation-settings .3s var(--k-out), color .3s; }
+.io[data-theme=kinetic] .set label:has(.tg[aria-checked=true]) > span { font-variation-settings: "wght" 560; color: var(--ink); }
+
+.io[data-theme=kinetic][data-reduced] .k-wave .k-l, .io[data-theme=kinetic][data-reduced] .msg .think b { animation: none; }
+.io[data-theme=kinetic][data-reduced] * { transition: none !important; }

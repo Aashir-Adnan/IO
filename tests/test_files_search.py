@@ -79,3 +79,46 @@ def test_retrieval_limit_enforced(db, config, fake_backend, tmp_path):
 def test_files_card_builder():
     c = files_card(FileAnswer("t", "text", [FileHit(path="/x/a.md", title="A", why="w")], 5))
     assert c.type == "files" and c.searched == 5 and c.hits[0].path == "/x/a.md"
+
+
+@requires_db
+def test_searched_counts_unique_files_not_folders(db, config, fake_backend, tmp_path):
+    # a folder node with a summary embedding is a search candidate, but the
+    # card says "N files searched", so only files count
+    _seed_file(db, tmp_path, "a.md", "pets allowed", hero="pets")
+    _seed_file(db, tmp_path, "b.md", "pets need a deposit", hero="pets")
+    FileIndex(lambda: db).upsert_node(
+        db, path=str(tmp_path), path_key=str(tmp_path).lower(),
+        parent_key=str(tmp_path.parent).lower(), kind="dir", status="ok",
+        title=tmp_path.name, summary="a folder", mtime=NOW, embedding=[0.0] * 768)
+    db.flush()
+    fake_backend.set_file_answer("Pets are fine. (a.md)")
+    gate = AccessGate(FilesConfig(allowlist_roots=[str(tmp_path)]))
+    ans = _searcher(config, fake_backend).search(db, "pets", NOW, gate=gate)
+    assert ans.searched == 2
+
+
+@requires_db
+def test_answer_text_has_no_raw_paths(db, config, fake_backend, tmp_path):
+    node = _seed_file(db, tmp_path, "lease.md", "Pets are allowed with a deposit.")
+    fake_backend.set_file_answer(f"Pets are allowed with a deposit ({node.path}).")
+    gate = AccessGate(FilesConfig(allowlist_roots=[str(tmp_path)]))
+    ans = _searcher(config, fake_backend).search(db, "pets", NOW, gate=gate)
+    assert ans.text == "Pets are allowed with a deposit."
+
+
+def test_strip_path_citations():
+    from io_assistant.files.search import strip_path_citations as strip
+    paths = ["/home/u/Docs/Home/boiler.md", "/home/u/Docs/Work/q3-plan.md"]
+    assert strip("Due in March (/home/u/Docs/Home/boiler.md).", paths) == "Due in March."
+    assert strip("Due in March (boiler.md, /home/u/Docs/Work/q3-plan.md).", paths) == "Due in March."
+    assert strip("See (/home/u/Docs/Home/boiler.md and q3-plan.md) for more.", paths) == "See for more."
+    # a path in running text becomes the file name
+    assert strip("It's in /home/u/Docs/Home/boiler.md, near the top.", paths) == \
+        "It's in boiler.md, near the top."
+    # an unknown absolute path in a citation is a path all the same
+    assert strip("Ok (/tmp/x/notes.txt).", paths) == "Ok."
+    # ordinary parentheses stay
+    assert strip("Call Ali (the plumber) on Friday (boiler.md).", paths) == \
+        "Call Ali (the plumber) on Friday."
+    assert strip("Plain answer.", paths) == "Plain answer."

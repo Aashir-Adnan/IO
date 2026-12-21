@@ -1,0 +1,51 @@
+/* Depth — cinematic. Planes, focus pulls, a camera that moves. */
+.io[data-theme=depth] { --d-in: cubic-bezier(.16, 1, .3, 1); }
+.io[data-theme=depth] .views { transform-origin: 50% 45%; transition: transform .5s var(--d-in), scale .9s var(--d-in), opacity .7s ease, filter .7s ease; }
+
+/* focus pull: the world recedes and dims while Nexus listens / works */
+.io[data-theme=depth][data-mode=listening] .views { scale: .97; opacity: .42; }
+.io[data-theme=depth]:is([data-mode=thinking], [data-mode=researching]) .views { scale: .985; opacity: .7; }
+.io[data-theme=depth][data-view=convo]:is([data-mode=thinking], [data-mode=researching], [data-mode=listening]) .views { scale: 1; opacity: 1; }
+
+/* surfaces push the world back (held while open) */
+.io[data-theme=depth][data-surface=panel] .views { transform: scale(.94) translateX(28px); }
+.io[data-theme=depth][data-surface=modal] .views { transform: scale(.95); }
+.io[data-theme=depth] #nexus { transition: opacity .45s ease, translate .35s var(--d-in); }
+.io[data-theme=depth][data-surface] #nexus { opacity: .35; }
+
+/* pointer parallax on home: three planes (Nexus far, clock mid, widgets near) */
+.io[data-theme=depth][data-view=home] #nexus { translate: calc(var(--px, 0) * -10px) calc(var(--py, 0) * -6px); }
+.io[data-theme=depth] .home-clock, .io[data-theme=depth] .widgets { transition: translate .35s var(--d-in); }
+.io[data-theme=depth] .home-clock { translate: calc(var(--px, 0) * 6px) calc(var(--py, 0) * 4px); }
+.io[data-theme=depth] .widgets { translate: calc(var(--px, 0) * 14px) calc(var(--py, 0) * 8px); }
+
+/* rings: sonar while researching, level ring while listening, slow swell while speaking */
+.io[data-theme=depth] .aura i { position: absolute; left: 50%; top: 50%; width: 40%; aspect-ratio: 2.6; translate: -50% -50%; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .5), 0 0 30px rgba(124, 58, 237, .25); opacity: 0; }
+.io[data-theme=depth][data-mode=researching] .aura i { animation: d-sonar 2.4s cubic-bezier(.2, .6, .4, 1) infinite; }
+.io[data-theme=depth][data-mode=researching] .aura .a2 { animation-delay: .8s; }
+.io[data-theme=depth][data-mode=researching] .aura .a3 { animation-delay: 1.6s; }
+@keyframes d-sonar { from { transform: scale(.55); opacity: .8; } to { transform: scale(1.7); opacity: 0; } }
+.io[data-theme=depth][data-mode=listening] .aura .a1 { opacity: .8; transform: scale(calc(.85 + var(--level, .3) * .5)); transition: transform .12s linear, opacity .3s; }
+.io[data-theme=depth][data-mode=speaking] .aura .a1 { animation: d-swell 3.2s ease-in-out infinite; }
+@keyframes d-swell { 0%, 100% { transform: scale(.95); opacity: .25; } 50% { transform: scale(1.15); opacity: .6; } }
+.io[data-theme=depth] #nexus[data-size=sm] .aura { display: none; }
+
+/* thinking: three discs moving front ↔ back */
+.io[data-theme=depth] .think i { width: 7px; height: 7px; border-radius: 50%; background: var(--color-accent-300); animation: d-z 1.3s ease-in-out infinite; }
+.io[data-theme=depth] .think i:nth-child(2) { animation-delay: .18s; }
+.io[data-theme=depth] .think i:nth-child(3) { animation-delay: .36s; }
+@keyframes d-z { 0%, 100% { transform: scale(.55); opacity: .35; } 50% { transform: scale(1.15); opacity: 1; } }
+
+/* micro: press into the screen; shadow deepens */
+.io[data-theme=depth] :is(.mic, .send, .chip, .acct, .close) { transition: transform .4s var(--d-in), box-shadow .3s; }
+.io[data-theme=depth] :is(.mic, .send, .chip, .acct, .close):active { transform: scale(.95); transition-duration: .09s; box-shadow: 0 0 0 4px rgba(167, 139, 250, .12); }
+.io[data-theme=depth] .tg i { transition: transform .38s var(--d-in), background-color .25s; box-shadow: 0 2px 6px rgba(0, 0, 0, .6); }
+.io[data-theme=depth] .tg { transition: background-color .3s; }
+
+/* reduced: no scale, no parallax; dimming (opacity) stays as the focus cue */
+.io[data-theme=depth][data-reduced] .views { scale: none !important; transform: none !important; }
+.io[data-theme=depth][data-reduced] :is(#nexus, .home-clock, .widgets) { translate: none !important; }
+.io[data-theme=depth][data-reduced] .aura i, .io[data-theme=depth][data-reduced] .think i { animation: none; }
+.io[data-theme=depth][data-reduced][data-mode=researching] .aura .a1 { opacity: .5; }
+.io[data-theme=depth][data-reduced] * { transition-property: opacity, background-color, color !important; }

@@ -76,7 +76,8 @@ def test_rows_to_json_marks_overdue_and_labels_due():
     assert d["due_label"] == "2 days ago"
 
 
-def test_rows_to_json_future_due_is_not_overdue():
+def test_rows_to_json_future_due_is_not_overdue(monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")     # NOW is written in UTC wall time
     row = RankedRow(
         types.SimpleNamespace(
             title="renew passport", kind="task", domain="home", status="open",

@@ -8,7 +8,11 @@ import { mount as mountConversation } from "./views/conversation.js";
 import { mount as mountLibrary } from "./views/library.js";
 import { mount as mountRecords } from "./views/records.js";
 import { mount as mountTasks } from "./views/tasks.js";
+import { mount as mountGalaxy } from "./views/galaxy.js";
+import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
+import { createTurns } from "./turns.js";
+import { leaveView, enterView } from "./motion.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -17,6 +21,7 @@ const VIEWS = {
   library: mountLibrary,
   records: mountRecords,
   tasks: mountTasks,
+  galaxy: mountGalaxy,
   // legacy aliases — the library view covers both
   gallery: mountLibrary,
   files: mountLibrary,
@@ -57,11 +62,17 @@ function stopAudio() {
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 }
 
+// in-flight chat turns; a reply for a chat the user has left is "stale"
+const turns = createTurns();
+
 const ctx = {
-  store, api,
+  store, api, turns,
   get ws() { return ws; },
   speak, stopAudio,
-  goto: (v) => store.set({ view: v }),
+  goto: (v) => {
+    if (v === "galaxy" && store.get().view !== "galaxy") ctx._galaxyFrom = store.get().view;
+    store.set({ view: v });
+  },
   openSettings: () => settings && settings.open(),
   setUpdate: (u) => paintUpdate(u),
   setSync: (s) => paintSync(s),
@@ -94,24 +105,54 @@ async function checkUpdate() {
   try { paintUpdate(await api.update()); } catch { /* offline, or an older server */ }
 }
 
-function handleTurn(frame) {
+// A reply belongs to the chat it was sent from. If the user has since started
+// or opened another chat, the service has already saved it in its own
+// conversation: refresh the history, never render it here or adopt its id.
+function isStale(turn, frame) {
+  if (!turns.isStale(turn)) return false;
+  const cid = frame && frame.conversation_id;
+  return !(cid != null && cid === store.get().conversationId);
+}
+
+// `turn` is passed by the HTTP fallback; /ws frames close the oldest turn.
+function handleTurn(frame, turn) {
+  const t = turns.finish(turn);
+  if (isStale(t, frame)) { ctx.onStale && ctx.onStale(frame); return; }
+  // a planet was restyled: an open galaxy view re-reads its themes
+  for (const c of frame.cards || []) {
+    if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
+  }
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
   ctx.onTurn && ctx.onTurn(frame);
 }
 ctx.handleTurn = handleTurn;
 
-let viewAnimTimer = null;
+// The one error path: an `error` frame (or a dropped socket, or a failed HTTP
+// turn) closes its turn; if it belongs to the current chat, whichever view
+// is mounted shows it through ctx.onTurnError (conversation: a calm line;
+// galaxy: a toast).
+function handleError(frame, turn) {
+  const t = turns.finish(turn);
+  if (isStale(t, null)) { ctx.onStale && ctx.onStale(frame); return; }
+  ctx.onTurnError && ctx.onTurnError({ ...frame, type: "error" });
+}
+ctx.handleError = handleError;
+
+// View changes use the Kinetic-type motion (motion.js): the old view's rows
+// lift out, then the new view mounts; Nexus fades in its own place and the
+// rows rise after it. Reduced motion → short fades (motion.js decides).
+let routeSeq = 0;
 function route() {
   const view = document.getElementById("view");
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const seq = ++routeSeq;
 
   const mount = () => {
+    if (seq !== routeSeq) return;          // a newer navigation won
     if (typeof view._cleanup === "function") {
       try { view._cleanup(); } catch { /* ignore */ }
     }
     view._cleanup = null;
-    view.classList.remove("leaving");
     view.innerHTML = "";
     const status = document.getElementById("status");
     if (status) status.innerHTML = "";
@@ -119,16 +160,11 @@ function route() {
     const name = store.get().view;
     (VIEWS[name] || VIEWS.standby)(view, ctx);
     document.getElementById("win").dataset.view = name;
-    if (!reduce) {
-      view.classList.add("entering");
-      clearTimeout(viewAnimTimer);
-      viewAnimTimer = setTimeout(() => view.classList.remove("entering"), 720);
-    }
+    enterView(view);
   };
 
-  if (reduce || !view.firstElementChild) { mount(); return; }
-  view.classList.add("leaving");
-  setTimeout(mount, 120);
+  if (!view.firstElementChild) { mount(); return; }
+  leaveView(view).then(mount, mount);
 }
 
 let lastView = store.get().view;
@@ -161,8 +197,12 @@ async function toggleFull() {
 }
 winFull.onclick = toggleFull;
 
-document.getElementById("gear").innerHTML = icon("gear", { size: 16 });
-document.getElementById("gear").onclick = () => settings.toggle();
+// Account (bottom left): settings + IO configuration in one panel.
+document.getElementById("account").onclick = () => settings.toggle();
+api.standby().then((d) => {
+  const n = String((d && d.greeting_name) || "").trim();
+  if (n && n !== "there") document.getElementById("account-av").textContent = n[0].toUpperCase();
+}).catch(() => { /* keeps "IO" */ });
 document.getElementById("memory").innerHTML = icon("brain", { size: 16 });
 document.getElementById("memory").onclick = () =>
   store.set({ view: store.get().view === "records" ? "standby" : "records" });
@@ -207,11 +247,29 @@ window.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("settings-scrim"),
     ctx,
   );
+  // An AI export dropped anywhere (e.g. onto the chat) opens Account → Import
+  // with that file. The Import tab's own drop zone handles its drops itself.
+  window.addEventListener("dragover", (e) => {
+    if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault();
+  });
+  window.addEventListener("drop", (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files[0];
+    if (!f || e.defaultPrevented) return;
+    e.preventDefault();
+    if (looksLikeExport(f.name)) settings.openImport(f);
+  });
   ws = api.connectWs((frame) => {
     if (frame.type === "_open") store.set({ connection: "connected" });
-    else if (frame.type === "_close") store.set({ connection: "disconnected" });
-    else if (frame.type === "progress") ctx.onProgress && ctx.onProgress(frame);
+    else if (frame.type === "_close") {
+      store.set({ connection: "disconnected" });
+      // nothing in flight will be answered on a dropped socket
+      if (turns.clear()) ctx.onTurnError && ctx.onTurnError({ type: "error", message: "Lost the connection to IO. Try that again in a moment." });
+    }
+    else if (frame.type === "progress") {
+      if (!turns.isStale(turns.head())) ctx.onProgress && ctx.onProgress(frame);
+    }
     else if (frame.type === "answer") handleTurn(frame);
+    else if (frame.type === "error") handleError(frame);
   });
   try {
     const vh = await api.voiceHealth();
@@ -230,7 +288,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   } catch { /* keep defaults */ }
   try {
     const convs = await api.conversations();
-    if (convs[0]) store.set({ conversationId: convs[0].id, conversationTitle: convs[0].title || null });
+    // continue the last conversation only if it was active in the last 30
+    // min (the service applies the same rule); otherwise start fresh
+    const c = convs[0];
+    if (c && Date.now() - Date.parse(c.last_at) < 30 * 60 * 1000) {
+      store.set({ conversationId: c.id, conversationTitle: c.title || null });
+    }
   } catch { /* fresh */ }
   route();
   document.getElementById("update-pill").onclick = () => settings.open();

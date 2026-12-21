@@ -110,3 +110,16 @@ def test_anthropic_phrase_returns_text(config):
     c = FakeClient("Two tasks are open.")
     out = AnthropicBackend(config, client=c).phrase("work?", [{"title": "x"}], "markdown")
     assert out == "Two tasks are open."
+
+
+def test_split_message_parses_fenced_json(config):
+    c = FakeClient('```json\n{"parts": ["buy milk", "I called mom"]}\n```')
+    b = AnthropicBackend(config, client=c)
+    assert b.split_message("buy milk and I called mom") == ["buy milk", "I called mom"]
+    assert "persona" not in str(c.messages.last_kwargs["system"]).lower()
+
+
+def test_split_message_bad_json_raises(config):
+    b = AnthropicBackend(config, client=FakeClient("nope"))
+    with pytest.raises(BackendParseError):
+        b.split_message("a and b")

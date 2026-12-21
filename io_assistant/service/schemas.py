@@ -53,7 +53,9 @@ class TurnResponse(BaseModel):
     shape: str = "text"
     cards: list[dict] = Field(default_factory=list)
     pending_token: str | None = None
+    gate_kind: str | None = None       # "confirm_done" = yes/no "Did you finish X?"
     conversation_id: int
+    conversation_title: str | None = None
     message_id: int
     audio_b64: str | None = None
 

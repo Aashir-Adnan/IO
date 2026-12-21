@@ -10,7 +10,7 @@ class ConfigError(Exception):
     pass
 
 PROFILE_DEFAULTS = {
-    "light":   {"instruct_model": "llama3.2:3b",  "whisper_model": "base"},
+    "light":   {"instruct_model": "qwen3:4b-instruct-2507-q4_K_M", "whisper_model": "base"},
     "quality": {"instruct_model": "qwen2.5:7b",   "whisper_model": "small"},
 }
 
@@ -100,6 +100,8 @@ class UiConfig(BaseModel):
     auto_speak: Literal["voice", "always", "never"] = "voice"
     typing_cps: int = 45
     min_think_ms: int = 600
+    # per-planet looks for the galaxy map (overrides only; local, never synced)
+    galaxy_themes: str = "~/.local/share/io/galaxy.json"
 
 class FilesConfig(BaseModel):
     enabled: bool = False
@@ -163,6 +165,50 @@ class SyncConfig(BaseModel):
     interval_s: float = 60.0
 
 
+class AgentConfig(BaseModel):
+    # The multi-step tool loop (system access). Opt-in. Reach is the same
+    # AccessGate as [files]; see the 2026-12-12 system-access spec.
+    enabled: bool = False
+    max_steps: int = 24          # tool-calling rounds before the run stops
+    max_wall_s: float = 300.0    # wall-clock budget for one run
+    num_ctx: int = 16384         # Ollama context for agent calls
+    tool_output_chars: int = 8000  # cap on one tool result sent to the model
+    read_line_limit: int = 400   # default/max lines per read_file call
+    max_matches: int = 100       # grep/glob result cap
+    writes: bool = True          # offer write tools (each folder still needs a per-run grant)
+    undo_keep_days: int = 7      # pre-images for undo are pruned after this
+
+
+class ImporterConfig(BaseModel):
+    # Model for imports (AI-export / pasted-summary). "" = backend.instruct_model.
+    # Always a LOCAL Ollama model: imports never use the cloud backend.
+    # A bigger model (e.g. "qwen3:8b") labels names better; it runs only while
+    # an import does, in the background, and is unloaded 30 s after.
+    model: str = ""
+
+
+class CodingConfig(BaseModel):
+    # Hand coding work on the user's git projects to Claude Code ("I want X
+    # done on <project>"). Off by default; spec 2026-12-21-claude-code-handoff.
+    enabled: bool = False
+    # The model server Claude Code talks to. "ollama" = Ollama's Anthropic-
+    # compatible API at base_url. (Route B, a llama.cpp proxy, would be a new
+    # value here plus a launcher.)
+    server: Literal["ollama"] = "ollama"
+    base_url: str = "http://localhost:11434"
+    model: str = "qwen3:4b-instruct-2507-q4_K_M"
+    # Opt-in: the user's own Claude Code login (no base-URL override, no
+    # --bare). The ONE path where project code leaves the machine.
+    real_claude: bool = False
+    claude_bin: str = "claude"
+    max_minutes: float = 30.0
+    # git repos are looked for this many folders below each reachable root
+    search_depth: int = 3
+    # extra Bash commands Claude Code may run, as prefixes ("make lint")
+    extra_commands: list[str] = []
+    data_dir: str = "~/.local/share/io/coding"
+
+
 class Config(BaseModel):
     database_url: str
     embedding_dim: int
@@ -176,6 +222,9 @@ class Config(BaseModel):
     web: WebConfig = WebConfig()
     updates: UpdatesConfig = UpdatesConfig()
     sync: SyncConfig = SyncConfig()
+    agent: AgentConfig = AgentConfig()
+    importer: ImporterConfig = ImporterConfig()
+    coding: CodingConfig = CodingConfig()
 
     @property
     def owner_name(self) -> str:
