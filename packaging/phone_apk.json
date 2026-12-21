@@ -1,5 +1,5 @@
 {
   "_comment": "Where CI gets the signed phone APK (it can't sign: the key never leaves the user's machine). Build with phone/tool/build_release.sh, upload the APK to a GitHub release, then put its download URL and SHA-256 here. Empty = CI builds without an APK (tag builds then fail: IO_REQUIRE_PHONE_APK).",
-  "url": "",
-  "sha256": ""
+  "url": "https://github.com/Aashir-Adnan/IO/releases/download/phone-apk-rc5/IO-0.1.0-rc5-android.apk",
+  "sha256": "262c547073687140c7c5477f36fc71f163d934fbdc5d6512d4fa49121a0b332d"
 }
