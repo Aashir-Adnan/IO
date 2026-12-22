@@ -582,6 +582,10 @@ class Orchestrator:
             restyle = self._galaxy_precheck(session, text)
             if restyle is not None:
                 return restyle
+        if not confirmed and self._config.files.enabled:
+            seen = self._faces_precheck(session, text)
+            if seen is not None:
+                return seen
         compound = split and not confirmed and _may_be_compound(text)
         completion = not confirmed and self._complete_precheck(text)
         reuse_uid = None     # utterance a missed completion already flushed
@@ -1025,6 +1029,28 @@ class Orchestrator:
         return HandleResult("file", None, answer.text, cards=[files_card(answer)],
                             intent_kind="files", shape=answer.shape)
 
+    def _faces_precheck(self, session, text: str):
+        """"photos of Areeba" / "how many photos of Dan" / "last photo of
+        Maya": answered from the face library when the name is a person IO has
+        named in a face group, in the opted-in folders. Regex + SQL, no model.
+        Anything else (including unnamed people) falls through unchanged."""
+        from io_assistant.faces import query as fq
+
+        q = fq.parse(text)
+        if q is None:
+            return None
+        ans = fq.answer(session, q)
+        if ans is None:
+            return None
+        if not ans.nodes:
+            return HandleResult("file", None, ans.text, intent_kind="answer")
+        from io_assistant.files.cards import gallery_card
+        from io_assistant.files.gallery import gallery_from_nodes
+
+        card = gallery_from_nodes(session, ans.nodes, label=f"photos of {ans.label}")
+        return HandleResult("file", None, ans.text, cards=[gallery_card(card)],
+                            intent_kind="gallery", shape="text")
+
     def _action_show_photos(self, session, args, *, text, now, history, **_):
         from io_assistant.files.cards import gallery_card
         from io_assistant.files.gallery import gallery_from_nodes
@@ -1034,6 +1060,14 @@ class Orchestrator:
         if isinstance(raw, str):
             raw = [raw]
         terms = list(raw or []) or terms_from_question(text, self._config.owner_name)
+
+        if terms:       # a named person in the face library answers first (deterministic)
+            from io_assistant.faces import query as fq
+            seen = fq.answer(session, fq.FaceQuery("show", [t for t in terms if t])) if all(terms) else None
+            if seen is not None and seen.nodes:
+                card = gallery_from_nodes(session, seen.nodes, label=f"photos of {seen.label}")
+                return HandleResult("file", None, seen.text, cards=[gallery_card(card)],
+                                    intent_kind="gallery", shape="text")
 
         nodes, matched_all = media_nodes_for_terms(
             session, terms, owner_name=self._config.owner_name)

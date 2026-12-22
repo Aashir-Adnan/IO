@@ -801,7 +801,15 @@ def create_app(
                 with factory() as s:
                     n = file_index.forget(s, root)
                     s.commit()
+            fs = getattr(app.state, "faces", None)
+            if fs is not None:
+                fs.reconcile()        # the photos' faces went with them; drop their crops
             return FileForgetOut(forgotten=n)
+
+        # Offline face library (People view); routes live beside the file ones
+        from io_assistant.service import faces as _faces
+        _faces.register(app, factory, config, gate=app.state.turn_gate, file_gate=gate,
+                        start=engine is None)
 
         @app.post("/files/reindex", response_model=FileReindexOut)
         def files_reindex(body: FileReindexIn):
