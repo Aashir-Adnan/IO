@@ -166,3 +166,28 @@ def test_doc_glyph_and_ask_noun():
                " L.docGlyph('/a/x.pdf','doc'), L.docGlyph('/a/x.txt','doc'), L.docGlyph('/a/x.bin','file'),"
                " L.askNoun('image'), L.askNoun('doc'), L.askNoun('video')];")
     assert out == ["fileMd", "fileMd", "filePdf", "fileText", "file", "photo", None, "video"]
+
+
+def test_people_view_and_api_surface():
+    js = f"""
+    import * as p from {json.dumps((FRONTEND / 'views/people.js').as_uri())};
+    if (typeof p.mountPeople !== 'function') throw new Error('no mountPeople');
+    const line = p.progressLine;
+    const base = {{ enabled: true, photos: 10, analysed: 4, current: 'a.jpg', paused: false,
+                   models: {{ download: {{ done: 5, total: 10, error: null }} }} }};
+    if (line({{ enabled: false }}) !== '') throw new Error('off shows nothing');
+    if (!line({{ ...base, state: 'downloading' }}).includes('50%')) throw new Error('download pct');
+    if (!line({{ ...base, state: 'running' }}).includes('4 of 10')) throw new Error('running');
+    if (!line({{ ...base, state: 'waiting' }}).startsWith('Waiting while you chat')) throw new Error('waiting');
+    if (!line({{ ...base, state: 'paused' }}).startsWith('Paused')) throw new Error('paused');
+    if (!line({{ ...base, state: 'idle', analysed: 10 }}).startsWith('Up to date')) throw new Error('idle');
+
+    import * as api from {json.dumps((FRONTEND / 'api.js').as_uri())};
+    const c = api.Api('');
+    for (const m of ['facesStatus','facesEnable','facesPause','facesFolderAdd','facesFolderRemove',
+                     'facesPeople','facesCluster','facesName','facesMerge','facesHide',
+                     'facesReject','facesDeleteAll'])
+      if (typeof c[m] !== 'function') throw new Error('missing api.' + m);
+    console.log('ok');
+    """
+    assert _run(js) == "ok"

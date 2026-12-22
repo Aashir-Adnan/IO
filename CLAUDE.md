@@ -22,7 +22,7 @@ to a non-local host is a bug.
   in that area.
 - `.claude/rules/` — ENFORCED. local-first, llm-boundaries, test-discipline, session-per-task, discuss-first,
   migrations, resource-budget. These override default behavior.
-- `.claude/skills/` — add-entity-type, add-query-capability, add-widget, frontend, run-local,
+- `.claude/skills/` — add-entity-type, add-query-capability, add-widget, frontend, run-local, people-faces,
   cut-release (installers + GitHub Releases; knowledge in `knowledge/packaging.md`).
 - `.claude/state/` — backlog.md, completed.md, session.md. Update session.md when
   you start something; move finished items from backlog.md to completed.md (dated,

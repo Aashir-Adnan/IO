@@ -8,8 +8,13 @@ export function Api(base = "") {
     const err = new Error(detail ? `${r.status} ${detail}` : `${r.status} ${r.statusText}`);
     err.status = r.status;
     err.detail = typeof detail === "string" ? detail : "";
+    err.data = detail && typeof detail === "object" ? detail : null;   // e.g. {candidates}
     throw err;
   };
+
+  const jsonOpts = (method, body) => ({
+    method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
 
   return {
     async health() { return j(await fetch(`${b}/health`)); },
@@ -174,6 +179,21 @@ export function Api(base = "") {
     async importUndo(id) { return j(await fetch(`${b}/import/${id}/undo`, { method: "POST" })); },
     async update(refresh = false) { return j(await fetch(`${b}/update${refresh ? "?refresh=1" : ""}`)); },
     async applyUpdate() { return j(await fetch(`${b}/update/apply`, { method: "POST" })); },
+
+    // People (offline face library)
+    async facesStatus() { return j(await fetch(`${b}/faces/status`)); },
+    async facesEnable(enabled) { return j(await fetch(`${b}/faces/enable`, jsonOpts("POST", { enabled }))); },
+    async facesPause(paused) { return j(await fetch(`${b}/faces/pause`, jsonOpts("POST", { paused }))); },
+    async facesDownload() { return j(await fetch(`${b}/faces/models/download`, { method: "POST" })); },
+    async facesFolderAdd(path) { return j(await fetch(`${b}/faces/folders`, jsonOpts("POST", { path }))); },
+    async facesFolderRemove(path) { return j(await fetch(`${b}/faces/folders`, jsonOpts("DELETE", { path }))); },
+    async facesPeople() { return j(await fetch(`${b}/faces/people`)); },
+    async facesCluster(id) { return j(await fetch(`${b}/faces/clusters/${id}`)); },
+    async facesName(id, body) { return j(await fetch(`${b}/faces/clusters/${id}/name`, jsonOpts("POST", body))); },
+    async facesMerge(id, into) { return j(await fetch(`${b}/faces/clusters/${id}/merge`, jsonOpts("POST", { into }))); },
+    async facesHide(id, hidden) { return j(await fetch(`${b}/faces/clusters/${id}/hide`, jsonOpts("POST", { hidden }))); },
+    async facesReject(faceId) { return j(await fetch(`${b}/faces/faces/${faceId}/reject`, { method: "POST" })); },
+    async facesDeleteAll() { return j(await fetch(`${b}/faces`, jsonOpts("DELETE", { confirm: true }))); },
 
     async filesStatus() { return j(await fetch(`${b}/files/status`)); },
     async fileContent(path) {
