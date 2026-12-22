@@ -28,16 +28,6 @@ def test_volume_scales_and_never_clips():
     assert np.max(np.abs(loud)) <= 1.0
 
 
-def test_pitch_changes_declared_rate_not_samples():
-    assert audio.pitch_ratio(0) == 1.0
-    assert audio.pitch_ratio(12) == pytest.approx(2.0)
-    assert audio.pitch_ratio(-12) == pytest.approx(0.5)
-    x = _tone(0.5)
-    y, rate = audio.from_wav(audio.to_wav(x, 22050, pitch_ratio=audio.pitch_ratio(2)))
-    assert rate == round(22050 * audio.pitch_ratio(2))
-    assert len(y) == len(x)               # samples untouched: the shift is a resample
-
-
 def test_assemble_inserts_gaps_as_silence():
     a, b = _tone(0.1), _tone(0.1)
     out = audio.assemble([a, b], 22050, [0.5])

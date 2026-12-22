@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import contextlib
 import importlib.util
 import threading
 import time
-from pathlib import Path
 
 from io_assistant.config import Config, VoiceConfig
-from io_assistant.speak import engines
-from io_assistant.speak.interface import SpeakError
-from io_assistant.speak.kokoro_assets import MODEL_FILES, KokoroAssets
-from io_assistant.speak.studio import KOKORO_VOICES, PIPER_CATALOG, SPECS, kokoro_voice_label
+from io_assistant.speak import engines, studio
+from io_assistant.speak.kokoro_assets import KokoroAssets
+from io_assistant.speak.studio import PREVIEW_MAX_CHARS, PRESETS, SAMPLE_TEXT, SPECS, VOICES
+
+NEEDS_DOWNLOAD = "Voice needs a one-time download"
 
 __all__ = ["VoiceModels", "VoiceUnavailable", "PreviewGate"]
 
@@ -22,7 +21,7 @@ class VoiceUnavailable(Exception):
 
 
 class VoiceModels:
-    """Lazily builds and caches Whisper + Piper for the service. A text-only
+    """Lazily builds and caches Whisper + Kokoro for the service. A text-only
     user never loads a model."""
 
     def __init__(self, config: Config):
@@ -30,7 +29,7 @@ class VoiceModels:
         self._transcriber = None
         self._speaker = None
         self._streamer = None
-        self._shared: dict = {}          # loaded Piper/Kokoro models, shared by every speaker
+        self._shared: dict = {}          # the loaded Kokoro model, shared by every speaker
         self._dl_lock = threading.Lock()
         self._dl: dict = {"state": "idle"}
 
@@ -55,43 +54,31 @@ class VoiceModels:
                 raise VoiceUnavailable(f"streaming speech-to-text unavailable: {e}") from e
         return self._streamer
 
-    def _ensure_voice_model(self, cfg: VoiceConfig | None = None) -> None:
-        """Download the configured Piper voice on first use if it's missing."""
-        cfg = cfg or self._config.voice
-        path = Path(cfg.voices_dir).expanduser() / f"{cfg.tts_voice}.onnx"
-        if path.exists():
-            return
-        from piper.download_voices import download_voice
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        download_voice(cfg.tts_voice, path.parent)
+    # -- speaking: Kokoro only --------------------------------------------------
+    def tts_ready(self) -> bool:
+        return KokoroAssets(self._config.voice.kokoro_dir).ready()
 
     def _build(self, cfg: VoiceConfig):
-        if cfg.engine == "piper":
-            self._ensure_voice_model(cfg)
-        sp = engines.build_speaker(cfg, self._shared)
-        prepare = getattr(sp.engine, "prepare", None)
-        if prepare:
-            prepare()                    # fail now, not mid-reply
-        return sp
+        if not KokoroAssets(cfg.kokoro_dir).ready():
+            raise VoiceUnavailable(NEEDS_DOWNLOAD)
+        return engines.build_speaker(cfg, self._shared)
 
     def speaker(self):
-        """The speaker every reply uses: the saved settings. If Kokoro is chosen
-        but not downloaded yet, the download starts and this reply uses Piper."""
+        """The speaker every reply uses: the saved settings. Raises
+        VoiceUnavailable("Voice needs a one-time download") until Kokoro is
+        downloaded; text replies never depend on it."""
         if self._speaker is None:
             try:
-                cfg = self._config.voice
-                if cfg.engine == "kokoro" and not KokoroAssets(cfg.kokoro_dir).ready(cfg.kokoro_model):
-                    self.start_kokoro_download(cfg.kokoro_model)
-                    return self._build(cfg.model_copy(update={"engine": "piper"}))
-                self._speaker = self._build(cfg)
+                self._speaker = self._build(self._config.voice)
+            except VoiceUnavailable:
+                raise
             except Exception as e:  # noqa: BLE001
                 raise VoiceUnavailable(f"text-to-speech unavailable: {e}") from e
         return self._speaker
 
     def reset_speaker(self) -> None:
         """Saved settings changed: the next reply builds a fresh speaker (the
-        loaded models stay)."""
+        loaded model stays)."""
         self._speaker = None
 
     def preview_speaker(self, overrides: dict):
@@ -99,32 +86,28 @@ class VoiceModels:
         cfg = self._config.voice.model_copy(update=overrides)
         try:
             return self._build(cfg)
-        except SpeakError as e:
-            raise VoiceUnavailable(str(e)) from e
+        except VoiceUnavailable:
+            raise
         except Exception as e:  # noqa: BLE001
             raise VoiceUnavailable(f"text-to-speech unavailable: {e}") from e
 
     # -- Kokoro first-use download (background thread, polled by the UI) ------
     def kokoro_status(self) -> dict:
-        cfg = self._config.voice
-        assets = KokoroAssets(cfg.kokoro_dir)
-        ready = {m: assets.ready(m) for m in MODEL_FILES}
+        assets = KokoroAssets(self._config.voice.kokoro_dir)
+        ready = assets.ready()
         with self._dl_lock:
             dl = dict(self._dl)
-        if dl["state"] == "idle":
-            dl["state"] = "ready" if ready.get(cfg.kokoro_model) else "missing"
-        elif dl["state"] == "done":
-            dl["state"] = "ready"
-        return {**dl, "ready": ready,
-                "size_mb": {m: round(assets.total_bytes(m) / 1e6) for m in MODEL_FILES}}
+        if dl["state"] in ("idle", "done"):
+            dl["state"] = "ready" if ready else "missing"
+        return {**dl, "ready": ready, "size_mb": round(assets.total_bytes() / 1e6)}
 
-    def start_kokoro_download(self, model: str) -> dict:
+    def start_kokoro_download(self) -> dict:
         assets = KokoroAssets(self._config.voice.kokoro_dir)
         with self._dl_lock:
-            if self._dl["state"] == "downloading" or assets.ready(model):
-                return dict(self._dl)
-            self._dl = {"state": "downloading", "done": 0, "total": assets.missing_bytes(model),
-                        "file": "", "error": None, "model": model}
+            if self._dl["state"] == "downloading" or assets.ready():
+                return self.kokoro_status() if assets.ready() else dict(self._dl)
+            self._dl = {"state": "downloading", "done": 0, "total": assets.missing_bytes(),
+                        "file": "", "error": None}
 
         def progress(done, total, name):
             with self._dl_lock:
@@ -132,7 +115,7 @@ class VoiceModels:
 
         def run():
             try:
-                assets.download(model, progress)
+                assets.download(progress)
                 end = {"state": "done", "error": None}
             except Exception as e:  # noqa: BLE001
                 end = {"state": "error", "error": str(e)}
@@ -143,43 +126,33 @@ class VoiceModels:
         return self.kokoro_status()
 
     # -- the studio's view of the world ---------------------------------------
-    def piper_voices(self) -> list[dict]:
-        d = Path(self._config.voice.voices_dir).expanduser()
-        have = {p.stem for p in d.glob("*.onnx")} if d.exists() else set()
-        names = list(dict.fromkeys([*sorted(have), *PIPER_CATALOG]))
-        return [{"id": n, "installed": n in have} for n in names]
-
     def studio_state(self) -> dict:
-        from io_assistant.speak import studio
-
         v = self._config.voice
         return {
             "settings": {s.key: getattr(v, s.key) for s in SPECS},
             "specs": studio.describe(),
-            "piper_voices": self.piper_voices(),
-            "kokoro_voices": [{"id": x, "label": kokoro_voice_label(x)} for x in KOKORO_VOICES],
+            "voices": [{"id": x.id, "name": x.name, "blurb": x.blurb, "gender": x.gender,
+                        "accent": x.accent} for x in VOICES],
+            "presets": [{"name": n, "text": t} for n, t in PRESETS],
+            "sample_text": SAMPLE_TEXT,
+            "max_chars": PREVIEW_MAX_CHARS,
             "kokoro": self.kokoro_status(),
-            "active": {"engine": v.engine,
-                       "voice": v.kokoro_voice if v.engine == "kokoro" else v.tts_voice},
+            "active": {"voice": v.kokoro_voice,
+                       "name": next(x.name for x in VOICES if x.id == v.kokoro_voice)},
         }
 
     def health(self) -> dict:
         whisper = importlib.util.find_spec("faster_whisper") is not None
-        voice_path = self._config.voice.resolved_voice_path
-        piper = (
-            importlib.util.find_spec("piper") is not None
-        ) and voice_path.exists()
+        tts = self.tts_ready()
         reason = None
         if not whisper:
             reason = "faster-whisper not installed"
-        elif not piper:
-            reason = f"Piper voice model missing: {voice_path}"
         return {
             "whisper": whisper,
-            "piper": piper,
-            "voice": self._config.voice.tts_voice,
-            "engine": self._config.voice.engine,
+            "tts": tts,
+            "voice": self._config.voice.kokoro_voice,
             "reason": reason,
+            "tts_note": None if tts else NEEDS_DOWNLOAD,
         }
 
 
@@ -195,8 +168,8 @@ class PreviewGate:
         self._lock = threading.Lock()
         self._running = threading.Lock()
 
-    @contextlib.contextmanager
-    def slot(self):
+    def acquire(self):
+        """Take the slot (or raise Busy); returns the function that frees it."""
         now = self._clock()
         with self._lock:
             self._stamps = [t for t in self._stamps if now - t < 60]
@@ -205,7 +178,4 @@ class PreviewGate:
             if not self._running.acquire(blocking=False):
                 raise PreviewGate.Busy("The last preview is still being made.")
             self._stamps.append(now)
-        try:
-            yield
-        finally:
-            self._running.release()
+        return self._running.release

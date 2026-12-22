@@ -187,7 +187,7 @@ export function Settings(el, scrim, ctx) {
             <span>Speak replies aloud</span>
             <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
           </label>
-          ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Voice model downloads on first use.")}</p>`}
+          ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Speech input isn't ready.")}</p>`}
           <div class="settings-voice-studio"></div>
         </section>
         <section class="settings-sec">

@@ -119,18 +119,27 @@ def _check_whisper(config: Config) -> Check:
     )
 
 
-def _check_piper(config: Config) -> Check:
-    have_engine = (
-        importlib.util.find_spec("piper") is not None
-        or config.voice.piper_bin
-        or shutil.which("piper")
-    )
-    if not have_engine:
-        return Check("Piper", False, "piper-tts not installed and no `piper` binary")
-    voice = config.voice.resolved_voice_path
-    if not voice.exists():
-        return Check("Piper", False, f"voice model missing: {voice}")
-    return Check("Piper", True, f"{config.voice.tts_voice}")
+def fetch_voice(config: Config) -> str:
+    """Download the Kokoro voice now (what the installers' voice step runs)."""
+    from io_assistant.speak.kokoro_assets import KokoroAssets
+
+    assets = KokoroAssets(config.voice.kokoro_dir)
+    if assets.ready():
+        return "Voice already downloaded."
+    assets.download(lambda done, total, name: None)
+    return "Voice ready." if assets.ready() else "Voice download did not complete."
+
+
+def _check_voice(config: Config) -> Check:
+    if importlib.util.find_spec("kokoro_onnx") is None:
+        return Check("Voice (Kokoro)", False, "kokoro-onnx not installed")
+    from io_assistant.speak.kokoro_assets import KokoroAssets
+
+    assets = KokoroAssets(config.voice.kokoro_dir)
+    if not assets.ready():
+        return Check("Voice (Kokoro)", False,
+                     f"not downloaded yet (~{round(assets.total_bytes() / 1e6)} MB; Settings → Voice has the button)")
+    return Check("Voice (Kokoro)", True, config.voice.kokoro_voice)
 
 
 def _check_vram(config: Config) -> Check:
@@ -158,7 +167,7 @@ _CHECKS = (
     _check_backend,
     _check_embeddings,
     _check_whisper,
-    _check_piper,
+    _check_voice,
     _check_vram,
 )
 

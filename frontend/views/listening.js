@@ -54,13 +54,14 @@ export async function mount(root, ctx) {
     try {
       const reply = await ctx.api.sendVoice(blob, {
         conversationId: ctx.store.get().conversationId,
-        speak: ctx.store.get().autoSpeak !== "never",
+        speak: ctx.store.get().autoSpeak !== "never" ? "stream" : false,
       });
       ctx.store.set({ conversationId: reply.conversation_id });
       const conv = await import("./conversation.js");
       if (reply.transcript) conv.appendUserLine(ctx, reply.transcript);
       ctx.onTurn && ctx.onTurn({ ...reply, type: "answer" });
-      if (reply.audio_b64 && ctx.store.get().autoSpeak !== "never") ctx.speak(reply.audio_b64);
+      if (reply.stream_audio && ctx.store.get().autoSpeak !== "never") ctx.speakStream(reply.text);
+      else if (reply.audio_b64 && ctx.store.get().autoSpeak !== "never") ctx.speak(reply.audio_b64);
     } catch (e) {
       ctx.goto("standby");
     }

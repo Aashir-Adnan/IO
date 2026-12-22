@@ -34,8 +34,9 @@ machine. It only goes online for features you turn on.
 - **Computer access.** IO can search and read files to answer a task. It asks
   once per folder before changing anything, and `io agent-undo` reverses its
   changes.
-- **Voice.** Speech-to-text with faster-whisper and text-to-speech with Piper,
-  both local.
+- **Voice.** Speech-to-text with faster-whisper and text-to-speech with Kokoro
+  (four voices, speed and volume in Settings → Voice), both local. The voice is
+  a one-time ~330 MB download; until then IO answers in text.
 - **Optional:** web answers through your own SearXNG, memory sync through your
   own Google Drive or a folder, and an Android app (`phone/`).
 
@@ -177,7 +178,7 @@ environment or a `.env` file, never in the config. Where the files are:
 ## Troubleshooting
 
 Start with `io doctor`. It checks Postgres, pgvector, the model, embeddings,
-Whisper and Piper, and says what's missing:
+Whisper and the Kokoro voice, and says what's missing:
 
 - **Source checkout:** `./dev.sh doctor` or `.\dev.ps1 doctor`
 - **Linux install:** `cd ~/.local/share/io-app && .venv/bin/io doctor`

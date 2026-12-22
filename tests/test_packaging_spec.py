@@ -24,7 +24,7 @@ def test_spec_bundles_voice():
     ns = runpy.run_path(str(ROOT / "packaging" / "io.spec"),
                         run_name="__spec_probe__")
     ex = set(ns["EXCLUDES"])
-    for mod in ("webrtcvad", "sounddevice", "faster_whisper", "piper",
+    for mod in ("webrtcvad", "sounddevice", "faster_whisper", "kokoro_onnx",
                 "ctranslate2", "onnxruntime"):
         assert mod not in ex, f"{mod} is still excluded from the bundle"
     assert any("hooks" in p for p in ns["HOOKSPATH"])
