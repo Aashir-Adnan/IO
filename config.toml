@@ -16,23 +16,12 @@ host = "127.0.0.1"
 port = 8765
 
 [voice]
-# Settings → Voice (the voice studio) writes these to config.local.toml.
-engine = "piper"               # "piper" | "kokoro" (one-time ~180 MB download, see rules/local-first.md case 12)
-tts_voice = "en_US-hfc_female-medium"   # the Piper voice
-voices_dir = "~/.local/share/io/piper"
+# IO speaks with Kokoro (a one-time ~327 MB download, see rules/local-first.md
+# case 12). Settings → Voice writes these to config.local.toml.
 speak_in_app = false
-length_scale = 1.06            # Piper's baseline pacing; `speed` multiplies on top
-noise_scale = 0.667            # Piper expressiveness
-noise_w_scale = 0.85           # Piper rhythm variation
+kokoro_voice = "af_heart"      # af_heart | bf_emma
 speed = 1.0
-gap_sentence = 0.18            # seconds of silence after . ? !
-gap_clause = 0.12              # after , ; :
-pitch = 0.0                    # semitones
 volume = 1.0
-kokoro_voice = "af_heart"
-kokoro_voice_b = ""            # blend a second voice in ("" = none)
-kokoro_mix = 0.0
-kokoro_model = "fp16"          # "fp16" | "int8"
 kokoro_dir = "~/.local/share/io/kokoro"
 # stt_provider:
 #   "whisper"        local, batch — transcribes when you stop talking.
@@ -115,3 +104,19 @@ confidence_gate_threshold = 0.6
 # folder = ""                     # a directory instead of Drive (OneDrive/Dropbox ok)
 # client_id = ""
 # client_secret = ""
+
+[faces]
+# Offline face library (Library -> People). Off until you turn it on there and pick
+# folders; the switch and folders live in the database. Everything is local; the two
+# face models (~39 MB) download once from github.com/opencv/opencv_zoo on first enable
+# (see rules/local-first.md case 13). Thresholds are cosine similarities of SFace
+# embeddings, evaluated in .claude/knowledge/faces.md.
+models_dir = "~/.local/share/io/models/faces"
+crops_dir = "~/.local/share/io/faces"
+min_detect_score = 0.85
+min_face_px = 60
+min_sharpness = 15.0
+assign_threshold = 0.50
+merge_threshold = 0.60
+throttle = 1.0          # sleep this many x the time a photo took (about 50% CPU duty)
+threads = 0             # 0 = physical cores - 2

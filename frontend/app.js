@@ -11,6 +11,7 @@ import { mount as mountTasks } from "./views/tasks.js";
 import { mount as mountGalaxy } from "./views/galaxy.js";
 import { looksLikeExport } from "./imports.js";
 import { Settings } from "./components/settings.js";
+import { createSpeechPlayer } from "./speech.js";
 import { createTurns } from "./turns.js";
 import { leaveView, enterView } from "./motion.js";
 import { startTour, shouldStart } from "./tour.js";
@@ -49,6 +50,7 @@ const api = Api("");
 let ws;
 let currentAudio = null;
 let settings;
+const speech = createSpeechPlayer();
 
 function speak(audioB64) {
   if (!audioB64 || store.get().autoSpeak === "never") return;
@@ -59,7 +61,15 @@ function speak(audioB64) {
   currentAudio.play().catch(() => {});
   currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; };
 }
+// A reply spoken sentence by sentence: playback starts after the first one.
+// Before the one-time voice download the server says 409 and IO simply stays
+// silent; Settings → Voice shows the download.
+function speakStream(text) {
+  if (!text || store.get().autoSpeak === "never") return;
+  speech.play("/voice/speak", { text }).catch(() => {});
+}
 function stopAudio() {
+  speech.stop();
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 }
 
@@ -69,7 +79,7 @@ const turns = createTurns();
 const ctx = {
   store, api, turns,
   get ws() { return ws; },
-  speak, stopAudio,
+  speak, speakStream, stopAudio, speech,
   goto: (v) => {
     if (v === "galaxy" && store.get().view !== "galaxy") ctx._galaxyFrom = store.get().view;
     store.set({ view: v });
@@ -277,7 +287,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   try {
     const vh = await api.voiceHealth();
-    // whisper is enough — the Piper voice self-downloads on the first spoken reply
+    // whisper is enough for voice input; the spoken voice needs its one-time
+    // download (Settings → Voice) and replies stay text until then
     store.set({ voiceOk: !!vh.whisper, voiceReason: vh.reason || null });
   } catch { /* keep voiceOk false */ }
   try {

@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 
 from fastapi import FastAPI, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import func, select, text
 from fastapi.staticfiles import StaticFiles
 
@@ -50,7 +50,6 @@ from io_assistant.service.panels import (
     entity_panel, record_brief, records_list, standby_panel,
 )
 from io_assistant.service.voice import VoiceModels, VoiceUnavailable
-from io_assistant.speak.interface import SpeakError
 from io_assistant.service import ui_prefs
 from io_assistant.service.ui_prefs import UiPrefs
 from io_assistant.widgets.store import WidgetsDoc
@@ -189,12 +188,53 @@ def create_app(
         return _run(body)
 
     # ── Voice studio (Settings → Voice) ─────────────────────────────────────
-    from io_assistant.service.voice import PreviewGate
+    from io_assistant.service.voice import NEEDS_DOWNLOAD, PreviewGate
     from io_assistant.speak import studio as vstudio
-    from io_assistant.speak.kokoro_assets import MODEL_FILES as _KOKORO_MODELS
 
     app.state.preview_gate = PreviewGate()
-    _PREVIEW_MAX_CHARS = 700
+    # [voice] keys from before Kokoro became the only engine; saving drops them.
+    OBSOLETE_VOICE_KEYS = ("engine", "tts_voice", "voices_dir", "piper_bin", "length_scale", "noise_scale",
+                           "noise_w_scale", "gap_sentence", "gap_clause", "pitch", "kokoro_voice_b",
+                           "kokoro_mix", "kokoro_model")
+
+    def _speech_stream(speaker, text: str, release=None):
+        """NDJSON: one {"audio_b64"} line per chunk as it is synthesised (playback
+        can start after the first), then {"done": true, ...} — or {"error"} if it
+        fails midway. Every sentence of `text` is spoken; nothing is cut."""
+        import json as _json
+        import time as _time
+
+        from io_assistant.speak import audio as _audio
+
+        def gen():
+            t0 = _time.monotonic()
+            first, seconds, n = None, 0.0, 0
+            try:
+                for wav in speaker.stream(text):
+                    if first is None:
+                        first = _time.monotonic() - t0
+                    x, rate = _audio.from_wav(wav)
+                    seconds += len(x) / rate
+                    n += 1
+                    yield _json.dumps({"audio_b64": base64.b64encode(wav).decode("ascii")}) + "\n"
+                yield _json.dumps({"done": True, "chunks": n, "seconds": round(seconds, 2),
+                                   "synth_seconds": round(_time.monotonic() - t0, 2),
+                                   "first_audio_seconds": round(first or 0.0, 2)}) + "\n"
+            except Exception as e:  # noqa: BLE001
+                yield _json.dumps({"error": str(e)}) + "\n"
+            finally:
+                if release:
+                    release()
+
+        return StreamingResponse(gen(), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-store"})
+
+    def _speaker_or_http(make):
+        try:
+            return make()
+        except VoiceUnavailable as e:
+            raise HTTPException(status_code=409 if e.reason == NEEDS_DOWNLOAD else 503,
+                                detail=e.reason) from e
 
     @app.get("/voice/studio")
     def studio_state():
@@ -202,36 +242,35 @@ def create_app(
 
     @app.post("/voice/studio/preview")
     def studio_preview(body: dict):
-        import time as _time
-
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise HTTPException(status_code=400, detail="Type a line to hear first.")
-        if len(text) > _PREVIEW_MAX_CHARS:
-            raise HTTPException(status_code=400, detail=f"Keep the test line under {_PREVIEW_MAX_CHARS} characters.")
+        if len(text) > vstudio.PREVIEW_MAX_CHARS:
+            raise HTTPException(status_code=400, detail=(
+                f"That is {len(text)} characters; the test box takes up to {vstudio.PREVIEW_MAX_CHARS}. "
+                "Shorten it, because IO never cuts text off silently."))
         try:
             overrides = vstudio.validate(body.get("settings") or {})
         except vstudio.VoiceSettingsError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+        speaker = _speaker_or_http(lambda: app.state.voice.preview_speaker(overrides))
         try:
-            with app.state.preview_gate.slot():
-                t0 = _time.monotonic()
-                try:
-                    speaker = app.state.voice.preview_speaker(overrides)
-                    data = speaker.synthesize(text)
-                except VoiceUnavailable as e:
-                    raise HTTPException(status_code=409 if "isn't downloaded" in e.reason else 503,
-                                        detail=e.reason + (" Use Download to fetch it." if "isn't downloaded" in e.reason else "")) from e
-                except SpeakError as e:
-                    raise HTTPException(status_code=503, detail=str(e)) from e
-                took = _time.monotonic() - t0
+            release = app.state.preview_gate.acquire()
         except PreviewGate.Busy as e:
             raise HTTPException(status_code=429, detail=str(e)) from e
-        from io_assistant.speak import audio as _audio
+        return _speech_stream(speaker, text, release)
 
-        x, rate = _audio.from_wav(data)
-        return {"audio_b64": base64.b64encode(data).decode("ascii"),
-                "seconds": round(len(x) / rate, 2), "synth_seconds": round(took, 2)}
+    @app.post("/voice/speak")
+    def voice_speak(body: dict):
+        """Speak `text` (a reply) with the saved voice, streamed sentence by sentence."""
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise HTTPException(status_code=400, detail="Nothing to say.")
+        if len(text) > vstudio.REPLY_MAX_CHARS:
+            raise HTTPException(status_code=413, detail=(
+                f"That is {len(text)} characters, more than IO will read aloud in one go "
+                f"({vstudio.REPLY_MAX_CHARS})."))
+        return _speech_stream(_speaker_or_http(app.state.voice.speaker), text)
 
     @app.put("/voice/studio")
     def studio_save(body: dict):
@@ -241,18 +280,16 @@ def create_app(
             values = vstudio.validate(body.get("settings") or {})
         except vstudio.VoiceSettingsError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
-        _se.write_values(app.state.settings_path, {("voice", k): v for k, v in values.items()})
+        _se.write_values(app.state.settings_path, {("voice", k): v for k, v in values.items()},
+                         drop=[("voice", k) for k in OBSOLETE_VOICE_KEYS])
         for k, v in values.items():
             setattr(config.voice, k, v)          # replies use it from now on
         app.state.voice.reset_speaker()
         return app.state.voice.studio_state()
 
     @app.post("/voice/studio/kokoro/download")
-    def studio_kokoro_download(body: dict):
-        model = body.get("model", config.voice.kokoro_model)
-        if model not in _KOKORO_MODELS:
-            raise HTTPException(status_code=400, detail="model must be fp16 or int8")
-        return app.state.voice.start_kokoro_download(model)
+    def studio_kokoro_download():
+        return app.state.voice.start_kokoro_download()
 
     @app.get("/voice/health", response_model=VoiceHealthOut)
     def voice_health():
@@ -290,6 +327,10 @@ def create_app(
 
         data = turn.model_dump()
         data["audio_b64"] = audio_b64
+        # speak="stream": the client fetches the speech from /voice/speak so playback
+        # starts after the first sentence; no audio is built here.
+        data["stream_audio"] = (speak == "stream" and turn.kind not in ("error",)
+                                and app.state.voice.tts_ready())
         return VoiceOut(
             **data,
             transcript=tr.text,
@@ -819,7 +860,15 @@ def create_app(
                 with factory() as s:
                     n = file_index.forget(s, root)
                     s.commit()
+            fs = getattr(app.state, "faces", None)
+            if fs is not None:
+                fs.reconcile()        # the photos' faces went with them; drop their crops
             return FileForgetOut(forgotten=n)
+
+        # Offline face library (People view); routes live beside the file ones
+        from io_assistant.service import faces as _faces
+        _faces.register(app, factory, config, gate=app.state.turn_gate, file_gate=gate,
+                        start=engine is None)
 
         @app.post("/files/reindex", response_model=FileReindexOut)
         def files_reindex(body: FileReindexIn):

@@ -60,3 +60,12 @@ def test_inno_code_has_no_line_starting_with_a_char_literal():
 
     iss = (ROOT / "packaging" / "windows" / "io.iss").read_text().splitlines()
     assert [l for l in iss if re.match(r"\s*#\d", l)] == []
+
+
+def test_installers_offer_the_kokoro_voice_not_piper():
+    for rel in ("windows/downloads.txt", "windows/setup-deps.ps1", "linux/install.sh"):
+        text = (ROOT / "packaging" / rel).read_text()
+        assert "piper" not in text.lower(), rel
+        assert "Kokoro" in text and "--fetch-voice" in text or rel.endswith("downloads.txt"), rel
+    dl = (ROOT / "packaging" / "windows" / "downloads.txt").read_text()
+    assert "~327 MB" in dl and "Kokoro" in dl

@@ -61,6 +61,7 @@ class TurnResponse(BaseModel):
 
 
 class VoiceOut(TurnResponse):
+    stream_audio: bool = False      # speak="stream": fetch the speech from /voice/speak
     transcript: str = ""
     transcript_confidence: float | None = None
 
@@ -73,9 +74,10 @@ class HealthOut(BaseModel):
 
 class VoiceHealthOut(BaseModel):
     whisper: bool
-    piper: bool
+    tts: bool                       # the Kokoro voice is downloaded
     voice: str
     reason: str | None = None
+    tts_note: str | None = None     # why speech is unavailable, in one plain line
 
 
 class MessageOut(BaseModel):

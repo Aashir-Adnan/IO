@@ -279,9 +279,9 @@ What setup downloads (each step asks or tells you first):
   Ollama (if missing)     ollama.com or your distro (asks first)
   Local AI model           2.5 GB   ollama.com ($MODEL, asks first)
   Memory-search model     ~520 MB   huggingface.co (asks first)
-  Voice                    ~61 MB   huggingface.co (asks first)
+  Voice (Kokoro)          ~327 MB   huggingface.co (asks first)
 
-Total: about 4.5 GB of downloads, ~7 GB on disk."
+Total: about 4.8 GB of downloads, ~7.5 GB on disk."
 
 GPU_TXT=${GPU:-"none found (IO runs on the CPU; replies are slower)"}
 WARN=""
@@ -424,10 +424,10 @@ Otherwise it downloads the first time IO needs it." y; then
   ( cd "$PREFIX" && "$PREFIX/.venv/bin/io" doctor --fetch-embedder >/dev/null 2>&1 )
   [[ -d "$IO_DATA/models" ]] && ok "memory-search model ready" || warn "download failed; IO retries on first use"
 fi
-if ask "Voice" "Download IO's speaking voice now? (Piper en_US-hfc_female-medium, ~61 MB, huggingface.co)
-Otherwise it downloads the first time IO speaks." y; then
-  "$PREFIX/.venv/bin/python" -m piper.download_voices en_US-hfc_female-medium --data-dir "$IO_DATA/piper" >/dev/null 2>&1 \
-    && ok "voice ready" || warn "voice download failed; IO retries on first use"
+if ask "Voice" "Download IO's speaking voice now? (Kokoro, ~327 MB, huggingface.co)
+Otherwise IO answers in text until you press Download voice in Settings -> Voice." y; then
+  ( cd "$PREFIX" && "$PREFIX/.venv/bin/io" doctor --fetch-voice >/dev/null 2>&1 )
+  [[ -f "$IO_DATA/kokoro/model.onnx" ]] && ok "voice ready" || warn "voice download failed; Settings -> Voice has a Download button"
 fi
 
 step "Done"

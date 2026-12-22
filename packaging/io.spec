@@ -6,7 +6,7 @@ Output: dist/IO/IO.exe  (one-dir bundle)
 
 Bundles every feature — text, files, media gallery, and voice. Not bundled:
 PostgreSQL (the exe starts its own pgvector container via docker compose on
-launch) and the Whisper/Piper model files (download at first use to
+launch) and the Whisper/Kokoro model files (download at first use to
 ~/.local/share/io).
 """
 from pathlib import Path
@@ -28,6 +28,7 @@ DATAS = [
     ("io_assistant/db/migrations", "io_assistant/db/migrations"),
     ("io_assistant/prompts", "io_assistant/prompts"),
     ("assets/io-512.png", "assets"),
+    ("io_assistant/faces/licenses", "io_assistant/faces/licenses"),   # face-model licence texts
 ]
 # the signed phone APK + io-phone.json, when staged (packaging/stage_phone_apk.py)
 if (ROOT / "phone-app" / "io-phone.apk").is_file():
@@ -54,13 +55,16 @@ HIDDEN_IMPORTS = [
 _VOICE_HIDDEN = [
     "webrtcvad", "sounddevice", "pynput", "pynput.keyboard", "pynput.mouse",
     "faster_whisper", "ctranslate2", "onnxruntime", "av",
-    "piper", "piper.voice", "piper.phonemize_espeak",
     "kokoro_onnx", "espeakng_loader", "phonemizer",   # the Kokoro voice engine
 ]
 
 # built-in embedder (fastembed) — lets IO run without Ollama; model downloads on
 # first use into config.backend.models_dir.
 _EMBED_HIDDEN = ["fastembed", "tokenizers", "huggingface_hub"]
+
+# offline face library (People): OpenCV's YuNet detector + SFace recognizer. The
+# two ONNX models download on first enable (not bundled), see local-first.md case 13.
+_FACES_HIDDEN = ["cv2", "io_assistant.faces.engine"]
 
 EXCLUDES = ["reportlab", "pytest", "pyinstaller", "torch"]
 HOOKSPATH = [str(ROOT / "packaging" / "hooks")]
@@ -73,10 +77,10 @@ if __name__ != "__spec_probe__":
 
     _binaries = []
     _datas = [(str(ROOT / s), d) for s, d in DATAS]
-    _hidden = list(HIDDEN_IMPORTS) + list(_VOICE_HIDDEN) + list(_EMBED_HIDDEN)
-    for pkg in ("piper", "faster_whisper", "sounddevice", "_sounddevice_data",
+    _hidden = list(HIDDEN_IMPORTS) + list(_VOICE_HIDDEN) + list(_EMBED_HIDDEN) + list(_FACES_HIDDEN)
+    for pkg in ("faster_whisper", "sounddevice", "_sounddevice_data",
                 "ctranslate2", "onnxruntime", "av", "fastembed",
-                "kokoro_onnx", "espeakng_loader", "phonemizer"):
+                "kokoro_onnx", "espeakng_loader", "phonemizer", "cv2"):
         d, b, h = collect_all(pkg)
         _datas += d
         _binaries += b

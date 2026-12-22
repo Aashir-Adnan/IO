@@ -24,7 +24,19 @@ def test_spec_bundles_voice():
     ns = runpy.run_path(str(ROOT / "packaging" / "io.spec"),
                         run_name="__spec_probe__")
     ex = set(ns["EXCLUDES"])
-    for mod in ("webrtcvad", "sounddevice", "faster_whisper", "piper",
+    for mod in ("webrtcvad", "sounddevice", "faster_whisper", "kokoro_onnx",
                 "ctranslate2", "onnxruntime"):
         assert mod not in ex, f"{mod} is still excluded from the bundle"
     assert any("hooks" in p for p in ns["HOOKSPATH"])
+
+
+def test_spec_bundles_opencv_for_the_people_feature():
+    import tomllib
+    ns = runpy.run_path(str(ROOT / "packaging" / "io.spec"), run_name="__spec_probe__")
+    assert "cv2" not in set(ns["EXCLUDES"])
+    assert "cv2" in ns["_FACES_HIDDEN"]
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert any(d.startswith("opencv-python-headless") for d in deps)
+    assert "opencv-python-headless" in (ROOT / "uv.lock").read_text()
+    # the model licences travel with the bundle
+    assert ("io_assistant/faces/licenses", "io_assistant/faces/licenses") in ns["DATAS"]

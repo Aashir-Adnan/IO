@@ -162,8 +162,9 @@ def listen(passive: bool = typer.Option(None, help="hands-free VAD mode")) -> No
         print(f"io service not reachable at {base} — run `io serve` first.")
         raise typer.Exit(1)
     vh = client.voice_health()
-    if not (vh.get("whisper") and vh.get("piper")):
-        print(f"voice not ready: {vh.get('reason')}")
+    if not (vh.get("whisper") and vh.get("tts")):
+        print(f"voice not ready: {vh.get('reason') or vh.get('tts_note')}"
+              " (Settings → Voice has the one-time download)")
         raise typer.Exit(1)
     loop = VoiceLoop(config, client=client)
     use_passive = config.capture.passive if passive is None else passive
@@ -175,13 +176,18 @@ def doctor(
     fetch_embedder: bool = typer.Option(
         False, "--fetch-embedder",
         help="Download the built-in embedder model now (no Ollama needed)."),
+    fetch_voice: bool = typer.Option(
+        False, "--fetch-voice",
+        help="Download IO's speaking voice (Kokoro, ~330 MB) now."),
 ) -> None:
-    """Check the local stack (Postgres, pgvector, models, Whisper, Piper)."""
+    """Check the local stack (Postgres, pgvector, models, Whisper, the Kokoro voice)."""
     from io_assistant import doctor as d
 
     config = load_config()
     if fetch_embedder:
         print(d.fetch_embedder(config))
+    if fetch_voice:
+        print(d.fetch_voice(config))
     checks = d.run_checks(config)
     print(d.format_report(checks))
     raise typer.Exit(0 if all(c.ok for c in checks) else 1)
