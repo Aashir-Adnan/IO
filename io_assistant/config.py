@@ -54,13 +54,26 @@ class ServiceConfig(BaseModel):
     remote_host: str = ""
 
 class VoiceConfig(BaseModel):
-    tts_voice: str = "en_US-hfc_female-medium"
+    # Voice studio (Settings → Voice) writes these; ranges are checked in
+    # speak/studio.py. See .claude/knowledge/voice.md.
+    engine: str = "piper"          # "piper" | "kokoro"
+    tts_voice: str = "en_US-hfc_female-medium"   # the Piper voice
     voices_dir: str = "~/.local/share/io/piper"
     speak_in_app: bool = False
     piper_bin: str | None = None
-    length_scale: float = 1.06
-    noise_scale: float = 0.667
-    noise_w_scale: float = 0.85
+    length_scale: float = 1.06     # Piper's baseline pacing; `speed` multiplies on top
+    noise_scale: float = 0.667     # Piper expressiveness
+    noise_w_scale: float = 0.85    # Piper rhythm variation
+    speed: float = 1.0             # both engines
+    gap_sentence: float = 0.18     # seconds of silence after . ? !
+    gap_clause: float = 0.12       # after , ; :
+    pitch: float = 0.0             # semitones, by resampling (tempo preserved)
+    volume: float = 1.0            # gain
+    kokoro_voice: str = "af_heart"
+    kokoro_voice_b: str = ""       # second voice to blend in ("" = none)
+    kokoro_mix: float = 0.0        # 0 = all voice A, 1 = all voice B
+    kokoro_model: str = "fp16"     # "fp16" (163 MB) | "int8" (92 MB)
+    kokoro_dir: str = "~/.local/share/io/kokoro"
 
     # Speech-to-text mode:
     #   "whisper"        local, batch — transcribes when you stop talking.

@@ -18,12 +18,24 @@ host = "127.0.0.1"
 port = 8765
 
 [voice]
-tts_voice = "en_US-hfc_female-medium"
+# Settings → Voice (the voice studio) writes these to config.local.toml.
+engine = "piper"               # "piper" | "kokoro" (one-time ~180 MB download, see rules/local-first.md case 12)
+tts_voice = "en_US-hfc_female-medium"   # the Piper voice
 voices_dir = "~/.local/share/io/piper"
 speak_in_app = false
-length_scale = 1.06
-noise_scale = 0.667
-noise_w_scale = 0.85
+length_scale = 1.06            # Piper's baseline pacing; `speed` multiplies on top
+noise_scale = 0.667            # Piper expressiveness
+noise_w_scale = 0.85           # Piper rhythm variation
+speed = 1.0
+gap_sentence = 0.18            # seconds of silence after . ? !
+gap_clause = 0.12              # after , ; :
+pitch = 0.0                    # semitones
+volume = 1.0
+kokoro_voice = "af_heart"
+kokoro_voice_b = ""            # blend a second voice in ("" = none)
+kokoro_mix = 0.0
+kokoro_model = "fp16"          # "fp16" | "int8"
+kokoro_dir = "~/.local/share/io/kokoro"
 # stt_provider:
 #   "whisper"        local, batch — transcribes when you stop talking.
 #   "whisper-stream" local, real-time — a rolling faster-whisper loop. First
