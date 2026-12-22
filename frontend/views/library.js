@@ -1,6 +1,7 @@
 import { icon } from "../vendor/icons.js";
 import { WavRecorder } from "../vendor/recorder.js";
 import { Lightbox } from "../components/lightbox.js";
+import { mountPeople } from "./people.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -101,6 +102,7 @@ export function mount(root, ctx) {
     <section class="library">
       <nav class="lib-nav"></nav>
       <div class="lib-main">
+        <div class="lib-people" hidden></div>
         <div class="lib-crumb"></div>
         <div class="lib-body">
           <div class="lib-col">
@@ -130,6 +132,22 @@ export function mount(root, ctx) {
   let lview = localStorage.getItem("io.lib.view") || "grid";   // grid | list
   let lsize = localStorage.getItem("io.lib.size") || "md";     // sm | md | lg
   let indexTimer = null;
+  let mode = "files";                            // files | people
+  let peopleView = null;
+  const peopleHost = root.querySelector(".lib-people");
+  const crumbEl = root.querySelector(".lib-crumb");
+  const bodyEl = root.querySelector(".lib-body");
+
+  function setMode(next) {
+    mode = next;
+    const ppl = mode === "people";
+    peopleHost.hidden = !ppl;
+    crumbEl.hidden = ppl;
+    bodyEl.hidden = ppl;
+    if (ppl && !peopleView) peopleView = mountPeople(peopleHost, ctx);
+    else if (ppl) peopleView.refresh();
+    renderNav();
+  }
 
   async function loadRoots() {
     try { roots = (await ctx.api.files()).roots || []; } catch { roots = []; }
@@ -208,14 +226,18 @@ export function mount(root, ctx) {
       <div class="lib-nav-top">
         <button class="lib-nav-back" title="Back to chat">${icon("chatDots", { size: 18 })}</button>
       </div>
+      <button class="lib-nav-item lib-nav-people${mode === "people" ? " on" : ""}">
+        ${icon("usersThree", { size: 14 })}<span>People</span>
+      </button>
       <div class="lib-nav-group">FOLDERS</div>
       ${foldersHtml}
       ${treeHtml ? `<div class="lib-nav-tree">${treeHtml}</div>` : ""}
       <button class="lib-nav-pick">${icon("folderOpen", { size: 14 })} Choose folder…</button>
       ${filterHtml}`;
 
+    nav.querySelector(".lib-nav-people").onclick = () => setMode("people");
     nav.querySelectorAll(".lib-nav-open[data-path]").forEach((b) => {
-      b.onclick = () => openFolder(b.dataset.path);
+      b.onclick = () => { if (mode !== "files") setMode("files"); openFolder(b.dataset.path); };
     });
     nav.querySelectorAll(".lib-nav-forget[data-path]").forEach((b) => {
       b.onclick = async (e) => {
@@ -502,6 +524,7 @@ export function mount(root, ctx) {
 
   root._cleanup = () => {
     clearTimeout(indexTimer);
+    if (peopleView) peopleView.cleanup();
     if (rec) { try { rec.stop(); } catch { /* ignore */ } }
   };
 }
