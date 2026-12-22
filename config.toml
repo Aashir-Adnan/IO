@@ -122,3 +122,19 @@ confidence_gate_threshold = 0.6
 # folder = ""                     # a directory instead of Drive (OneDrive/Dropbox ok)
 # client_id = ""
 # client_secret = ""
+
+[faces]
+# Offline face library (Library -> People). Off until you turn it on there and pick
+# folders; the switch and folders live in the database. Everything is local; the two
+# face models (~39 MB) download once from github.com/opencv/opencv_zoo on first enable
+# (see rules/local-first.md case 13). Thresholds are cosine similarities of SFace
+# embeddings, evaluated in .claude/knowledge/faces.md.
+models_dir = "~/.local/share/io/models/faces"
+crops_dir = "~/.local/share/io/faces"
+min_detect_score = 0.85
+min_face_px = 60
+min_sharpness = 15.0
+assign_threshold = 0.50
+merge_threshold = 0.60
+throttle = 1.0          # sleep this many x the time a photo took (about 50% CPU duty)
+threads = 0             # 0 = physical cores - 2

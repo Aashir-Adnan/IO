@@ -35,6 +35,7 @@ dependencies = [
     "psutil>=7.2.2",
     "pywebview[qt]>=5.0 ; sys_platform == 'linux'",
     "kokoro-onnx>=0.6.1",
+    "opencv-python-headless>=4.10,<5",
 ]
 
 [project.scripts]

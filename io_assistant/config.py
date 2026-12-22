@@ -145,6 +145,28 @@ class FilesConfig(BaseModel):
     follow_symlinks: bool = False
     thumbs_dir: str = "~/.local/share/io/thumbs"
 
+class FacesConfig(BaseModel):
+    """Offline face library (people grouping). Off by default; the master
+    switch and the opted-in folders live in the database (toggled in the
+    People view), these are only tunables. Everything is local."""
+    models_dir: str = "~/.local/share/io/models/faces"
+    crops_dir: str = "~/.local/share/io/faces"
+    # quality filters: a junk face never reaches a cluster
+    min_detect_score: float = 0.85     # YuNet confidence
+    min_face_px: int = 60              # shorter side of the box, in source pixels
+    min_sharpness: float = 15.0        # variance of the Laplacian of the 112px aligned face
+    max_side: int = 1600               # photos are downscaled to this for detection
+    # clustering (cosine similarity of SFace embeddings; SFace's own same-person
+    # cut-off is 0.363). Evaluated in .claude/knowledge/faces.md.
+    assign_threshold: float = 0.50     # face -> nearest cluster centroid
+    merge_threshold: float = 0.60      # periodic centroid-to-centroid merge pass
+    merge_every: int = 60              # faces assigned between merge passes
+    min_group_faces: int = 2           # smaller groups sit under "other faces"
+    # resource budget: duty-cycle throttle and thread cap
+    throttle: float = 1.0              # sleep this many × the time a photo took
+    threads: int = 0                   # 0 = (physical cores - 2), at least 1
+
+
 class WebConfig(BaseModel):
     # Opt-in web-backed answers. Default engine is a self-hosted SearXNG in
     # IO's own Docker stack (localhost). A cloud provider is a deliberate
@@ -243,6 +265,7 @@ class Config(BaseModel):
     agent: AgentConfig = AgentConfig()
     importer: ImporterConfig = ImporterConfig()
     coding: CodingConfig = CodingConfig()
+    faces: FacesConfig = FacesConfig()
 
     @property
     def owner_name(self) -> str:

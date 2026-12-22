@@ -627,3 +627,93 @@ SYNCED_CLASSES = (
     Utterance, Person, Place, Item, Occasion, Record, Collection, Conversation, Message,
 )
 _install_sync_hooks(SYNCED_CLASSES, SyncTombstone)
+
+
+# ── offline face library (migration 0015) ───────────────────────────────────
+# Device-local, like embeddings and the file index: none of these tables is in
+# sync/codec.py, and nothing here is exported. Face embeddings are SFace's own
+# 128-d vectors — a separate model from the text embedder, so FACE_DIM is NOT
+# config.embedding_dim.
+FACE_DIM = 128
+
+
+class FaceSettings(Base):
+    """One row: the master switch."""
+    __tablename__ = "face_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class FaceFolder(Base):
+    """A registered folder the user opted in to face analysis."""
+    __tablename__ = "face_folders"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    path_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    enabled_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FaceCluster(Base):
+    """One person-in-photos group. `vec_sum` is the unnormalised sum of member
+    embeddings (centroid = vec_sum / |vec_sum|). Naming links it to `people`."""
+    __tablename__ = "face_clusters"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    person_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("people.id", ondelete="SET NULL"), nullable=True)
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    n_faces: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    vec_sum = mapped_column(Vector(FACE_DIM), nullable=False)
+    cover_face_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class FaceFile(Base):
+    """Ledger of analysed photos: unchanged content_hash ⇒ never re-analysed."""
+    __tablename__ = "face_files"
+
+    file_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("file_nodes.id", ondelete="CASCADE"), primary_key=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    n_faces: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    analysed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Face(Base):
+    __tablename__ = "faces"
+    __table_args__ = (Index("ix_faces_file_id", "file_id"), Index("ix_faces_cluster_id", "cluster_id"))
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    file_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("file_nodes.id", ondelete="CASCADE"), nullable=False)
+    x: Mapped[int] = mapped_column(Integer, nullable=False)
+    y: Mapped[int] = mapped_column(Integer, nullable=False)
+    w: Mapped[int] = mapped_column(Integer, nullable=False)
+    h: Mapped[int] = mapped_column(Integer, nullable=False)
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+    sharpness: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    embedding = mapped_column(Vector(FACE_DIM), nullable=False)
+    crop_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cluster_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("face_clusters.id", ondelete="SET NULL"), nullable=True)
+    # user moved it here: automatic passes never move it again
+    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FaceExclusion(Base):
+    """Cannot-link: "this face is not that person" — never assigned (or merged)
+    into `cluster_id` again."""
+    __tablename__ = "face_exclusions"
+
+    face_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("faces.id", ondelete="CASCADE"), primary_key=True)
+    cluster_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("face_clusters.id", ondelete="CASCADE"), primary_key=True)
