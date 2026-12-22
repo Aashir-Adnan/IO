@@ -189,9 +189,9 @@ if ($Extras) {
   Info "memory-search model nomic-embed-text v1.5 (~520 MB, huggingface.co)"
   & $IoExe doctor --fetch-embedder *> $null
   if (Test-Path (Join-Path $IoData "models")) { Ok "memory-search model ready" } else { Warn "download failed; IO retries on first use" }
-  Info "voice en_US-hfc_female-medium (~61 MB, huggingface.co)"
-  & $Py -m piper.download_voices en_US-hfc_female-medium --data-dir (Join-Path $IoData "piper") *> $null
-  if ($LASTEXITCODE -eq 0) { Ok "voice ready" } else { Warn "voice download failed; IO retries on first use" }
+  Info "IO's voice, Kokoro (~327 MB, huggingface.co)"
+  & $IoExe doctor --fetch-voice *> $null
+  if (Test-Path (Join-Path $IoData "kokoro\model.onnx")) { Ok "voice ready" } else { Warn "voice download failed; Settings -> Voice has a Download button" }
 }
 
 Step "Done"

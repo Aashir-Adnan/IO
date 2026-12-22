@@ -22,7 +22,7 @@ class ServiceClient:
         try:
             return self._http.get(f"{self._base}/voice/health", timeout=3).json()
         except Exception as e:
-            return {"whisper": False, "piper": False, "voice": "?", "reason": str(e)}
+            return {"whisper": False, "tts": False, "voice": "?", "reason": str(e)}
 
     def send_voice(
         self, wav_bytes: bytes, *, conversation_id: int | None = None, speak: bool = True

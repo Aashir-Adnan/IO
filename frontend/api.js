@@ -20,7 +20,7 @@ export function Api(base = "") {
     async health() { return j(await fetch(`${b}/health`)); },
     async voiceHealth() {
       try { return j(await fetch(`${b}/voice/health`)); }
-      catch (e) { return { whisper: false, piper: false, voice: "?", reason: String(e) }; }
+      catch (e) { return { whisper: false, tts: false, voice: "?", reason: String(e) }; }
     },
     async standby() { return j(await fetch(`${b}/standby`)); },
     async sendText({ text, conversationId, confirmToken }) {
@@ -36,7 +36,8 @@ export function Api(base = "") {
     async sendVoice(wavBlob, { conversationId, speak = true } = {}) {
       const fd = new FormData();
       fd.append("audio", wavBlob, "turn.wav");
-      fd.append("speak", speak ? "1" : "0");
+      // true: audio in the reply; "stream": the client fetches the speech from /voice/speak
+      fd.append("speak", speak === "stream" ? "stream" : speak ? "1" : "0");
       if (conversationId) fd.append("conversation_id", String(conversationId));
       return j(await fetch(`${b}/voice`, { method: "POST", body: fd }));
     },
@@ -141,20 +142,13 @@ export function Api(base = "") {
     async pairRotate() { return j(await fetch(`${b}/pair/rotate`, { method: "POST" })); },
     // Voice studio (Settings → Voice)
     async voiceStudio() { return j(await fetch(`${b}/voice/studio`)); },
-    async voiceStudioPreview(text, settings) {
-      return j(await fetch(`${b}/voice/studio/preview`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, settings }),
-      }));
-    },
     async voiceStudioSave(settings) {
       return j(await fetch(`${b}/voice/studio`, {
         method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings }),
       }));
     },
-    async kokoroDownload(model) {
-      return j(await fetch(`${b}/voice/studio/kokoro/download`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }),
-      }));
+    async kokoroDownload() {
+      return j(await fetch(`${b}/voice/studio/kokoro/download`, { method: "POST" }));
     },
     async settingsConfig() { return j(await fetch(`${b}/settings/config`)); },
     async saveSettingsConfig(changes) {

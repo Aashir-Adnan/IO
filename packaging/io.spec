@@ -6,7 +6,7 @@ Output: dist/IO/IO.exe  (one-dir bundle)
 
 Bundles every feature — text, files, media gallery, and voice. Not bundled:
 PostgreSQL (the exe starts its own pgvector container via docker compose on
-launch) and the Whisper/Piper model files (download at first use to
+launch) and the Whisper/Kokoro model files (download at first use to
 ~/.local/share/io).
 """
 from pathlib import Path
@@ -55,7 +55,6 @@ HIDDEN_IMPORTS = [
 _VOICE_HIDDEN = [
     "webrtcvad", "sounddevice", "pynput", "pynput.keyboard", "pynput.mouse",
     "faster_whisper", "ctranslate2", "onnxruntime", "av",
-    "piper", "piper.voice", "piper.phonemize_espeak",
     "kokoro_onnx", "espeakng_loader", "phonemizer",   # the Kokoro voice engine
 ]
 
@@ -79,7 +78,7 @@ if __name__ != "__spec_probe__":
     _binaries = []
     _datas = [(str(ROOT / s), d) for s, d in DATAS]
     _hidden = list(HIDDEN_IMPORTS) + list(_VOICE_HIDDEN) + list(_EMBED_HIDDEN) + list(_FACES_HIDDEN)
-    for pkg in ("piper", "faster_whisper", "sounddevice", "_sounddevice_data",
+    for pkg in ("faster_whisper", "sounddevice", "_sounddevice_data",
                 "ctranslate2", "onnxruntime", "av", "fastembed",
                 "kokoro_onnx", "espeakng_loader", "phonemizer", "cv2"):
         d, b, h = collect_all(pkg)

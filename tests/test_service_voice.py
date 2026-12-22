@@ -1,3 +1,4 @@
+import pytest
 import base64
 from pathlib import Path
 
@@ -56,7 +57,12 @@ class FakeVoice:
         return Engine()
 
     def health(self):
-        return {"whisper": True, "piper": True, "voice": "test", "reason": None}
+        return {"whisper": True, "tts": True, "voice": "test", "reason": None}
+
+    tts = True
+
+    def tts_ready(self):
+        return self.tts
 
 
 def _stub(monkeypatch):
@@ -87,6 +93,29 @@ def test_voice_turn_transcribes_answers_and_speaks(config, fake_backend, db, mon
     assert body["kind"] == "ack" and body["text"] == "Noted: buy milk."
     assert base64.b64decode(body["audio_b64"])[:4] == b"RIFF"
     assert db.query(m.Message).filter_by(source="voice").count() == 2
+
+
+@requires_db
+@pytest.mark.parametrize("ready", [True, False])
+def test_voice_turn_stream_mode_defers_speech_and_never_errors(config, fake_backend, db, monkeypatch, ready):
+    """speak="stream": no audio is built in the reply; the client fetches it from
+    /voice/speak. Before the Kokoro download the reply is plain text — no error."""
+    _stub(monkeypatch)
+    fake_backend.set_intent("store")
+    fake_backend.set_ack("Noted.")
+    from io_assistant.models_domain import ExtractionResult, ExtractedRecord
+    fake_backend.set_extraction(ExtractionResult(records=[
+        ExtractedRecord(kind="note", title="buy milk", confidence=0.9)]))
+    voice = FakeVoice()
+    voice.tts = ready
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    app = create_app(config, orchestrator=o, engine=db.get_bind(),
+                     conversations=ConversationStore(lambda: db), voice=voice)
+    with TestClient(app) as c:
+        r = c.post("/voice", files={"audio": ("a.wav", WAV.read_bytes(), "audio/wav")}, data={"speak": "stream"})
+    body = r.json()
+    assert r.status_code == 200 and body["text"] == "Noted: buy milk."
+    assert body["audio_b64"] is None and body["stream_audio"] is ready
 
 
 @requires_db

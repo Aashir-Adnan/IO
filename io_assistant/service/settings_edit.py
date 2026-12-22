@@ -119,9 +119,12 @@ def apply_changes(path: Path, changes: dict) -> dict:
     return write_values(path, {tuple(k.split(".", 1)): v for k, v in changes.items()})
 
 
-def write_values(path: Path, values: dict) -> dict:
-    """Merge already-validated {(section, name): value} into config.local.toml."""
+def write_values(path: Path, values: dict, drop: list | None = None) -> dict:
+    """Merge already-validated {(section, name): value} into config.local.toml,
+    first removing any (section, name) in `drop` (keys that no longer exist)."""
     data = read_local(path)
+    for sec, name in drop or []:
+        data.get(sec, {}).pop(name, None)
     for (sec, name), v in values.items():
         data.setdefault(sec, {})[name] = v
     text = _dump(data)
