@@ -25,7 +25,6 @@ def build_agent(config, session, backend, *, on_step=None):
     tools = FsTools(AccessGate(config.files), config.files, config.agent,
                     registered_keys=lambda: index.authorized_keys(session),
                     undo_root=undo_root)
-    model = (config.backend.instruct_model if config.backend.provider == "local"
-             else config.backend.anthropic_model)
+    model = config.backend.instruct_model
     return AgentLoop(backend, tools, config=config.agent, audit=AgentAudit(session),
                      on_step=on_step, model=model)

@@ -13,9 +13,7 @@ def test_loads_defaults(tmp_path):
         database_url = "postgresql+psycopg://u:p@localhost/db"
         embedding_dim = 768
         [backend]
-        provider = "local"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "llama3.2:3b"
@@ -27,7 +25,7 @@ def test_loads_defaults(tmp_path):
         confidence_gate_threshold = 0.6
     """)
     cfg = load_config(p)
-    assert cfg.backend.provider == "local"
+    assert not hasattr(cfg.backend, "provider")     # local is the only backend
     assert cfg.resolver.fuzzy_threshold == 92
     assert cfg.embedding_dim == 768
 
@@ -36,9 +34,7 @@ def test_light_profile_sets_instruct_model(tmp_path):
         database_url = "postgresql+psycopg://u:p@localhost/db"
         embedding_dim = 768
         [backend]
-        provider = "local"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "IGNORED"
@@ -53,14 +49,14 @@ def test_light_profile_sets_instruct_model(tmp_path):
     # light profile default: benchmarked 2026-12-12 on a 6 GB laptop GPU
     assert cfg.backend.instruct_model == "qwen3:4b-instruct-2507-q4_K_M"
 
-def test_invalid_provider_raises(tmp_path):
+@pytest.mark.parametrize("provider", ["anthropic", "hybrid", "banana"])
+def test_cloud_or_unknown_provider_fails_validation(tmp_path, provider):
     p = write_toml(tmp_path, """
         database_url = "x"
         embedding_dim = 768
         [backend]
-        provider = "banana"
+        provider = "PROVIDER"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "llama3.2:3b"
@@ -70,9 +66,29 @@ def test_invalid_provider_raises(tmp_path):
         fuzzy_threshold = 92
         vector_similarity_threshold = 0.85
         confidence_gate_threshold = 0.6
-    """)
-    with pytest.raises(ConfigError):
+    """.replace("PROVIDER", provider))
+    with pytest.raises(ConfigError, match="only runs local models"):
         load_config(p)
+
+
+def test_cloud_provider_in_local_override_fails_validation(tmp_path):
+    p = write_toml(tmp_path, _BASE)
+    (tmp_path / "config.local.toml").write_text('[backend]\nprovider = "hybrid"\n')
+    with pytest.raises(ConfigError, match="provider"):
+        load_config(p)
+
+
+def test_legacy_local_provider_and_model_keys_are_ignored_with_a_warning(tmp_path, monkeypatch):
+    import io_assistant.config as c
+    warned = []
+    monkeypatch.setattr(c._log, "warning", lambda msg, *a: warned.append(msg % a))
+    p = write_toml(tmp_path, _BASE.replace(
+        'profile = "light"',
+        'provider = "local"\n    profile = "light"\n    anthropic_model = "claude-haiku-4-5"'))
+    cfg = load_config(p)
+    assert not hasattr(cfg.backend, "anthropic_model")
+    assert len(warned) == 1
+    assert "backend.provider" in warned[0] and "backend.anthropic_model" in warned[0]
 
 def test_env_overrides_database_url(tmp_path, monkeypatch):
     monkeypatch.setenv("IO_DATABASE_URL", "postgresql+psycopg://env@localhost/envdb")
@@ -80,9 +96,7 @@ def test_env_overrides_database_url(tmp_path, monkeypatch):
         database_url = "postgresql+psycopg://file@localhost/filedb"
         embedding_dim = 768
         [backend]
-        provider = "local"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "llama3.2:3b"
@@ -101,9 +115,7 @@ def test_embedding_dim_must_match_orm(tmp_path):
         database_url = "postgresql+psycopg://u:p@localhost/db"
         embedding_dim = 512
         [backend]
-        provider = "local"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "llama3.2:3b"
@@ -122,9 +134,7 @@ def test_service_section_defaults(tmp_path):
         database_url = "postgresql+psycopg://u:p@localhost/db"
         embedding_dim = 768
         [backend]
-        provider = "local"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "llama3.2:3b"
@@ -144,9 +154,7 @@ def test_voice_and_capture_defaults(tmp_path):
         database_url = "postgresql+psycopg://u:p@localhost/db"
         embedding_dim = 768
         [backend]
-        provider = "local"
         profile = "light"
-        anthropic_model = "claude-haiku-4-5"
         ollama_url = "http://localhost:11434"
         ollama_keep_alive = "30s"
         instruct_model = "llama3.2:3b"
@@ -185,9 +193,7 @@ _BASE = """
     database_url = "postgresql+psycopg://u:p@localhost/db"
     embedding_dim = 768
     [backend]
-    provider = "local"
     profile = "light"
-    anthropic_model = "claude-haiku-4-5"
     ollama_url = "http://localhost:11434"
     ollama_keep_alive = "30s"
     instruct_model = "llama3.2:3b"
@@ -210,19 +216,19 @@ def test_local_override_is_deep_merged(tmp_path):
     p = write_toml(tmp_path, _BASE)
     (tmp_path / "config.local.toml").write_text(textwrap.dedent("""
         [backend]
-        provider = "anthropic"
+        profile = "quality"
         [updates]
         interval_h = 2
     """))
     cfg = load_config(p)
-    assert cfg.backend.provider == "anthropic"            # overridden
+    assert cfg.backend.profile == "quality"               # overridden
     assert cfg.backend.embed_model == "nomic-embed-text"  # sibling key kept
     assert cfg.resolver.fuzzy_threshold == 92             # other table untouched
     assert cfg.updates.interval_h == 2
 
 
 def test_missing_local_override_is_fine(tmp_path):
-    assert load_config(write_toml(tmp_path, _BASE)).backend.provider == "local"
+    assert load_config(write_toml(tmp_path, _BASE)).backend.profile == "light"
 
 
 def test_invalid_local_override_names_the_file(tmp_path):

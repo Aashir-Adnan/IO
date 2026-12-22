@@ -15,8 +15,7 @@ class ModelCallPreempted(Exception):
 
 class BackendParseError(Exception):
     """Raised by any backend when the model's extract output can't be parsed
-    into an ExtractionResult. Single shared class; re-exported by local.py and
-    anthropic_backend.py."""
+    into an ExtractionResult. Single shared class; re-exported by local.py."""
 
 
 def render_context(context: str | None) -> str:

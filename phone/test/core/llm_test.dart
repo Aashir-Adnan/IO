@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:io_phone/core/anthropic_client.dart';
+import 'package:io_phone/core/home_server.dart';
 import 'package:io_phone/core/llm.dart';
 import 'package:io_phone/core/plan.dart';
 
@@ -144,76 +144,97 @@ void main() {
     });
   });
 
-  group('AnthropicLlm', () {
-    AnthropicLlm llmWith(http.Client c, {String? key = 'sk-test'}) => AnthropicLlm(
-          client: AnthropicClient(http: c),
+  group('HomeLlm', () {
+    const home = HomeServer('http://100.64.0.2:8765', 'tok-1234567890abcdef');
+    HomeLlm llmWith(http.Client c, {HomeServer? server = home}) => HomeLlm(
+          http: c,
           prompts: DiskPrompts(),
-          apiKey: () async => key,
-          model: 'claude-haiku-4-5',
+          home: () async => server,
         );
 
-    Map<String, dynamic> reply(String text) => {
-          'content': [{'type': 'text', 'text': text}]
-        };
-
-    // Like the real API: UTF-8 bytes, no charset on the content-type.
-    http.Response ok(Map<String, dynamic> body) => http.Response.bytes(
-        utf8.encode(jsonEncode(body)), 200,
+    // Like the desktop: UTF-8 bytes, no charset on the content-type.
+    http.Response ok(String text) => http.Response.bytes(
+        utf8.encode(jsonEncode({'text': text})), 200,
         headers: {'content-type': 'application/json'});
 
-    test('decide sends the rendered prompt and parses the plan', () async {
-      late Map<String, dynamic> sent;
-      final llm = llmWith(MockClient((req) async {
-        expect(req.headers['x-api-key'], 'sk-test');
-        sent = jsonDecode(req.body) as Map<String, dynamic>;
-        return ok(reply(storeJson()));
+    test('decide posts the rendered prompt to the desktop and parses the plan', () async {
+      late http.Request req;
+      final llm = llmWith(MockClient((r) async {
+        req = r;
+        return ok(storeJson());
       }));
       final plan = await llm.decide('remind me to call mum tomorrow', now, context: 'user: hi');
       expect(plan.steps.single.kind, 'store');
-      final user = sent['messages'][0]['content'] as String;
+      expect(req.method, 'POST');
+      expect(req.url.toString(), 'http://100.64.0.2:8765/phone/complete');
+      expect(req.headers['authorization'], 'Bearer tok-1234567890abcdef');
+      final sent = jsonDecode(req.body) as Map<String, dynamic>;
+      final user = sent['user'] as String;
       expect(user, contains('Message: remind me to call mum tomorrow'));
       expect(user, contains('Recent conversation:\nuser: hi'));
       expect(user, contains('Now: ${now.toIso8601String()}'));
       expect(user, isNot(contains('{{')));
-      // the schema rides in the cached system block
-      final system = sent['system'] as List;
-      expect(system.single['cache_control'], {'type': 'ephemeral'});
-      expect(system.single['text'], contains('records: [{"kind"'));
+      expect(sent['system'], contains('records: [{"kind"'));
+      expect(sent['json'], isTrue);
+    });
+
+    test('nothing goes anywhere but the paired desktop', () async {
+      final hosts = <String>{};
+      final llm = llmWith(MockClient((r) async {
+        hosts.add(r.url.host);
+        return ok('Got it.');
+      }));
+      await llm.acknowledge('task: call mum');
+      await llm.phrase('what tasks?', const [], 'text');
+      expect(hosts, {'100.64.0.2'});
     });
 
     test('phrase embeds the rows as JSON and returns the text', () async {
-      late String user;
-      final llm = llmWith(MockClient((req) async {
-        user = (jsonDecode(req.body) as Map)['messages'][0]['content'] as String;
-        return ok(reply('You have one task.'));
+      late Map sent;
+      final llm = llmWith(MockClient((r) async {
+        sent = jsonDecode(r.body) as Map;
+        return ok('You have one task — call mum.');
       }));
       final out = await llm.phrase('what tasks?', [{'title': 'call mum', 'overdue': false}], 'text');
-      expect(out, 'You have one task.');
-      expect(user, contains('"title":"call mum"'));
-      expect(user, contains('Question:\nwhat tasks?'));
+      expect(out, 'You have one task — call mum.');
+      expect(sent['user'], contains('"title":"call mum"'));
+      expect(sent['user'], contains('Question:\nwhat tasks?'));
+      expect(sent['json'], isFalse);
     });
 
     test('plan returns the model JSON object', () async {
-      final llm = llmWith(MockClient((req) async => http.Response(
-          jsonEncode(reply('```json\n{"subqueries":[{"target_type":"record"}]}\n```')), 200)));
+      final llm = llmWith(MockClient((r) async =>
+          ok('```json\n{"subqueries":[{"target_type":"record"}]}\n```')));
       final raw = await llm.plan('what tasks?', now);
       expect(raw['subqueries'], isA<List>());
     });
 
     test('acknowledge returns one sentence', () async {
-      final llm = llmWith(MockClient(
-          (req) async => ok(reply('Got it — call mum tomorrow.'))));
+      final llm = llmWith(MockClient((r) async => ok('Got it — call mum tomorrow.')));
       expect(await llm.acknowledge('task: call mum'), 'Got it — call mum tomorrow.');
     });
 
-    test('no stored key raises a clear error before any request', () async {
-      final llm = llmWith(MockClient((req) async => fail('must not call')), key: null);
-      expect(() => llm.acknowledge('x'), throwsA(isA<MissingApiKey>()));
+    test('not paired raises a clear error before any request', () async {
+      final llm = llmWith(MockClient((r) async => fail('must not call')), server: null);
+      expect(() => llm.acknowledge('x'), throwsA(isA<NotPaired>()));
     });
 
-    test('an API failure surfaces as AnthropicApiError', () async {
-      final llm = llmWith(MockClient((req) async => http.Response('{}', 529)));
-      expect(() => llm.acknowledge('x'), throwsA(isA<AnthropicApiError>()));
+    test('a wrong token says so', () async {
+      final llm = llmWith(MockClient((r) async => http.Response('{}', 401)));
+      expect(() => llm.acknowledge('x'),
+          throwsA(isA<ModelUnavailable>().having((e) => e.message, 'message', contains('token'))));
+    });
+
+    test("the desktop's model being down says so", () async {
+      final llm = llmWith(MockClient((r) async => http.Response('{}', 503)));
+      expect(() => llm.acknowledge('x'),
+          throwsA(isA<ModelUnavailable>().having((e) => e.message, 'message', contains('model'))));
+    });
+
+    test('an unreachable desktop says so', () async {
+      final llm = llmWith(MockClient((r) async => throw http.ClientException('no route')));
+      expect(() => llm.acknowledge('x'),
+          throwsA(isA<ModelUnavailable>().having((e) => e.message, 'message', contains('reach'))));
     });
   });
 }

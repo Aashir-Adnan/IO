@@ -12,4 +12,4 @@ def test_health_ok(config, fake_backend):
     assert r.status_code == 200
     body = r.json()
     assert body["ok"] is True and body["database"] is True
-    assert body["backend_provider"] == config.backend.provider
+    assert body["backend_provider"] == "local"

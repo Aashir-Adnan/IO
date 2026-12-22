@@ -1,8 +1,8 @@
 """Agent tool specs — what the model is offered, and argument validation.
 
 The model proposes a call (name + args); `validate_args` checks it against the
-spec in Python before anything runs. Specs render to the JSON-schema shape both
-Ollama and Anthropic tool calling accept.
+spec in Python before anything runs. Specs render to the JSON-schema shape
+Ollama tool calling accepts.
 """
 from __future__ import annotations
 

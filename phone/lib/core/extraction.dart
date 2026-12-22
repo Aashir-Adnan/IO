@@ -1,4 +1,4 @@
-/// What one Anthropic "store" call returns — a port of the shapes in
+/// What one "store" model call returns — a port of the shapes in
 /// io_assistant/models_domain.py that persist.dart needs (extraction only;
 /// the decide/plan step shapes come with the chat-loop task).
 library;

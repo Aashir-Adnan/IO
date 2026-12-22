@@ -8,7 +8,6 @@ import 'sync_message.dart';
 class SettingsScreen extends StatelessWidget {
   final SecureStore store;
   final SyncState sync;
-  final VoidCallback onKeyRemoved;
 
   /// The optional desktop that answers web questions; hidden when null.
   final HomeServerStore? home;
@@ -17,26 +16,7 @@ class SettingsScreen extends StatelessWidget {
   /// Shows the first-run intro again; the tile is hidden when null.
   final VoidCallback? onReplayIntro;
   const SettingsScreen(
-      {super.key, required this.store, required this.sync, required this.onKeyRemoved,
-      this.home, this.homeCheck, this.onReplayIntro});
-
-  Future<void> _remove(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Remove API key?'),
-        content: const Text('IO will stop answering until you enter a key again. '
-            'Your memories stay on this device.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await store.clearApiKey();
-    onKeyRemoved();
-  }
+      {super.key, required this.store, required this.sync, this.home, this.homeCheck, this.onReplayIntro});
 
   @override
   Widget build(BuildContext context) {
@@ -44,18 +24,6 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         children: [
-          const ListTile(
-            leading: Icon(Icons.key),
-            title: Text('Anthropic API key saved'),
-            subtitle: Text('Kept in this phone\'s secure keystore.'),
-          ),
-          ListTile(
-            key: const Key('remove-key'),
-            leading: const Icon(Icons.delete_outline),
-            title: const Text('Remove key'),
-            onTap: () => _remove(context),
-          ),
-          const Divider(),
           _SyncSection(sync: sync),
           const Divider(),
           if (home != null) ...[

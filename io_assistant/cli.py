@@ -143,9 +143,8 @@ def run() -> None:
 
                 def release_model():
                     # IO is closing: free the GPU/RAM now, not after keep_alive
-                    if config.backend.provider != "anthropic":
-                        from io_assistant.backend.local import LocalBackend
-                        LocalBackend(config).release()
+                    from io_assistant.backend.local import LocalBackend
+                    LocalBackend(config).release()
 
                 stop_concurrently([stop_service, release_model], timeout=3.5)
 
@@ -398,9 +397,6 @@ def _files_ctx():
 def files_add(path: str, no_index: bool = typer.Option(False, "--no-index")):
     """Register a file or folder and index it."""
     config, engine, factory, gate, index, indexer, backend, embedder = _files_ctx()
-    if config.backend.provider != "local":
-        typer.echo("Note: file text will be sent to api.anthropic.com "
-                   "(backend.provider is not 'local').")
     from pathlib import Path
     try:
         with factory() as s:

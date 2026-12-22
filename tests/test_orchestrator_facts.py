@@ -106,7 +106,7 @@ def test_birthday_statement_routes_to_store(db, config, fake_backend, monkeypatc
 @requires_db
 def test_combined_mode_store_steps_are_validated_too(db, config, fake_backend,
                                                      monkeypatch):
-    config.backend.provider = "anthropic"          # auto -> combined
+    config.backend.decide = "combined"
     fake_backend.set_decide(Plan(steps=[Step(kind="store", extraction=ExtractionResult(
         records=[ExtractedRecord(kind="task", title="works at the library",
                                  status="open", confidence=0.9)]))]))

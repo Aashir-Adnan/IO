@@ -32,9 +32,6 @@ class Field:
 EDITABLE: tuple[Field, ...] = (
     Field("ui.name", "Your name", "text", "You", "Used in greetings. Empty = your OS user name."),
     Field("ui.fullscreen", "Open fullscreen", "bool", "You"),
-    Field("backend.provider", "Model", "choice", "Intelligence",
-          "local = everything on this machine. anthropic / hybrid send requests to api.anthropic.com.",
-          ("local", "anthropic", "hybrid")),
     Field("backend.profile", "Local profile", "choice", "Intelligence",
           "quality uses a bigger model and can make the machine sluggish.", ("light", "quality")),
     Field("backend.embedder", "Memory search", "choice", "Intelligence",

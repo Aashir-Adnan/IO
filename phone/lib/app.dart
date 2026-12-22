@@ -1,11 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'core/anthropic_client.dart';
 import 'core/secure_store.dart';
 import 'features/chat/chat_screen.dart';
 import 'features/chat/chat_state.dart';
-import 'features/onboarding/api_key_screen.dart';
 import 'features/onboarding/intro_screen.dart';
 import 'features/onboarding/intro_store.dart';
 import 'features/pair/pair_screen.dart';
@@ -20,7 +18,6 @@ import 'sync/sync_manager.dart';
 /// tests hand in fakes.
 class AppServices {
   final SecureStore secureStore;
-  final AnthropicClient client;
   final ChatState chat;
   final TasksState tasks;
   final SyncState sync;
@@ -28,14 +25,12 @@ class AppServices {
   final Future<String> Function()? homeCheck;
   final Future<void> Function() dispose;
   AppServices({
-    required this.secureStore, required this.client, required this.chat,
+    required this.secureStore, required this.chat,
     required this.tasks, required this.sync, required this.dispose,
     this.home, this.homeCheck,
   });
 
-  Future<bool> hasKey() async => (await secureStore.getApiKey())?.isNotEmpty ?? false;
-
-  /// The first-run intro flag, kept beside the key.
+  /// The first-run intro flag.
   IntroStore get intro => IntroStore(secureStore.kv);
 }
 
@@ -74,7 +69,6 @@ class _Root extends StatefulWidget {
 
 class _RootState extends State<_Root> {
   AppServices? _s;
-  bool? _hasKey;
   bool? _introSeen;
   String? _waitingLink;           // arrived before services were ready
   StreamSubscription<String>? _linkSub;
@@ -101,9 +95,8 @@ class _RootState extends State<_Root> {
 
   Future<void> _boot() async {
     final s = await widget.bootstrap();
-    final has = await s.hasKey();
     final seen = await s.intro.seen();
-    if (mounted) setState(() { _s = s; _hasKey = has; _introSeen = seen; });
+    if (mounted) setState(() { _s = s; _introSeen = seen; });
     final w = _waitingLink;
     if (w != null && mounted) {
       _waitingLink = null;
@@ -114,8 +107,7 @@ class _RootState extends State<_Root> {
   Future<void> _introDone() async {
     final s = _s!;
     await s.intro.markSeen();
-    final has = await s.hasKey();
-    if (mounted) setState(() { _introSeen = true; _hasKey = has; });
+    if (mounted) setState(() => _introSeen = true);
   }
 
   @override
@@ -128,24 +120,17 @@ class _RootState extends State<_Root> {
   @override
   Widget build(BuildContext context) {
     final s = _s;
-    if (s == null || _hasKey == null || _introSeen == null) return const BootScreen();
+    if (s == null || _introSeen == null) return const BootScreen();
     if (!_introSeen!) {
       return IntroScreen(
-        needsKey: !_hasKey!, store: s.secureStore, client: s.client, onDone: _introDone,
+        onDone: _introDone,
         onPair: s.home == null || s.homeCheck == null ? null : () => Navigator.of(context).push(
             MaterialPageRoute(builder: (ctx) => PairScreen(
                 home: s.home!, check: s.homeCheck!, onManual: () => Navigator.of(ctx).pop()))),
       );
     }
-    if (!_hasKey!) {
-      return ApiKeyScreen(
-        store: s.secureStore, client: s.client,
-        onDone: () => setState(() => _hasKey = true),
-      );
-    }
     return HomeScreen(
       services: s,
-      onKeyRemoved: () => setState(() => _hasKey = false),
       onReplayIntro: () => setState(() => _introSeen = false),
     );
   }
@@ -153,10 +138,8 @@ class _RootState extends State<_Root> {
 
 class HomeScreen extends StatefulWidget {
   final AppServices services;
-  final VoidCallback onKeyRemoved;
   final VoidCallback? onReplayIntro;
-  const HomeScreen(
-      {super.key, required this.services, required this.onKeyRemoved, this.onReplayIntro});
+  const HomeScreen({super.key, required this.services, this.onReplayIntro});
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -172,7 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ChatScreen(state: s.chat),
         TasksScreen(state: s.tasks),
         SettingsScreen(store: s.secureStore, sync: s.sync, home: s.home,
-            homeCheck: s.homeCheck, onKeyRemoved: widget.onKeyRemoved,
+            homeCheck: s.homeCheck,
             onReplayIntro: widget.onReplayIntro),
       ]),
       bottomNavigationBar: NavigationBar(

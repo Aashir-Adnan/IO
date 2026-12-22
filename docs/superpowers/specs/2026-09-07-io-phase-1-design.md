@@ -4,6 +4,10 @@
 **Status:** Approved for implementation planning
 **Phase:** 1 of N
 
+> **Update 2026-12-22:** the Anthropic and hybrid backends were removed. IO only
+> runs local models and never sends the user's data to a third-party AI; a
+> config with `backend.provider = "anthropic"` / `"hybrid"` fails validation.
+
 ---
 
 ## 1. Vision & scope
