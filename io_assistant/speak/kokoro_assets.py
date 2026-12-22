@@ -32,13 +32,11 @@ class Asset:
 MODEL_FILE = "onnx/model.onnx"             # fp32, the one shipped variant (see below)
 _VOICE_BYTES = 510 * 256 * 4
 
-# Only IO's four voices (speak/studio.py) are downloaded: ~2 MB instead of the
+# Only IO's two voices (speak/studio.py) are downloaded: ~1 MB instead of the
 # ~14.6 MB the full English set would take.
 VOICE_HASHES = {
     "af_heart": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
     "bf_emma": "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73",
-    "am_michael": "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1",
-    "am_fenrir": "c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43",
 }
 
 # Why fp32 (325 MB) and not the 163 MB fp16 or 92 MB int8 variants — measured on the dev CPU over

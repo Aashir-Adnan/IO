@@ -72,11 +72,11 @@ def _audio(resp):
     return np.concatenate(xs), ls
 
 
-def test_state_lists_four_voices_presets_and_status(client):
+def test_state_lists_two_voices_presets_and_status(client):
     c, *_ = client
     s = c.get("/voice/studio").json()
     assert {r["key"] for r in s["specs"]} == {"kokoro_voice", "speed", "volume"}
-    assert [v["id"] for v in s["voices"]] == list(VOICE_IDS) and len(s["voices"]) == 4
+    assert [v["id"] for v in s["voices"]] == list(VOICE_IDS) and len(s["voices"]) == 2
     assert s["settings"] == {"kokoro_voice": "af_heart", "speed": 1.0, "volume": 1.0}
     assert [p["name"] for p in s["presets"]] == [p[0] for p in PRESETS]
     assert len(s["sample_text"]) > 100
@@ -88,7 +88,7 @@ def test_state_lists_four_voices_presets_and_status(client):
 def test_preview_streams_every_sentence_with_unsaved_settings(client):
     c, app, tmp = client
     text = PRESETS[1][1]                                           # the long paragraph
-    r = c.post("/voice/studio/preview", json={"text": text, "settings": {"speed": 1.5, "kokoro_voice": "am_fenrir"}})
+    r = c.post("/voice/studio/preview", json={"text": text, "settings": {"speed": 1.5, "kokoro_voice": "bf_emma"}})
     assert r.status_code == 200
     fast, lines = _audio(r)
     assert len(lines) > 4                                          # several chunks, first one early
@@ -112,7 +112,7 @@ def test_every_preset_and_the_sample_reach_the_engine_whole(client, monkeypatch)
             r = c.post("/voice/studio/preview", json={"text": text, "settings": {"kokoro_voice": v, "speed": 0.7}})
             assert r.status_code == 200 and _lines(r)[-1]["done"]
         from io_assistant.speak.speech_text import prep_for_speech
-        per_voice = len(seen) // 4
+        per_voice = len(seen) // len(VOICE_IDS)
         words = lambda x: re.findall(r"[a-z0-9']+", x.lower())      # noqa: E731
         assert words(" ".join(seen[:per_voice])) == words(prep_for_speech(text)), name
 

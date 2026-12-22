@@ -68,4 +68,4 @@ def test_installers_offer_the_kokoro_voice_not_piper():
         assert "piper" not in text.lower(), rel
         assert "Kokoro" in text and "--fetch-voice" in text or rel.endswith("downloads.txt"), rel
     dl = (ROOT / "packaging" / "windows" / "downloads.txt").read_text()
-    assert "~330 MB" in dl and "Kokoro" in dl
+    assert "~327 MB" in dl and "Kokoro" in dl

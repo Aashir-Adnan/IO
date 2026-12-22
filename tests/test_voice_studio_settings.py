@@ -1,14 +1,15 @@
 """Server-side validation of the voice studio's settings (ranges in Python):
-one engine (Kokoro), four voices, speed and volume."""
+one engine (Kokoro), two voices, speed and volume."""
 import pytest
 
 from io_assistant.config import VoiceConfig
 from io_assistant.speak import studio
 
 
-def test_exactly_four_voices_two_female_two_male():
-    assert len(studio.VOICES) == 4
-    assert sorted(v.gender for v in studio.VOICES) == ["female", "female", "male", "male"]
+def test_exactly_two_voices_both_female():
+    assert len(studio.VOICES) == 2
+    assert [v.id for v in studio.VOICES] == ["af_heart", "bf_emma"]
+    assert all(v.gender == "female" for v in studio.VOICES)
     assert studio.VOICES[0].id == "af_heart"                     # IO's default voice
     assert all(v.name and v.blurb for v in studio.VOICES)
 
@@ -41,9 +42,9 @@ def test_numbers_out_of_range_or_wrong_type(key, bad):
         studio.validate({key: bad})
 
 
-def test_voice_must_be_one_of_the_four():
-    assert studio.validate({"kokoro_voice": "am_michael"}) == {"kokoro_voice": "am_michael"}
-    for bad in ("af_sky", "", "../x", None):
+def test_voice_must_be_one_of_the_two():
+    assert studio.validate({"kokoro_voice": "bf_emma"}) == {"kokoro_voice": "bf_emma"}
+    for bad in ("am_michael", "am_fenrir", "af_sky", "", "../x", None):
         with pytest.raises(studio.VoiceSettingsError):
             studio.validate({"kokoro_voice": bad})
 

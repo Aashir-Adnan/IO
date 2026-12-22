@@ -1,4 +1,4 @@
-// Voice studio (Settings → Voice): IO speaks with Kokoro. Pick one of four
+// Voice studio (Settings → Voice): IO speaks with Kokoro. Pick one of two
 // voices, set speed and volume, hear a sample or your own test line, then Save.
 // The server owns every range and rule (speak/studio.py); this renders what
 // /voice/studio describes.

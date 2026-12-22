@@ -2,7 +2,7 @@
 range, and validation. Python decides what is acceptable — the UI only renders
 `describe()` / the state built from this. Deterministic; no model.
 
-IO speaks with Kokoro. Four voices only (two women, two men), picked from
+IO speaks with Kokoro. Two voices only (both women), picked from
 Kokoro's English voices by the grades Kokoro's authors publish for each one
 (training-data quality and quantity) and by fit: calm, clear, quietly confident.
 Speed and volume are the only knobs."""
@@ -33,8 +33,6 @@ class Voice:
 VOICES: tuple[Voice, ...] = (
     Voice("af_heart", "Heart", "Warm and clear. IO's own voice.", "female", "US", "A"),
     Voice("bf_emma", "Emma", "Calm, crisp and composed.", "female", "UK", "B-"),
-    Voice("am_michael", "Michael", "Steady and neutral.", "male", "US", "C+"),
-    Voice("am_fenrir", "Fenrir", "Deeper and unhurried.", "male", "US", "C+"),
 )
 VOICE_IDS: tuple[str, ...] = tuple(v.id for v in VOICES)
 DEFAULT_VOICE = "af_heart"

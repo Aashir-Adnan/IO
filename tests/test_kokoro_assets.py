@@ -71,12 +71,12 @@ def test_already_downloaded_files_are_not_fetched_again(server, tmp_path):
 def test_real_manifest_is_pinned_complete_and_small():
     from io_assistant.speak.studio import VOICE_IDS
 
-    assert set(ka.VOICE_HASHES) == set(VOICE_IDS) and len(VOICE_IDS) == 4
+    assert set(ka.VOICE_HASHES) == set(VOICE_IDS) and len(VOICE_IDS) == 2
     assert all(len(h) == 64 for h in ka.VOICE_HASHES.values())
     assert ka.MODEL_FILE == "onnx/model.onnx"                  # fp32: fp16 emits NaN, int8 is too slow
     assert len(ka.REVISION) == 40                             # a commit, not "main"
     a = ka.KokoroAssets("/nonexistent")
-    assert 325e6 < a.total_bytes() < 335e6                    # 325 MB model + four voices, not 28
+    assert 326e6 < a.total_bytes() < 327e6                    # 325 MB model + two voices, not 28
 
 
 def test_a_stale_voice_bin_of_the_wrong_size_is_not_ready(server, tmp_path):

@@ -1,5 +1,5 @@
 """Real Kokoro model (opt-in: IO_VOICE_TESTS=1): the audio really says all of the
-text. Every preset line and the voice sample, for each of the four voices, is
+text. Every preset line and the voice sample, for each of the two voices, is
 synthesised and transcribed back with Whisper (tiny.en); the transcript must match
 the text and end with its last words. Downloads ~165 MB the first time unless
 IO_KOKORO_DIR points at an existing download (and Whisper tiny.en once)."""

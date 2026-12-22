@@ -17,7 +17,7 @@ Third-party software - only if missing, and only after you say yes:
 Models (you can tick these off and let IO fetch them on first use):
   - Local AI model ......... 2.5 GB    ollama.com (qwen3:4b-instruct-2507-q4_K_M)
   - Memory-search model .... ~520 MB   huggingface.co (nomic-embed-text v1.5)
-  - Voice (Kokoro) ......... ~330 MB   huggingface.co (onnx-community/Kokoro-82M-v1.0-ONNX).
+  - Voice (Kokoro) ......... ~327 MB   huggingface.co (onnx-community/Kokoro-82M-v1.0-ONNX).
     Until it is downloaded IO answers in text; Settings -> Voice has a button.
 
 Total: about 4.8 GB, ~7.5 GB on disk. Nothing about you is sent anywhere.

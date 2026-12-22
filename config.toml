@@ -18,10 +18,10 @@ host = "127.0.0.1"
 port = 8765
 
 [voice]
-# IO speaks with Kokoro (a one-time ~330 MB download, see rules/local-first.md
+# IO speaks with Kokoro (a one-time ~327 MB download, see rules/local-first.md
 # case 12). Settings → Voice writes these to config.local.toml.
 speak_in_app = false
-kokoro_voice = "af_heart"      # af_heart | bf_emma | am_michael | am_fenrir
+kokoro_voice = "af_heart"      # af_heart | bf_emma
 speed = 1.0
 volume = 1.0
 kokoro_dir = "~/.local/share/io/kokoro"

@@ -35,7 +35,7 @@ machine. It only goes online for features you turn on.
   once per folder before changing anything, and `io agent-undo` reverses its
   changes.
 - **Voice.** Speech-to-text with faster-whisper and text-to-speech with Kokoro
-  (four voices, speed and volume in Settings → Voice), both local. The voice is
+  (two voices, speed and volume in Settings → Voice), both local. The voice is
   a one-time ~330 MB download; until then IO answers in text.
 - **Optional:** web answers through your own SearXNG, memory sync through your
   own Google Drive or a folder, and an Android app (`phone/`).

@@ -189,7 +189,7 @@ if ($Extras) {
   Info "memory-search model nomic-embed-text v1.5 (~520 MB, huggingface.co)"
   & $IoExe doctor --fetch-embedder *> $null
   if (Test-Path (Join-Path $IoData "models")) { Ok "memory-search model ready" } else { Warn "download failed; IO retries on first use" }
-  Info "IO's voice, Kokoro (~330 MB, huggingface.co)"
+  Info "IO's voice, Kokoro (~327 MB, huggingface.co)"
   & $IoExe doctor --fetch-voice *> $null
   if (Test-Path (Join-Path $IoData "kokoro\model.onnx")) { Ok "voice ready" } else { Warn "voice download failed; Settings -> Voice has a Download button" }
 }
