@@ -56,7 +56,10 @@ function mountGmail(box, ctx) {
       <div class="upd-actions">
         ${m.canConnect ? `<button type="button" class="upd-btn primary" data-act="connect">${esc(m.connectLabel)}</button>` : ""}
         ${m.canDisconnect ? '<button type="button" class="upd-btn" data-act="disconnect">Disconnect Gmail</button>' : ""}
-      </div>`;
+      </div>
+      ${m.showGuide ? `<details class="drive-guide" open><summary>One-time setup (5 steps, free; the same client also serves Drive)</summary>
+        <ol class="drive-steps">${DRIVE_STEPS.map((x, i) => `<li><span class="drive-n">${i + 1}</span>
+          <div><b>${esc(x.title)}</b><span>${esc(x.body)}</span></div></li>`).join("")}</ol></details>` : ""}`;
     const on = (act, fn) => {
       const b = box.querySelector(`[data-act="${act}"]`);
       if (b) b.onclick = async () => {
@@ -305,14 +308,16 @@ export function Settings(el, scrim, ctx) {
   // Kinetic-type motion (motion.js): slides in, the heading cascades, the
   // sections rise; closing slides it back out.
   let seq = 0;
-  function open() {
+  function open(section) {
     seq++;
     el.getAnimations().forEach((a) => a.cancel());
+    if (typeof section === "string") tab = "settings";    // "gmail" | "drive": the Account & sync block
     render();
     el.hidden = false;
     scrim.hidden = false;
     el.classList.add("in");
     panelIn(el);
+    if (typeof section === "string") el.querySelector(`.settings-${section}`)?.scrollIntoView({ block: "center" });
   }
   function close() {
     if (unpair) { unpair(); unpair = null; }

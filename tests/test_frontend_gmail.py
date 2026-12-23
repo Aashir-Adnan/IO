@@ -55,3 +55,12 @@ def test_mail_gates_use_allow_and_dont_allow():
     js = (FRONTEND / "views" / "conversation.js").read_text()
     i_mail = js.index('frame.intent === "mail"')
     assert i_mail < js.index("choices.length >= 2")     # a numbered email body is not a choice list
+
+
+def test_expired_token_says_reconnect_not_connected():
+    m = _msg(_s(state="reconnect", reason="expired", needs_reconsent=True))
+    assert m["connectLabel"] == "Reconnect Gmail" and "expired or revoked" in m["text"]
+
+
+def test_not_set_up_shows_the_setup_guide():
+    assert _msg(_s(configured=False))["showGuide"] is True

@@ -97,7 +97,7 @@ const ctx = {
   goto: (v) => { nav.go(v); store.set({ view: v }); },
   back: () => { const r = nav.back(); if (r === "view") store.set({ view: nav.view }); return r; },
   home: () => ctx.goto(HOME),
-  openSettings: () => settings && settings.open(),
+  openSettings: (section) => settings && settings.open(section),
   showSettingsTab: (t) => settings && settings.show(t),
   closeSettings: () => settings && settings.close(),
   startTour: () => startTour(ctx),

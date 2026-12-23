@@ -31,6 +31,42 @@ function wireChecks(root, ctx) {
   });
 }
 
+// "Connect Gmail" / "Reconnect Drive files": shown under a reply that says the
+// feature is unavailable. Connects in place (browser sign-in), or, when there is
+// no Google OAuth client yet, opens the Settings place with the setup steps.
+function connectCard(card, ctx, el) {
+  const feat = card.feature;
+  const ic = feat === "gmail" ? "envelope" : "folder";
+  const lead = card.state === "reconnect" ? "warning" : ic;
+  el.innerHTML = `
+    <span class="cn-ico">${icon(lead, { size: 18 })}</span>
+    <span class="cn-t"><b>${escape(card.label)}</b><span class="cn-note"></span></span>
+    <button type="button" class="btn cn-go">${icon(card.act === "settings" ? "gear" : "arrowSquareOut", { size: 14 })}
+      <span>${card.act === "settings" ? "Open setup" : escape(card.state === "reconnect" ? "Reconnect" : "Connect")}</span></button>`;
+  const note = el.querySelector(".cn-note"), go = el.querySelector(".cn-go");
+  go.onclick = async () => {
+    if (card.act === "settings") { ctx.openSettings(feat); return; }
+    go.disabled = true;
+    note.textContent = "Finish signing in in your browser…";
+    try {
+      await (feat === "gmail" ? ctx.api.gmailConnect() : ctx.api.driveConnect());
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!el.isConnected) return;
+        const s = await (feat === "gmail" ? ctx.api.gmail() : ctx.api.drive());
+        if (s.connecting) continue;
+        if (s.error) { note.textContent = s.error; go.disabled = false; return; }
+        if (s.state ? s.state === "connected" : s.connected && !s.needs_reconsent) {
+          note.textContent = "Connected. Ask me again.";
+          el.querySelector(".cn-ico").innerHTML = icon("checkCircle", { size: 18 });
+          go.hidden = true;
+        } else { note.textContent = "Not connected yet."; go.disabled = false; }
+        return;
+      }
+    } catch { note.textContent = "Couldn't reach IO."; go.disabled = false; }
+  };
+}
+
 export function renderCard(card, ctx) {
   const el = document.createElement("div");
   el.className = "card card-" + card.type;
@@ -49,6 +85,7 @@ export function renderCard(card, ctx) {
     };
     return el;
   }
+  if (card.type === "connect") { connectCard(card, ctx, el); return el; }
   if (card.type === "coding") return codingCard(card, ctx, el);
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();

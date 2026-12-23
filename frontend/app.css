@@ -1523,6 +1523,13 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 360px; text-align: center;
   color: var(--ink-3); font: 400 var(--fs-sm)/1.6 var(--font-body);
 }
+.card-connect { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); }
+.cn-ico { color: var(--ink-2); display: inline-flex; }
+.cn-t { display: flex; flex-direction: column; gap: var(--sp-half); flex: 1; min-width: 0; }
+.cn-t b { font: 500 var(--fs-sm)/1.2 var(--font-heading); color: var(--ink); }
+.cn-note { font: 400 var(--fs-xs)/1.2 var(--font-body); color: var(--ink-3); }
+.cn-note:empty { display: none; }
+.cn-go { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .card-galaxy_theme { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-3); }
 .gt-t { display: flex; flex-direction: column; gap: var(--sp-half); flex: 1; min-width: 0; }
 .gt-t b { font: 500 var(--fs-sm)/1.2 var(--font-heading); color: var(--ink); }

@@ -254,9 +254,19 @@ class MailFilesCard(BaseModel):
     subject: str | None = None
 
 
+class ConnectCard(BaseModel):
+    """A feature is unavailable: one button to connect it (see connect.py)."""
+    type: Literal["connect"] = "connect"
+    feature: Literal["gmail", "drive"]
+    state: Literal["not_set_up", "not_connected", "reconnect"]
+    label: str
+    why: str = ""
+    act: Literal["connect", "settings"]
+
+
 Card = (
     RecordCard | TaskListCard | CollectionCard | SourcesCard | FilesCard
-    | GalleryCard | WebCard | GalaxyThemeCard | CodingCard | MailFilesCard
+    | GalleryCard | WebCard | GalaxyThemeCard | CodingCard | MailFilesCard | ConnectCard
 )
 
 

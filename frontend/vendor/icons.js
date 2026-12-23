@@ -2,6 +2,7 @@
 
 const PATHS = {
   user: "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"128\" cy=\"96\" r=\"44\"/><path d=\"M40,216c8-44,44-72,88-72s80,28,88,72\"/></g>",
+  envelope: "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"32\" y=\"56\" width=\"192\" height=\"144\" rx=\"8\"/><path d=\"M32,64l96,76,96-76\"/></g>",
   eyeSlash: "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M48,40L208,216\"/><path d=\"M154,154a40,40,0,0,1-52-56\"/><path d=\"M84,66C40,84,24,128,24,128s32,72,104,72a112,112,0,0,0,44-9M206,170c16-18,26-42,26-42s-32-72-104-72a110,110,0,0,0-20,2\"/></g>",
   pause: "<path d=\"M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z\"/>",
   waveform: "<path d=\"M56,96v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0ZM88,24a8,8,0,0,0-8,8V224a8,8,0,0,0,16,0V32A8,8,0,0,0,88,24Zm40,32a8,8,0,0,0-8,8V192a8,8,0,0,0,16,0V64A8,8,0,0,0,128,56Zm40,32a8,8,0,0,0-8,8v64a8,8,0,0,0,16,0V96A8,8,0,0,0,168,88Zm40-16a8,8,0,0,0-8,8v96a8,8,0,0,0,16,0V80A8,8,0,0,0,208,72Z\"/>",
