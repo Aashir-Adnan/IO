@@ -1,6 +1,5 @@
 import { icon } from "../vendor/icons.js";
 import { panelIn, panelOut } from "../motion.js";
-import { mountFolders } from "../views/library.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
 import { mountPair } from "./pair.js";
@@ -259,10 +258,6 @@ export function Settings(el, scrim, ctx) {
           <div class="settings-updates"></div>
         </section>
         <section class="settings-sec">
-          <div class="settings-sec-h">Folders IO can read</div>
-          <div class="settings-folders"></div>
-        </section>
-        <section class="settings-sec">
           <div class="settings-sec-h">Walkthrough</div>
           <p class="settings-note">A short tour of what IO can do.</p>
           <div class="upd-actions">
@@ -293,7 +288,6 @@ export function Settings(el, scrim, ctx) {
     mountVoiceStudio(el.querySelector(".settings-voice-studio"), ctx);
     mountVoiceTest(el.querySelector(".settings-voice-test"), ctx);
     mountWakeSettings(el.querySelector(".settings-wake"), ctx);
-    mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);
     mountDrive(el.querySelector(".settings-drive"), ctx);

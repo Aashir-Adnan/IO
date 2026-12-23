@@ -23,7 +23,6 @@ def test_library_view_and_api_exports():
     js = f"""
     import * as lib from {json.dumps((FRONTEND / 'views/library.js').as_uri())};
     if (typeof lib.mount !== 'function') throw new Error('no library.mount');
-    if (typeof lib.mountFolders !== 'function') throw new Error('no library.mountFolders');
 
     import * as card from {json.dumps((FRONTEND / 'components/card.js').as_uri())};
     if (typeof card.renderCard !== 'function') throw new Error('no renderCard');

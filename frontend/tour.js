@@ -27,7 +27,7 @@ export const STEPS = [
     body: "Used ChatGPT, Claude or Gemini? Drop their data export here. It’s read on this computer, and you check everything before it’s saved.",
     target: [".settings-import", "#settings"], panel: "import" },
   { id: "settings", title: "Settings",
-    body: "Voice, sync, updates and the folders IO can read are all here. You can replay this walkthrough from here too.",
+    body: "Voice, sync and updates are all here. You can replay this walkthrough from here too.",
     target: "#settings", panel: "settings" },
   { id: "phone", title: "Pair your phone",
     body: "IO has an Android app. Show the pairing QR here and scan it from the phone app, and your phone can reach this computer.",
