@@ -32,31 +32,28 @@ def test_unavailable():
     assert _view(None)["state"] == "error"
 
 
-def test_no_network_says_how_to_get_one():
+def test_no_network_says_to_install_tailscale():
     v = _view(_s(addresses=[]))
-    assert v["state"] == "none" and "Tailscale" in v["text"]
+    assert v["state"] == "none" and "Install Tailscale" in v["text"]
 
 
 def test_loopback_only_asks_before_exposing_and_defaults_to_tailscale():
     v = _view(_s())
-    assert v["state"] == "allow" and v["ip"] == TS["ip"]
-    assert "only listens on this computer" in v["text"] and "next time IO starts" in v["text"]
-    assert "tailnet" in v["note"]
+    assert v["state"] == "allow" and v["ip"] == TS["ip"] and v["text"] == "Phone access is off."
 
 
-def test_lan_choice_warns_about_wifi():
-    v = _view(_s(), LAN["ip"])
-    assert v["ip"] == LAN["ip"] and "Wi-Fi" in v["note"]
+def test_lan_choice_is_still_selectable():
+    assert _view(_s(), LAN["ip"])["ip"] == LAN["ip"]
 
 
 def test_allowed_but_not_restarted():
     v = _view(_s(pending_host=TS["ip"], needs_restart=True, token_set=True))
-    assert v["state"] == "restart" and "reopen IO" in v["text"]
+    assert v["state"] == "restart" and "Restart IO" in v["text"]
 
 
-def test_listening_is_ready_to_show_the_qr():
+def test_listening_is_ready_and_the_text_is_one_short_line():
     v = _view(_s(addresses=[{**TS, "listening": True}, LAN], token_set=True, loopback_only=False))
-    assert v["state"] == "ready"
+    assert v["state"] == "ready" and v["text"] == "Scan with your phone's camera."
 
 
 def test_phone_app_link_is_static_and_points_at_the_releases_page():
@@ -77,6 +74,7 @@ def test_phone_app_link_is_static_and_points_at_the_releases_page():
 def test_pair_panel_renders_the_link_and_readme_mentions_it():
     comp = (FRONTEND / "components" / "pair.js").read_text()
     assert "Get the phone app" in comp and "PHONE_APP_URL" in comp
+    assert "pairShow" in comp and "Show pairing QR" not in comp   # drawn on open, no click
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
     assert "https://github.com/Aashir-Adnan/IO/releases" in readme
     assert "android.apk" in readme and "doesn't download it" in readme

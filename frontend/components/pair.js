@@ -1,8 +1,8 @@
-// Settings → Pair phone. The QR (drawn server-side, inline SVG) appears only
-// on an explicit click and hides again once the phone gets through, after the
-// server's timeout, or when Settings closes. The token itself is never shown
-// as text. Returns a cleanup for Settings.close().
-import { pairView, PHONE_APP_URL, PHONE_APP_HINT } from "../pair.js";
+// Settings → Pair phone. Opening it draws the QR at once (server-side inline
+// SVG) when the phone can reach this computer; otherwise one line + the one
+// button that fixes it. The token is never shown. The QR hides when Settings
+// closes or the server's timeout passes. Returns a cleanup for Settings.close().
+import { pairView, PHONE_APP_URL, TAILSCALE_URL } from "../pair.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -10,11 +10,11 @@ function esc(s) {
 
 export function mountPair(box, ctx) {
   let status = null;
-  let chosen = null;
   let qr = null;           // { svg, url, expires_in } while shown
   let done = "";           // "paired" | "expired" after a showing
   let poll = null;
   let note = "";
+  let busy = false;
 
   const stopPoll = () => { clearInterval(poll); poll = null; };
   const hide = () => {
@@ -24,59 +24,17 @@ export function mountPair(box, ctx) {
   const load = () => ctx.api.pair().then((s) => { status = s; paint(); })
     .catch(() => { status = null; paint(); });
 
-  const act = async (b, fn) => {
-    b.disabled = true;
+  const act = async (fn) => {
     note = "";
     try { await fn(); } catch (e) { note = e.detail || String(e.message || e); }
     load();
   };
 
-  function paint() {
-    if (!box.isConnected) { hide(); return; }
-    const v = pairView(status, chosen);
-    chosen = v.ip;
-    const addrs = (status && status.addresses) || [];
-    const picker = addrs.length > 1 && !qr ? `
-      <div class="pair-addrs" role="radiogroup" aria-label="Address">
-        ${addrs.map((a) => `<label class="settings-row pair-addr">
-          <span>${esc(a.label)} <span class="pair-ip">${esc(a.ip)}</span></span>
-          <input type="radio" name="pair-addr" value="${esc(a.ip)}" ${a.ip === chosen ? "checked" : ""} />
-        </label>`).join("")}
-      </div>` : "";
-    const remoteOn = status && (status.pending_host || !status.loopback_only);
-    box.innerHTML = `
-      ${picker}
-      ${qr ? `
-        <div class="pair-qr" aria-label="Pairing QR code">${qr.svg}</div>
-        <p class="settings-note">Scan it with your phone's camera: it downloads the IO app from this
-          computer and pairs it. Already installed? Scanning from IO → Settings → <b>Scan desktop QR</b> works too.
-          Hides itself in ${Math.round(qr.expires_in / 60)} min.</p>`
-      : `<p class="settings-note upd-msg">${esc(done === "paired" ? "Phone paired." : v.text)}</p>`}
-      ${v.note && v.state !== "error" ? `<p class="settings-note">${esc(v.note)}</p>` : ""}
-      ${done === "expired" && !qr ? '<p class="settings-note">The QR timed out. Show it again when your phone is ready.</p>' : ""}
-      ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
-      <p class="settings-note pair-get">${esc(PHONE_APP_HINT)}
-        <a href="${esc(PHONE_APP_URL)}" target="_blank" rel="noopener">Get the phone app</a></p>
-      <div class="upd-actions">
-        ${v.state === "allow" ? '<button type="button" class="upd-btn primary" data-act="bind">Allow phone access</button>' : ""}
-        ${v.state === "ready" && !qr ? '<button type="button" class="upd-btn primary" data-act="show">Show pairing QR</button>' : ""}
-        ${qr ? '<button type="button" class="upd-btn" data-act="hide">Hide</button>' : ""}
-        ${status && status.token_set && !qr ? '<button type="button" class="upd-btn" data-act="rotate">New token</button>' : ""}
-        ${remoteOn && !qr ? '<button type="button" class="upd-btn" data-act="unbind">Stop phone access</button>' : ""}
-      </div>`;
-
-    box.querySelectorAll('input[name="pair-addr"]').forEach((r) => {
-      r.onchange = () => { chosen = r.value; done = ""; paint(); };
-    });
-    const on = (name, fn) => {
-      const b = box.querySelector(`[data-act="${name}"]`);
-      if (b) b.onclick = () => fn(b);
-    };
-    on("bind", (b) => act(b, () => ctx.api.pairBind(chosen)));
-    on("unbind", (b) => act(b, () => ctx.api.pairUnbind()));
-    on("hide", () => { hide(); paint(); });
-    on("show", (b) => act(b, async () => {
-      qr = await ctx.api.pairShow(chosen);
+  async function show(ip) {
+    if (busy) return;
+    busy = true;
+    try {
+      qr = await ctx.api.pairShow(ip);
       done = "";
       stopPoll();
       poll = setInterval(async () => {
@@ -90,18 +48,55 @@ export function mountPair(box, ctx) {
           paint();
         }
       }, 1500);
-    }));
+    } catch (e) { note = e.detail || String(e.message || e); }
+    busy = false;
+    paint();
+  }
+
+  function paint() {
+    if (!box.isConnected) { hide(); return; }
+    const v = pairView(status, null);
+    // Ready and nothing shown yet (first open): draw the QR without a click.
+    if (v.state === "ready" && !qr && !done && !busy && !note) { show(v.ip); }
+    const remoteOn = status && (status.pending_host || !status.loopback_only);
+    const line = qr ? v.text : done === "paired" ? "" : v.state === "ready" ? "" : v.text;
+    const stat = qr ? "Waiting…" : done === "paired" ? "Paired ✓" : "";
+    box.innerHTML = `
+      ${qr ? `<div class="pair-qr" aria-label="Pairing QR code">${qr.svg}</div>` : ""}
+      ${line ? `<p class="settings-note">${esc(line)}</p>` : ""}
+      ${stat ? `<p class="settings-note upd-msg">${esc(stat)}</p>` : ""}
+      ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
+      <div class="upd-actions">
+        ${v.state === "allow" ? '<button type="button" class="upd-btn primary" data-act="bind">Allow phone access</button>' : ""}
+        ${v.state === "none" ? `<a class="upd-btn primary" href="${esc(TAILSCALE_URL)}" target="_blank" rel="noopener">Get Tailscale</a>` : ""}
+        ${v.state === "ready" && !qr && done ? `<button type="button" class="upd-btn primary" data-act="show">${done === "paired" ? "Pair another phone" : "Expired, tap to refresh"}</button>` : ""}
+      </div>
+      ${status && (status.token_set || remoteOn) ? `<details class="pair-more"><summary>More</summary>
+        <p class="settings-note"><a href="${esc(PHONE_APP_URL)}" target="_blank" rel="noopener">Get the phone app</a></p>
+        <div class="upd-actions">
+          ${status.token_set ? '<button type="button" class="upd-btn" data-act="rotate">Unpair every phone</button>' : ""}
+          ${remoteOn ? '<button type="button" class="upd-btn" data-act="unbind">Stop phone access</button>' : ""}
+        </div></details>` : ""}`;
+
+    const on = (name, fn) => {
+      const b = box.querySelector(`[data-act="${name}"]`);
+      if (b) b.onclick = () => { b.disabled = true; fn(); };
+    };
+    on("bind", () => act(() => ctx.api.pairBind(v.ip)));
+    on("unbind", () => { hide(); done = ""; act(() => ctx.api.pairUnbind()); });
+    on("show", () => show(v.ip));
     let armed = false;                       // two taps: it unpairs every phone
-    on("rotate", (b) => {
+    const r = box.querySelector('[data-act="rotate"]');
+    if (r) r.onclick = () => {
       if (!armed) {
         armed = true;
-        b.textContent = "Confirm: unpair every phone";
-        setTimeout(() => { if (b.isConnected) { armed = false; b.textContent = "New token"; } }, 5000);
+        r.textContent = "Tap again to confirm";
+        setTimeout(() => { if (r.isConnected) { armed = false; r.textContent = "Unpair every phone"; } }, 5000);
         return;
       }
-      done = "";
-      act(b, () => ctx.api.pairRotate());
-    });
+      hide(); done = "";
+      act(() => ctx.api.pairRotate());
+    };
   }
 
   load();

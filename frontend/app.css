@@ -186,7 +186,6 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   color: var(--ink); display: grid; place-items: center; font: 600 var(--fs-xs)/1 var(--font-body); }
 .pair-qr { width: 216px; margin: var(--sp-3) 0 var(--sp-1); padding: 0; border-radius: var(--r-md); overflow: hidden; background: #fff; }
 .pair-qr svg { display: block; width: 100%; height: auto; }
-.pair-ip { color: var(--ink-3); font-size: var(--fs-xs); margin-left: var(--sp-2); }
 .topbar-gear {
   width: 22px; height: 22px; display: grid; place-items: center;
   border-radius: var(--r-sm); color: var(--ink-2);
@@ -1083,37 +1082,9 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .lib-insp-gate .btn { margin: var(--sp-2) var(--sp-2) 0 0; }
 .lib-insp-hair { height: 1px; background: linear-gradient(90deg, var(--hair), transparent); }
 
-.lib-folder-row {
-  display: flex; align-items: center; gap: var(--sp-3);
-  padding: var(--sp-3) 0; border-bottom: 1px solid var(--hair);
-}
-.lib-folder-row .lf-name {
-  flex: 1; display: inline-flex; align-items: center; gap: var(--sp-2);
-  font: 400 var(--fs-sm)/1.4 var(--font-body); color: var(--ink-2);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.lib-folder-row .lf-stats { font: 400 var(--fs-xs)/1 var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink-3); }
-.lib-folder-row button {
-  font: 500 var(--fs-xs)/1 var(--font-body); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
-  background: var(--fill); color: var(--ink-2);
-}
-.lib-folder-row button:hover { background: var(--fill-strong); color: var(--ink); }
-.lib-folder-row .lf-remove:hover { color: var(--rec); background: color-mix(in srgb, var(--rec) 14%, transparent); }
-
 .lib-insp-cap:empty::before {
   content: attr(data-placeholder); color: var(--ink-3);
 }
-
-/* folder manager inside the settings sheet */
-.lib-folders { display: flex; flex-direction: column; gap: var(--sp-3); }
-.lib-folders .lib-nav-pick { margin: 0; align-self: flex-start; }
-.lib-folders-add { display: flex; gap: var(--sp-2); }
-.lib-folders-add input {
-  flex: 1; min-width: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm);
-  color: var(--ink); background: var(--fill-2); border: 0; border-radius: var(--r-md);
-}
-.lib-folders-add input:focus { outline: none; background: var(--fill); }
-.lib-folders-msg { font-size: var(--fs-xs); color: var(--ink-2); }
 
 .file-dump {
   margin: var(--sp-3) 0 var(--sp-1); padding: var(--sp-3); max-height: 320px; overflow: auto;
