@@ -1429,7 +1429,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .gx-results button:hover, .gx-results button:focus-visible { background: var(--fill-strong); }
 .gx-results em { font-style: normal; color: var(--ink-3); font-size: var(--fs-xs); }
 .gx-panel {
-  position: absolute; right: 0; top: 72px; bottom: 84px; width: var(--aside-w); overflow: auto;
+  position: absolute; right: 0; top: 104px; bottom: 84px; width: var(--aside-w); overflow: auto;
   padding: var(--sp-5) var(--sp-5); border-left: 1px solid var(--hair);
   background: rgba(0, 0, 0, .9);
 }
