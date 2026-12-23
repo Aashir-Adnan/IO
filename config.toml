@@ -24,6 +24,9 @@ speak_in_app = false
 kokoro_voice = "af_heart"      # af_heart | bf_emma
 speed = 1.0
 volume = 1.0
+# Voice input: stop recording after this many seconds of silence once you have
+# spoken; the text waits in the ask box for you to press Send. 0 = never.
+silence_stop_s = 2.5
 kokoro_dir = "~/.local/share/io/kokoro"
 # stt_provider:
 #   "whisper"        local, batch — transcribes when you stop talking.

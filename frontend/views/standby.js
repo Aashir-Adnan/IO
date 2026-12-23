@@ -1,7 +1,8 @@
 import { BlackHole } from "../components/blackhole.js";
-import { personaState, voiceLevel, statusWord } from "../motion.js";
+import { personaState, voiceLevel } from "../motion.js";
 import { icon } from "../vendor/icons.js";
 import { createMic } from "../mic.js";
+import { createVoiceInput } from "../voiceinput.js";
 import { mountBoard } from "../widgets/board.js";
 
 function greet(clockIso) {
@@ -51,16 +52,16 @@ export function mount(root, ctx) {
       <div class="standby-foot">
         <div class="standby-greet"></div>
         <form class="askbar">
-          <button type="button" class="askbar-mic" aria-label="Voice">${icon("mic", { size: 18 })}</button>
+          <button type="button" class="askbar-mic" aria-label="Voice input" title="Voice input">${icon("mic", { size: 18 })}</button>
           <textarea class="askbar-in" rows="1" placeholder="Ask IO anything" autocomplete="off"></textarea>
           <button type="button" class="askbar-act" data-act="widgets" aria-label="Edit widgets" title="Edit widgets">${icon("squaresFour", { size: 17 })}</button>
           <button type="button" class="askbar-act" data-go="galaxy" aria-label="Galaxy" title="Galaxy — everything IO knows">${icon("planet", { size: 17 })}</button>
           <button type="button" class="askbar-act" data-go="library" aria-label="Files">${icon("folder", { size: 17 })}</button>
           <button type="button" class="askbar-act" data-go="conversation" aria-label="History">${icon("clockCounterClockwise", { size: 17 })}</button>
+          <button type="button" class="askbar-cancel" aria-label="Cancel recording" title="Cancel — discard this recording">${icon("x", { size: 16 })}</button>
           <button type="submit" class="askbar-send" aria-label="Send">${icon("arrowUp", { size: 17 })}</button>
           <div class="askbar-live" aria-hidden="true">
             <span class="askbar-bars">${"<i></i>".repeat(6)}</span>
-            <span class="askbar-live-label">Listening…</span>
             <span class="askbar-elapsed lbl">0:00</span>
           </div>
         </form>
@@ -90,7 +91,6 @@ export function mount(root, ctx) {
 
   const form = root.querySelector(".askbar");
   const input = root.querySelector(".askbar-in");
-  const liveLabel = root.querySelector(".askbar-live-label");
   const elapsedEl = root.querySelector(".askbar-elapsed");
 
   const grow = () => {
@@ -111,9 +111,9 @@ export function mount(root, ctx) {
     ctx._pending = v;            // conversation.js sends it once it's mounted
     ctx.goto("conversation");
   };
-  form.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+  form.addEventListener("submit", (e) => { e.preventDefault(); voice.send(); });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); voice.send(); }
   });
   root.querySelectorAll(".askbar-act[data-go]").forEach((b) => {
     b.addEventListener("click", () => ctx.goto(b.dataset.go));
@@ -148,61 +148,70 @@ export function mount(root, ctx) {
   const phFirst = setTimeout(cyclePlaceholder, 1600);
   phTimer = setInterval(cyclePlaceholder, 4500);
 
-  // ── voice: record → live feedback (interim words on Soniox) → send ────
-  let mic = null, recording = false, raf = null, recT0 = 0;
+  // ── voice: live words stream into the ask box; Stop keeps them, Send sends ──
+  // (voiceinput.js holds the logic and is unit-tested; this wires it to the DOM)
+  let raf = null, recT0 = 0;
   const micBtn = root.querySelector(".askbar-mic");
+  const cancelBtn = root.querySelector(".askbar-cancel");
+  const micIcon = micBtn.innerHTML;
+  const stopIcon = icon("stop", { size: 16 });
+  let noticeT = null;
 
-  const liveTick = () => {
-    if (!recording || !mic) return;
-    orb.setLevel(0.2 + mic.level() * 0.8);
-    voiceLevel(mic.level());             // the status word's weight follows the voice
-    elapsedEl.textContent = mmss(Math.floor((performance.now() - recT0) / 1000));
-    raf = requestAnimationFrame(liveTick);
+  const loop = async () => {
+    if (!voice.recording) { raf = null; return; }
+    const lv = voice.level();
+    orb.setLevel(0.2 + lv * 0.8);
+    voiceLevel(lv);                      // the status word's weight follows the voice
+    elapsedEl.textContent = mmss(Math.floor(voice.elapsedMs / 1000));
+    await voice.tick();                  // silence auto-stop (deterministic, level-based)
+    raf = voice.recording ? requestAnimationFrame(loop) : null;
   };
 
-  const resetVoice = () => {
-    recording = false;
-    if (raf) { cancelAnimationFrame(raf); raf = null; }
-    form.classList.remove("recording", "transcribing");
-    statusWord(liveLabel, "Listening…");
-    elapsedEl.textContent = "0:00";
-    orb.setMode("standby");
-    personaState("standby");
-    orb.setLevel(0.32);
+  const onVoiceState = ({ state, notice, error }) => {
+    const rec = state === "recording", busy = state === "transcribing";
+    form.classList.toggle("recording", rec);
+    form.classList.toggle("transcribing", busy);
+    micBtn.disabled = busy;
+    micBtn.innerHTML = rec ? stopIcon : micIcon;
+    micBtn.setAttribute("aria-label", rec ? "Stop recording" : "Voice input");
+    micBtn.title = rec ? "Stop — keep the text so you can edit and send" : "Voice input";
+    if (rec) {
+      freezePlaceholder();
+      orb.setMode("listening"); personaState("listening");
+      recT0 = performance.now();
+      if (!raf) raf = requestAnimationFrame(loop);
+    } else if (busy) {
+      orb.setMode("thinking"); personaState("thinking");
+    } else {
+      if (raf) { cancelAnimationFrame(raf); raf = null; }
+      elapsedEl.textContent = "0:00";
+      orb.setMode("standby"); personaState("standby"); orb.setLevel(0.32);
+    }
+    if (notice) {
+      input.placeholder = notice;
+      clearTimeout(noticeT);
+      noticeT = setTimeout(() => { if (!input.value) input.placeholder = "Ask IO anything"; }, 3500);
+    }
+    if (error) { input.placeholder = "Couldn't reach the microphone."; }
+    grow();
   };
 
-  const startVoice = async () => {
+  const voice = createVoiceInput({
+    input,
+    idlePlaceholder: "Ask IO anything",
+    createMic: ({ onText }) => createMic(ctx, { onText }),
+    submit,
+    onState: onVoiceState,
+    silenceMs: Math.round((ctx.store.get().silenceStopS ?? 2.5) * 1000),
+  });
+
+  micBtn.addEventListener("click", () => {
+    if (voice.recording) { voice.stop(); return; }
+    if (voice.state !== "idle") return;
     if (!ctx.store.get().voiceOk) { ctx.openSettings(); return; }
-    mic = createMic(ctx, {
-      // interim words are plain text; the bare "Listening…" is kinetic
-      onText: (t) => { if (recording) { if (t) { delete liveLabel.dataset.word; liveLabel.textContent = t; } else statusWord(liveLabel, "Listening…"); } },
-    });
-    try {
-      await mic.start();
-    } catch { mic = null; return; }
-    recording = true;
-    form.classList.add("recording");
-    orb.setMode("listening");
-    personaState("listening");
-    recT0 = performance.now();
-    raf = requestAnimationFrame(liveTick);
-  };
-
-  const stopVoice = async () => {
-    if (!mic || !recording) return;
-    const m = mic; mic = null; recording = false;
-    if (raf) { cancelAnimationFrame(raf); raf = null; }
-    form.classList.add("transcribing");
-    if (!m.streaming) statusWord(liveLabel, "Transcribing…");
-    orb.setMode("thinking");
-    personaState("thinking");
-    let transcript = "";
-    try { ({ transcript } = await m.stop()); } catch { /* ignore */ }
-    resetVoice();
-    if (transcript && transcript.trim()) submit(transcript);
-  };
-
-  micBtn.addEventListener("click", () => { recording ? stopVoice() : startVoice(); });
+    voice.start();
+  });
+  cancelBtn.addEventListener("click", () => voice.cancel());
 
   // ── data ──────────────────────────────────────────────────────────────
   let data = { greeting_name: "there", stats: {}, chips: [] };
@@ -229,7 +238,7 @@ export function mount(root, ctx) {
   const onKey = (e) => {
     if (e.code === "Space" && e.altKey && ctx.store.get().voiceOk) {
       e.preventDefault();
-      recording ? stopVoice() : startVoice();
+      micBtn.click();
     }
   };
   document.addEventListener("keydown", onKey);
@@ -240,7 +249,8 @@ export function mount(root, ctx) {
     clearInterval(phTimer); clearTimeout(phSwap); clearTimeout(phFirst);
     document.removeEventListener("keydown", onKey);
     if (raf) cancelAnimationFrame(raf);
-    if (mic) { try { mic.stop(); } catch { /* ignore */ } }
+    clearTimeout(noticeT);
+    if (voice.recording) { voice.cancel(); }
     board.destroy();
     orb.destroy();
   };

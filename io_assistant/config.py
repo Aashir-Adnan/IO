@@ -63,6 +63,9 @@ class VoiceConfig(BaseModel):
     volume: float = 1.0
     kokoro_voice: str = "af_heart"
     kokoro_dir: str = "~/.local/share/io/kokoro"
+    # Voice input stops by itself after this many seconds of quiet once you have
+    # spoken (the text waits in the ask box for you to send). 0 = never.
+    silence_stop_s: float = 2.5
 
     @field_validator("kokoro_voice", mode="before")
     @classmethod

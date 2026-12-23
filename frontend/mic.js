@@ -41,7 +41,7 @@ export function createMic(ctx, { onText } = {}) {
   async function stop() {
     if (!impl) return { transcript: "" };
     const cur = impl; impl = null;
-    if (mode === "soniox") {
+    if (mode === "soniox" || mode === "whisper-stream") {
       const text = await cur.stop();
       return { transcript: text };
     }
