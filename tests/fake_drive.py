@@ -38,6 +38,7 @@ class FakeDrive:
         self._n = 0
         self._lock = threading.Lock()
         self.chunk_log: list[str] = []                 # Content-Range of each resumable PUT
+        self.stalled, self.release = threading.Event(), threading.Event()
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -90,6 +91,9 @@ class FakeDrive:
                     return self._token(body)
                 if not self._authed() or self._injected():
                     return
+                if outer.stall_uploads and u.path.startswith("/upload"):
+                    outer.stalled.set()                  # the caller is now blocked on the server
+                    outer.release.wait(10)
                 return outer._handle(self, method, u.path, q, body)
 
             def _token(self, body):
@@ -122,6 +126,8 @@ class FakeDrive:
         self._thread.start()
 
     # ---- test controls ----------------------------------------------------
+    stall_uploads = False
+
     def close(self):
         self._server.shutdown()      # poll_interval below keeps this quick
         self._server.server_close()

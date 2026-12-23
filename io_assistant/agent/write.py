@@ -31,6 +31,7 @@ import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
 
+from io_assistant import cancel
 from io_assistant.agent.grants import grant_folder
 from io_assistant.agent.tools import TOOLS_BY_NAME, ToolError, validate_args
 from io_assistant.files.textio import TextInfo, decode_text, detect, encode_text
@@ -114,6 +115,22 @@ def _atomic_write(fp: Path, data: bytes) -> None:
         os.replace(tmp, fp)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _copy_atomic(src: Path, dst: Path) -> None:
+    """copy2 in 1 MiB steps into a temp file beside `dst`, then rename: a Stop
+    (checked between steps) or a failure leaves no partial destination."""
+    tmp = dst.with_name(f".{dst.name}.io-part")
+    try:
+        with open(src, "rb") as fi, open(tmp, "wb") as fo:
+            while block := fi.read(1 << 20):
+                cancel.check()
+                fo.write(block)
+        shutil.copystat(src, tmp)
+        os.replace(tmp, dst)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
         raise
 
 
@@ -309,6 +326,7 @@ class WriteMixin:
         files: list[tuple[str, int]] = []
         links = protected = 0
         for d, dnames, fnames in os.walk(s, followlinks=False):
+            cancel.check()
             dp = Path(d)
             keep = []
             for n in sorted(dnames):
@@ -372,11 +390,7 @@ class WriteMixin:
     def _copy_file(self, s: Path, target: Path, note: str) -> WriteOutcome:
         size = s.stat().st_size
         self._need_space(target.parent, size)
-        try:
-            shutil.copy2(s, target)
-        except BaseException:
-            target.unlink(missing_ok=True)
-            raise
+        _copy_atomic(s, target)
         st = target.stat()
         return WriteOutcome(
             f"copied {s.name} (1 file, {human_size(size)}) to {target}{note}",
@@ -421,17 +435,17 @@ class WriteMixin:
                 made_dirs.append(rel)
         done: list[list] = []
         copied_bytes = 0
-        try:
-            for rel, size in batch:
-                t = target / rel
-                shutil.copy2(s / rel, t)
-                st = t.stat()
-                done.append([rel, st.st_size, st.st_mtime_ns])
-                copied_bytes += st.st_size
-        except BaseException:
-            if "t" in locals() and t.exists() and not any(r == rel for r, *_ in done):
-                t.unlink(missing_ok=True)
-            raise
+        stopped = False
+        for rel, size in batch:
+            try:
+                cancel.check()
+                _copy_atomic(s / rel, target / rel)
+            except cancel.TurnCancelled:
+                stopped = True      # keep what is done (journalled, undoable); the loop ends the turn
+                break
+            st = (target / rel).stat()
+            done.append([rel, st.st_size, st.st_mtime_ns])
+            copied_bytes += st.st_size
         for rel in sorted(made_dirs, key=len, reverse=True):     # folder dates last
             try:
                 shutil.copystat(s / rel if rel else s, target / rel if rel else target)
@@ -448,6 +462,11 @@ class WriteMixin:
         if clashes:
             extra.append(f"{_plural(clashes, 'file')} already there and different, left alone")
         tail = f" Also: {'; '.join(extra)}." if extra else ""
+        if stopped:
+            return WriteOutcome(
+                f"stopped: copied {len(done)} of {len(todo)} files ({human_size(copied_bytes)}) of "
+                f"{s.name} to {target}{note}; the rest was not copied and no partial file "
+                f"was left.", journal)
         if remaining > 0:
             total = len(batch) + remaining
             return WriteOutcome(

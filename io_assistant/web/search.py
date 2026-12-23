@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from io_assistant import cancel
+
 from io_assistant.config import WebConfig
 
 __all__ = ["WebResult", "InstantAnswer", "SearchResponse", "WebSearcher", "WebSearchError"]
@@ -71,12 +73,15 @@ class WebSearcher:
 
         url = self._config.searxng_url.rstrip("/") + "/search"
         params = {"q": query, "format": "json", "categories": categories}
+        cancel.check()
         try:
-            with httpx.Client(timeout=_TIMEOUT, follow_redirects=True) as client:
+            with httpx.Client(timeout=_TIMEOUT, follow_redirects=True) as client, \
+                    cancel.on_cancel(lambda: cancel.abort_httpx(client)):
                 resp = client.get(url, params=params)
                 resp.raise_for_status()
                 data = resp.json()
         except (httpx.HTTPError, ValueError) as e:
+            cancel.check()                      # a Stop closed the socket under us
             raise WebSearchError(f"SearXNG search failed: {e}") from e
 
         return SearchResponse(

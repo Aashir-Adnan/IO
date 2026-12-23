@@ -16,6 +16,8 @@ from typing import Callable
 
 import httpx
 
+from io_assistant import cancel
+
 API = "https://www.googleapis.com"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 FOLDER = "application/vnd.google-apps.folder"
@@ -260,11 +262,14 @@ class DriveClient:
         refreshed = False
         attempt = 0
         while True:
+            cancel.check()
             headers = {**kw.get("headers", {}), "Authorization": f"Bearer {self._tok.get()}"}
             try:
                 req = self._http.build_request(method, url, **{**kw, "headers": headers})
-                resp = self._http.send(req, stream=stream)
+                with cancel.on_cancel(lambda: cancel.abort_httpx(self._http)):    # a Stop cuts the call at once
+                    resp = self._http.send(req, stream=stream)
             except httpx.HTTPError as e:
+                cancel.check()
                 if attempt < self._retries:
                     self._backoff(attempt); attempt += 1
                     continue
@@ -297,7 +302,7 @@ class DriveClient:
         return False
 
     def _backoff(self, attempt: int) -> None:
-        self._sleep(min(1.0 * (2 ** attempt), 30.0))
+        (cancel.sleep if self._sleep is time.sleep else self._sleep)(min(1.0 * (2 ** attempt), 30.0))
 
     def _json(self, method: str, path: str, **kw) -> dict:
         return self._request(method, f"{self._api}{path}", **kw).json()
@@ -376,8 +381,9 @@ class DriveClient:
             total = int(resp.headers.get("Content-Length") or f.size or 0)
             done = 0
             try:
-                with open(part, "wb") as out:
+                with open(part, "wb") as out, cancel.on_cancel(lambda: cancel.abort_httpx(self._http)):
                     for chunk in resp.iter_bytes(1 << 20):
+                        cancel.check()
                         done += len(chunk)
                         if done > max_bytes:
                             raise DriveError("too_big", f"\"{f.name}\" is over the {human(max_bytes)} limit.")
@@ -386,6 +392,7 @@ class DriveClient:
                             progress(done, total or done)
                 part.replace(target)
             except httpx.HTTPError as e:
+                cancel.check()
                 raise DriveError("network", "The connection dropped during the download.") from e
         except BaseException:
             part.unlink(missing_ok=True)
@@ -457,6 +464,7 @@ class DriveClient:
         sent = 0
         with open(path, "rb") as fh:
             while True:
+                cancel.check()
                 fh.seek(sent)
                 chunk = fh.read(self._chunk)
                 end = sent + len(chunk) - 1
@@ -473,10 +481,13 @@ class DriveClient:
         rng = f"bytes {start}-{end}/{total}"
         attempt = 0
         while True:
+            cancel.check()
             try:
-                resp = self._http.put(session, content=chunk, headers={
-                    "Content-Range": rng, "Authorization": f"Bearer {self._tok.get()}"})
+                with cancel.on_cancel(lambda: cancel.abort_httpx(self._http)):
+                    resp = self._http.put(session, content=chunk, headers={
+                        "Content-Range": rng, "Authorization": f"Bearer {self._tok.get()}"})
             except httpx.HTTPError as e:
+                cancel.check()
                 resp = None
                 err = DriveError("network", "The connection dropped during the upload.")
                 cause = e
@@ -516,6 +527,7 @@ class DriveClient:
         ids = {"": top.id}
         done = 0
         for p, rel in scan.paths:
+            cancel.check()
             parent_rel = rel.rsplit("/", 1)[0] if "/" in rel else ""
             parts = parent_rel.split("/") if parent_rel else []
             cur = ""

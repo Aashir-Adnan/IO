@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from io_assistant import cancel
 from io_assistant.backend.embed import Embedder
 from io_assistant.backend.factory import build_backend
 from io_assistant.config import Config
@@ -499,6 +501,20 @@ def _folder_not_one(res, verb: str, *, handler: str = "", original: str = "",
             "(three levels down). If it's somewhere else, give me its path."), None
 
 
+@contextlib.contextmanager
+def _closing_on_stop(session):
+    """An agent run has its own session (a paused run outlives the turn): a
+    Stop keeps its audit rows and closes it, so nothing stays open."""
+    try:
+        yield
+    except cancel.TurnCancelled:
+        try:
+            session.commit()
+        finally:
+            session.close()
+        raise
+
+
 class Orchestrator:
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
@@ -568,6 +584,10 @@ class Orchestrator:
                 )
                 session.commit()
                 return result
+            except cancel.TurnCancelled:
+                session.rollback()        # nothing of a stopped turn is kept
+                return HandleResult("unknown", None, cancel.stopped_text(),
+                                    intent_kind="answer")
             except Exception:
                 session.rollback()
                 raise
@@ -602,10 +622,11 @@ class Orchestrator:
             always = bool(_ALWAYS.match(text or ""))
             approve = always or bool(_YES.match(text or ""))
             _emit("Working on your computer", "approved" if approve else "declined")
-            return self._agent_outcome(
-                pending.loop, pending.session,
-                pending.loop.resume(approve=approve, scope="always" if always else "task"),
-                finish=pending.finish)
+            with _closing_on_stop(pending.session):
+                return self._agent_outcome(
+                    pending.loop, pending.session,
+                    pending.loop.resume(approve=approve, scope="always" if always else "task"),
+                    finish=pending.finish)
         from io_assistant.coding.turn import PendingCodingChoice, PendingCodingMerge
         if isinstance(pending, (PendingCodingChoice, PendingCodingMerge)):
             _emit("Claude Code", "answer")
@@ -654,6 +675,7 @@ class Orchestrator:
                       confirmed: bool, history, split: bool = True) -> HandleResult:
         """One message (or one part of a compound message): deterministic
         prechecks, then the split gate, then plan + dispatch."""
+        cancel.check()
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -845,6 +867,7 @@ class Orchestrator:
         try:
             results = []
             for i, part in enumerate(parts):
+                cancel.check()
                 _emit(f"Part {i + 1} of {len(parts)}", part)
                 results.append(self._handle_fresh(
                     session, part, source=source, captured_at=captured_at,
@@ -917,6 +940,7 @@ class Orchestrator:
         self, session, step: Step, *, text, source, captured_at, now, confirmed, history,
         reuse_utterance_id: int | None = None,
     ) -> HandleResult:
+        cancel.check()
         if step.kind == "unknown" and self._config.agent.enabled:
             return self._agent_turn(text, history)
         if step.kind == "unknown":
@@ -1930,7 +1954,8 @@ class Orchestrator:
         goal = text if not history else (
             f"Earlier conversation (context only; don't repeat or redo it):\n"
             f"{history}\n\nThe user's message now: {text}")
-        res = loop.run(goal)
+        with _closing_on_stop(session):
+            res = loop.run(goal)
         if (res.status == "done" and not res.steps and res.grants in (None, [], ())
                 and _CANNED_REFUSAL.search(res.answer or "")):
             # the agent looked at nothing and refused: it has no tool for this,
@@ -2032,7 +2057,8 @@ class Orchestrator:
         call = ToolCall(id="copy1", name="copy", args={
             "src": src.raw or str(src.path),
             **({"dst": dst.raw or str(dst.path)} if dst is not None else {})})
-        res = loop.run_calls(text, [call])
+        with _closing_on_stop(session):
+            res = loop.run_calls(text, [call])
         label = src.raw or str(src.path)
         return self._agent_outcome(
             loop, session, res,

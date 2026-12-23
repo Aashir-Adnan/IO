@@ -148,6 +148,9 @@ def create_app(
     app.state.voice = voice or VoiceModels(config)
     app.state.pending: dict[str, PendingStore | PendingComplete] = {}
     app.state.recall_ms = 0
+    from io_assistant.cancel import TurnRegistry
+
+    app.state.turns = TurnRegistry()
     from io_assistant.importer.worker import TurnGate
 
     # chat turns in flight; the import worker waits for them (resource budget)
@@ -194,6 +197,38 @@ def create_app(
         return pend, None
 
     def _run(body: UtteranceIn, on_progress=None) -> TurnResponse:
+        with app.state.turns.turn() as tok:      # Stop cancels this token (POST /stop)
+            return _run_turn(body, on_progress, tok)
+
+    def _close_pending(p) -> None:
+        """A discarded gate: close the agent session a paused run kept open."""
+        for q in (p, getattr(p, "head", None), *getattr(p, "queued", ())):
+            sess = getattr(q, "session", None)
+            if sess is not None:
+                try:
+                    sess.rollback()
+                finally:
+                    sess.close()
+
+    @app.post("/stop")
+    def stop():
+        """Stop the running turn (model call, tools, file/Drive/mail work) and
+        forget any approval it was waiting on. Safe to call twice or after the
+        turn finished: then it stops nothing."""
+        import logging
+
+        n = app.state.turns.stop()
+        gates = list(app.state.pending.values())
+        app.state.pending.clear()
+        for g in gates:
+            _close_pending(g)
+        for conv_id in list(app.state.token_for):
+            ctxm.set_pending(conv_id, None)
+        app.state.token_for.clear()
+        logging.getLogger("io.stop").info("stop: %d turn(s) cancelled, %d gate(s) dropped", n, len(gates))
+        return {"stopped": n, "gates_dropped": len(gates)}
+
+    def _run_turn(body: UtteranceIn, on_progress, tok) -> TurnResponse:
         import time
 
         t0 = time.perf_counter()
@@ -243,6 +278,11 @@ def create_app(
             prev = app.state.recall_ms
             app.state.recall_ms = ms if prev == 0 else (prev * 3 + ms) // 4
 
+        if result.pending is not None and tok.is_set():     # stopped as it finished: no gate
+            from io_assistant.cancel import stopped_text
+            _close_pending(result.pending)
+            result.pending, result.message = None, stopped_text(tok.notes)
+            result.intent_kind = "answer"
         msg_id = store.append(
             conv_id, "assistant", result.message,
             kind=result.intent_kind, intent=result.intent, source=body.source,
@@ -400,6 +440,22 @@ def create_app(
     def voice_health():
         return app.state.voice.health()
 
+    def _transcribe(transcriber, audio: UploadFile):
+        """Speech-to-text of an upload. Stop (POST /stop) ends it between
+        segments: 409 "stopped", and the temp file is always removed."""
+        from io_assistant import cancel
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp.write(audio.file.read())
+            path = tmp.name
+        try:
+            with app.state.turns.turn():
+                return transcriber.transcribe(path)
+        except cancel.TurnCancelled:
+            raise HTTPException(status_code=409, detail="stopped")
+        finally:
+            os.unlink(path)
+
     @app.post("/voice", response_model=VoiceOut)
     def voice_turn(
         audio: UploadFile,
@@ -411,10 +467,7 @@ def create_app(
         except VoiceUnavailable as e:
             raise HTTPException(status_code=503, detail=e.reason)
 
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio.file.read())
-            path = tmp.name
-        tr = transcriber.transcribe(path)
+        tr = _transcribe(transcriber, audio)
         if not tr.text.strip():
             raise HTTPException(status_code=422, detail="no speech")
 
@@ -451,10 +504,7 @@ def create_app(
             transcriber = app.state.voice.transcriber()
         except VoiceUnavailable as e:
             raise HTTPException(status_code=503, detail=e.reason)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio.file.read())
-            tmp_name = tmp.name
-        tr = transcriber.transcribe(tmp_name)
+        tr = _transcribe(transcriber, audio)
         if not tr.text.strip():
             raise HTTPException(status_code=422, detail="no speech")
         return {"transcript": tr.text, "confidence": tr.confidence}
