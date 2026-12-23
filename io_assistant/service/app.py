@@ -489,6 +489,13 @@ def create_app(
     def conversation_new():
         return NewConversationOut(conversation_id=store.fresh())
 
+    @app.get("/conversation/active")
+    def conversation_active():
+        # what a (re)started app resumes: same 30-min rule as a send with no id,
+        # and it counts an empty "New chat" that /conversations hides
+        cid = store.resumable(idle_min=30)
+        return {"conversation_id": cid, "title": store.title(cid) if cid else None}
+
     @app.get("/conversation", response_model=ConversationOut)
     def conversation_get(id: int | None = None, before: int | None = None):
         cid = id or store.active_id()
