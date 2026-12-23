@@ -6,6 +6,9 @@
 #   workflow_dispatch  build + smoke test only (artifacts on the run, no Release)
 #   pull request       same, when packaging/ or this workflow changes
 #
+# Pre-release installs read latest.json from the fixed `prerelease-channel`
+# release (refreshed on every tag); stable installs from releases/latest.
+#
 # Recipe: .claude/skills/cut-release.md
 name: release
 
@@ -149,3 +152,13 @@ jobs:
           gh release create "$GITHUB_REF_NAME" $pre --verify-tag \
             --title "IO $VERSION" --generate-notes \
             dist/IO-* dist/latest.json dist/SHA256SUMS
+      # Installed pre-releases (version has a "-") read their manifest from this
+      # fixed release, since releases/latest skips pre-releases. Refreshed on
+      # every tag, so an rc install also sees the stable release that follows.
+      - name: Refresh the pre-release channel manifest
+        run: |
+          gh release view prerelease-channel >/dev/null 2>&1 || \
+            gh release create prerelease-channel --prerelease --latest=false \
+              --title "Pre-release channel" \
+              --notes "Holds latest.json for installed pre-release builds. No installers here."
+          gh release upload prerelease-channel dist/latest.json --clobber
