@@ -39,7 +39,7 @@ class AccessGate:
         while not probe.exists() and probe != probe.parent:
             probe = probe.parent
         if not probe.exists():
-            raise AccessDenied(str(p), "path does not resolve")
+            raise AccessDenied(str(p), "That folder doesn't exist (any more)")
         return p
 
     def key(self, path: Path) -> str:

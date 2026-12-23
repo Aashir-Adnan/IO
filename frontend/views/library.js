@@ -284,7 +284,7 @@ export function mount(root, ctx) {
       grid.innerHTML = `<div class="lib-empty">Couldn't add that folder — ${
         e.status === 404
           ? "file indexing is off in config.toml ([files] enabled)"
-          : (e.detail || "not allowed or not found")
+          : (e.detail || `IO hit an error adding it (${e.message}). Check the IO log`)
       }.</div>`;
     }
   }
@@ -575,7 +575,7 @@ export function mountFolders(host, ctx) {
       msg.hidden = false;
       msg.textContent = e.status === 404
         ? "File indexing is turned off in config.toml ([files] enabled)."
-        : `Couldn't add that path — ${e.detail || "not allowed or not found"}.`;
+        : `Couldn't add that path — ${e.detail || `IO hit an error adding it (${e.message})`}.`;
     }
   }
 
