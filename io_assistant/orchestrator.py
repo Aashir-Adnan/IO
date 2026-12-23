@@ -506,7 +506,8 @@ class Orchestrator:
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
         self._planner = DecidePlanner(self._backend, config)
-        self._query = QueryPipeline(self._backend, self._embedder, config.resolver)
+        self._query = QueryPipeline(self._backend, self._embedder, config.resolver,
+                                    config.query, config.agent.num_ctx)
         from io_assistant.galaxy.themes import ThemeStore
         self._galaxy_themes = ThemeStore(config.ui.galaxy_themes)
 

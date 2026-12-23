@@ -76,19 +76,19 @@ export function renderCard(card, ctx) {
         </button>
         <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
         <span class="lbl task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
-      </div>`).join("")}</div>`;
+      </div>`).join("")}${card.more ? `<div class="lbl task-more">+${card.more} MORE</div>` : ""}</div>`;
     if (ctx) {
       wireChecks(el, ctx);
     }
   } else if (card.type === "collection") {
     el.className = "card card-collection";
     el.innerHTML = `
-      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length}</span></div>
+      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length + (card.more || 0)}</span></div>
       <div class="cc-list">${card.items.map((it) => `
         <div class="task-row" data-id="${it.record_id}">
           ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14 })}</button>` : `<span class="cc-dot"></span>`}
           <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
-        </div>`).join("")}</div>
+        </div>`).join("")}${card.more ? `<div class="lbl task-more">+${card.more} MORE</div>` : ""}</div>
       <form class="cc-add"><input type="text" placeholder="Add ${escape(card.item_noun || "item")}" /></form>`;
     if (ctx) {
       wireChecks(el, ctx);
