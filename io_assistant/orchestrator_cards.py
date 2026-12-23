@@ -49,6 +49,9 @@ def store_cards(session, persist_result) -> list[Card]:
     return cards
 
 
+_CARD_ROWS = 50   # rows a card draws; the rest is an honest "N more"
+
+
 def query_cards(session, answer) -> list[Card]:
     cards: list[Card] = []
     if answer.source_record_ids:
@@ -68,7 +71,8 @@ def query_cards(session, answer) -> list[Card]:
                 name=c.name, item_noun=c.item_noun, kind_slug=c.kind_slug,
                 checkable=bool((c.field_hint or {}).get("checkable")),
                 items=[TaskListItem(record_id=r.record_id, title=r.title,
-                                    status=r.status, due=r.due) for r in lr],
+                                    status=r.status, due=r.due) for r in lr[:_CARD_ROWS]],
+                more=max(0, len(lr) - _CARD_ROWS),
             ))
             return cards   # collection card replaces the tasklist card
     statusful = [
@@ -78,6 +82,6 @@ def query_cards(session, answer) -> list[Card]:
     if statusful and len(statusful) >= max(1, len(lr) // 2):
         cards.append(TaskListCard(items=[
             TaskListItem(record_id=r.record_id, title=r.title, status=r.status, due=r.due)
-            for r in statusful
-        ]))
+            for r in statusful[:_CARD_ROWS]
+        ], more=max(0, len(statusful) - _CARD_ROWS)))
     return cards

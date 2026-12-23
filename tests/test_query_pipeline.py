@@ -169,3 +169,106 @@ def test_count_survives_a_large_fresh_list_in_a_combined_query(db, fake_backend,
     ans = QueryPipeline(fake_backend, stub_embedder, config.resolver).answer(
         db, "how many films, and what happened recently?", NOW)
     assert ans.count == 4
+
+
+# ── recall by confidence, not by count ───────────────────────────────────────
+import math  # noqa: E402
+
+from io_assistant.config import QueryConfig  # noqa: E402
+
+
+def _vec(sim):
+    """A unit vector whose cosine similarity to the query vector e0 is `sim`."""
+    return [sim, math.sqrt(1 - sim * sim)] + [0.0] * 766
+
+
+class _QEmb(_Emb):
+    def embed_one(self, t):
+        return [1.0] + [0.0] * 767
+
+
+def _seed_movies(db, n_rel=60, n_unrel=40, *, with_open_task=False):
+    u = m.Utterance(text="s", source="text", captured_at=NOW)
+    db.add(u); db.flush()
+    rel = []
+    for i in range(n_rel):
+        r = m.Record(kind="note", domain="media", title=f"watched movie {i}",
+                     occurred_at=NOW - dt.timedelta(days=400 + i), attributes={},
+                     source_utterance_id=u.id, embedding=_vec(0.5 + i * 0.004))
+        db.add(r); rel.append(r)
+    for i in range(n_unrel):
+        db.add(m.Record(kind="note", domain="money", title=f"paid bill {i}",
+                        occurred_at=NOW - dt.timedelta(days=1), attributes={},
+                        source_utterance_id=u.id, embedding=_vec(0.3 + i * 0.001)))
+    db.flush()
+    return rel
+
+
+def _plan(fake_backend, **sq):
+    fake_backend.set_plan({"subqueries": [{"target_type": "record",
+                                           "semantic_hint": "movies", **sq}],
+                           "answer_shape": "text"})
+    fake_backend.set_answer("ok")
+
+
+@requires_db
+def test_recall_keeps_all_relevant_rows_and_drops_unrelated(db, config, fake_backend):
+    rel = _seed_movies(db)
+    _plan(fake_backend)
+    ans = QueryPipeline(fake_backend, _QEmb(), config.resolver).answer(
+        db, "which movies did I watch?", NOW)
+    assert {r.record_id for r in ans.list_records} == {r.id for r in rel}
+    assert ans.n_rows == ans.total_rows == 60
+    assert len(fake_backend.last_phrase_rows) == 60
+    assert "Showing" not in ans.text
+
+
+@requires_db
+def test_safety_ceiling_bounds_prompt_and_says_so(db, config, fake_backend):
+    _seed_movies(db)
+    _plan(fake_backend)
+    pipe = QueryPipeline(fake_backend, _QEmb(), config.resolver,
+                         query_cfg=QueryConfig(), num_ctx=1500)   # ~2.2k chars of rows
+    ans = pipe.answer(db, "which movies did I watch?", NOW)
+    shown = len(fake_backend.last_phrase_rows)
+    assert 0 < shown < 60
+    assert ans.n_rows == shown and ans.total_rows == 60
+    assert len(ans.list_records) == 60                    # the full set stays available
+    assert f"Showing {shown} of 60" in ans.text
+
+
+@requires_db
+def test_counting_question_uses_the_full_set_not_the_truncated_list(db, config, fake_backend):
+    _seed_movies(db)
+    _plan(fake_backend)
+    seen = {}
+    orig = fake_backend.phrase
+    fake_backend.phrase = lambda q, rows, shape, **k: (seen.update(q=q), orig(q, rows, shape, **k))[1]
+    pipe = QueryPipeline(fake_backend, _QEmb(), config.resolver,
+                         query_cfg=QueryConfig(), num_ctx=1500)
+    ans = pipe.answer(db, "how many movies did I watch?", NOW)
+    assert ans.count == 60
+    assert "there are 60 matching items" in seen["q"]
+    assert len(fake_backend.last_phrase_rows) < 60
+
+
+@requires_db
+def test_broad_kind_filter_does_not_make_unrelated_rows_exact_matches(db, config, fake_backend):
+    rel = _seed_movies(db)
+    _plan(fake_backend, kind_filter=["note"])      # every seeded row is a note
+    ans = QueryPipeline(fake_backend, _QEmb(), config.resolver).answer(
+        db, "which movies did I watch?", NOW)
+    assert {r.record_id for r in ans.list_records} == {r.id for r in rel}
+
+
+@requires_db
+def test_exact_structured_and_overdue_rows_survive_with_no_similarity(db, config, fake_backend):
+    _seed_movies(db, n_rel=5, n_unrel=0)
+    u = db.query(m.Utterance).first()
+    od = m.Record(kind="task", title="renew passport", status="open", attributes={},
+                  due_at=NOW - dt.timedelta(days=3), source_utterance_id=u.id,
+                  embedding=_vec(0.1))
+    db.add(od); db.flush()
+    _plan(fake_backend, kind_filter=["task"], status_filter=["open"])
+    ans = QueryPipeline(fake_backend, _QEmb(), config.resolver).answer(db, "what's open?", NOW)
+    assert od.id in {r.record_id for r in ans.list_records}

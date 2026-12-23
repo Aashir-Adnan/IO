@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import datetime as _dt
+import json
 
 from io_assistant.backend.interface import Backend
 from io_assistant.resolve.dates import local_now, to_local
 
-__all__ = ["Responder", "rows_to_json", "section_for"]
+__all__ = ["Responder", "fit_rows", "rows_to_json", "section_for"]
 
 _EMPTY = "I don't have anything on that yet."
 
@@ -135,6 +136,18 @@ def rows_to_json(rows: list, now: _dt.datetime | None = None) -> list[dict]:
         d["due_label"] = _due_label(due, now, precision)
         out.append(d)
     return out
+
+
+def fit_rows(rows: list, now: _dt.datetime | None, max_chars: int) -> list:
+    """The best-first prefix of `rows` whose JSON fits `max_chars` — the safety
+    ceiling on what the phrasing prompt carries. Pure arithmetic, no model."""
+    kept, used = [], 2
+    for r in rows:
+        used += len(json.dumps(rows_to_json([r], now), default=str)) + 2
+        if used > max_chars and kept:
+            break
+        kept.append(r)
+    return kept
 
 
 class Responder:

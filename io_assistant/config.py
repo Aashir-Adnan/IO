@@ -42,6 +42,17 @@ class ResolverConfig(BaseModel):
     vector_similarity_threshold: float
     confidence_gate_threshold: float
 
+class QueryConfig(BaseModel):
+    # Recall is by confidence, not by count: every memory whose match is at
+    # least this strong is recalled (cosine similarity, 0-1, of the question
+    # to the memory). Structured matches and overdue tasks are always kept.
+    # Measured with nomic-embed-text: relevant rows sit at 0.33-0.80 (median
+    # 0.51), unrelated ones at 0.21-0.61 (median 0.36, p95 0.44).
+    min_score: float = 0.45
+    # Share of agent.num_ctx (x ~3 chars/token) the recalled rows may take in
+    # the phrasing prompt; a safety ceiling only, applied after the threshold.
+    ctx_fraction: float = 0.5
+
 class ServiceConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8765
@@ -302,6 +313,7 @@ class Config(BaseModel):
     embedding_dim: int
     backend: BackendConfig
     resolver: ResolverConfig
+    query: QueryConfig = QueryConfig()
     service: ServiceConfig = ServiceConfig()
     voice: VoiceConfig = VoiceConfig()
     capture: CaptureConfig = CaptureConfig()

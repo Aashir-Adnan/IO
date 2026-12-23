@@ -94,6 +94,13 @@ news_ttl_min = 30
 fact_ttl_min = 360
 instant_ttl_min = 1440
 
+[query]
+# Recall is by confidence, not count: a memory is recalled when its match to
+# the question is at least min_score (cosine similarity). Exact matches and
+# overdue tasks always are. ctx_fraction caps what the model is shown.
+min_score = 0.45
+ctx_fraction = 0.5
+
 [resolver]
 fuzzy_threshold = 92
 vector_similarity_threshold = 0.85

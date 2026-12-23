@@ -19,7 +19,7 @@ def test_both_provenance_and_recency_win():
     recent_both = RetrievedRow(_row(1, "recent+both", 1), "record", "both", 0.1)
     old_structured = RetrievedRow(_row(2, "old", 200), "record", "structured", None)
     semantic_only = RetrievedRow(_row(3, "sem", 2), "record", "semantic", 0.2)
-    out = rank([[recent_both, old_structured], [semantic_only]], NOW, top_n=3)
+    out = rank([[recent_both, old_structured], [semantic_only]], NOW)
     assert [r.obj.id for r in out][0] == 1
     assert len(out) == 3
 
@@ -31,9 +31,26 @@ def test_dedupe_keeps_both():
     assert len(out) == 1 and out[0].provenance == "both"
 
 
-def test_top_n_caps():
-    rows = [RetrievedRow(_row(i, str(i), i), "record", "structured", None) for i in range(50)]
-    assert len(rank([rows], NOW, top_n=20)) == 20
+def test_no_count_cap_threshold_keeps_every_relevant_row():
+    """60 relevant semantic rows (cosine similarity 0.5-0.8) all survive; 40
+    unrelated ones (similarity ~0.3) are dropped. No top-N."""
+    rel = [RetrievedRow(_row(i, "r", i % 90), "record", "semantic", 0.5 - i * 0.004)
+           for i in range(60)]
+    unrel = [RetrievedRow(_row(100 + i, "u", 1), "record", "semantic", 0.7 + i * 0.001)
+             for i in range(40)]
+    out = rank([rel + unrel], NOW, min_score=0.45)
+    assert {r.obj.id for r in out} == set(range(60))
+
+
+def test_structured_and_overdue_rows_survive_the_threshold():
+    exact = RetrievedRow(_row(1, "exact", 400), "record", "structured", None)
+    both = RetrievedRow(_row(2, "both", 400), "record", "both", 0.95)
+    od = RetrievedRow(types.SimpleNamespace(
+        id=3, title="od", status="open", occurred_at=None, created_at=NOW,
+        due_at=NOW - dt.timedelta(days=3)), "record", "semantic", 0.99)
+    weak = RetrievedRow(_row(4, "weak", 1), "record", "semantic", 0.9)
+    out = rank([[exact, both, od, weak]], NOW, min_score=0.45)
+    assert {r.obj.id for r in out} == {1, 2, 3}
 
 
 class _Rec:
