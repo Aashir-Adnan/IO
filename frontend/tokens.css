@@ -40,6 +40,14 @@
 }
 
 :root {
+  /* ── motion: one easing + duration scale (motion.js DUR mirrors the durations) ── */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);        /* everything that arrives */
+  --ease-in: cubic-bezier(.3, 0, .8, .15);        /* exits */
+  --ease-std: cubic-bezier(.32, .72, 0, 1);       /* panels sliding */
+  --dur-fast: 120ms;   /* hover, press, small state changes */
+  --dur-base: 200ms;   /* panels, fades */
+  --dur-slow: 320ms;   /* arrivals, view changes */
+
   /* accent ramp — shared by both themes (the blurple is the brand) */
   /* violet on black — the Nexus palette */
   --color-accent: #a78bfa;

@@ -51,3 +51,17 @@ def test_letter_spans_escape_text_and_index_letters():
     assert ">&lt;</b>" in html and ">&gt;</b>" in html and ">&amp;</b>" in html
     assert html.count('class="k-l"') == len("a<b> & c")
     assert 'style="--i:0"' in html and "&nbsp;" in html
+
+
+def test_js_durations_mirror_the_css_tokens():
+    """One duration scale: motion.js DUR == --dur-* in tokens.css."""
+    import re
+    css = (FRONTEND / "tokens.css").read_text()
+    tokens = {k: int(v) for k, v in re.findall(r"--dur-(fast|base|slow):\s*(\d+)ms", css)}
+    assert tokens == _run("m.DUR")
+
+
+def test_no_hardcoded_easing_curves_in_css():
+    """Easing curves live in tokens.css only."""
+    for name in ("app.css", "motion.css"):
+        assert "cubic-bezier" not in (FRONTEND / name).read_text(), name
