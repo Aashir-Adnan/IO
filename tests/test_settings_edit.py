@@ -16,7 +16,7 @@ from io_assistant.service.settings_edit import (
 def test_current_values_reads_the_live_config(config):
     vals = current_values(config)
     assert vals["agent.enabled"] == config.agent.enabled
-    assert vals["backend.provider"] == config.backend.provider
+    assert vals["backend.profile"] == config.backend.profile
     assert set(vals) == {f.key for f in EDITABLE}
 
 
@@ -41,7 +41,8 @@ def test_apply_writes_only_the_local_file_and_keeps_other_overrides(tmp_path):
 @pytest.mark.parametrize("change", [
     {"database_url": "postgresql://evil"},
     {"service.remote_token": ""},
-    {"backend.provider": "openai"},          # not a choice
+    {"backend.provider": "anthropic"},       # no longer editable
+    {"backend.profile": "turbo"},            # not a choice
     {"agent.enabled": "yes"},                # wrong type
     {"ui.name": 5},
 ])
@@ -65,7 +66,7 @@ def test_settings_routes_round_trip(config, tmp_path):
         body = c.get("/settings/config").json()
         assert body["restart_needed"] is False
         fields = {f["key"]: f for f in body["fields"]}
-        assert fields["backend.provider"]["choices"] == ["local", "anthropic", "hybrid"]
+        assert "backend.provider" not in fields          # local is the only backend
         assert fields["agent.enabled"]["value"] == config.agent.enabled
 
         r = c.put("/settings/config", json={"agent.writes": False})

@@ -12,23 +12,15 @@ class FakeKv implements KeyValueStore {
 }
 
 void main() {
-  test('setApiKey then getApiKey round-trips', () async {
-    final kv = FakeKv();
-    final store = SecureStore(kv);
-    await store.setApiKey('sk-ant-xyz');
-    expect(await store.getApiKey(), 'sk-ant-xyz');
+  test('an Anthropic key left by an older version is deleted', () async {
+    final kv = FakeKv()..data['anthropic_api_key'] = 'sk-ant-xyz';
+    await SecureStore(kv).forgetLegacyApiKey();
+    expect(kv.data.containsKey('anthropic_api_key'), isFalse);
   });
 
-  test('getApiKey is null before anything is set', () async {
-    final store = SecureStore(FakeKv());
-    expect(await store.getApiKey(), isNull);
-  });
-
-  test('clearApiKey removes it', () async {
-    final kv = FakeKv();
-    final store = SecureStore(kv);
-    await store.setApiKey('sk-ant-xyz');
-    await store.clearApiKey();
-    expect(await store.getApiKey(), isNull);
+  test('forgetting touches nothing else', () async {
+    final kv = FakeKv()..data['home_server_url'] = 'http://x';
+    await SecureStore(kv).forgetLegacyApiKey();
+    expect(kv.data, {'home_server_url': 'http://x'});
   });
 }

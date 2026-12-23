@@ -2,6 +2,14 @@
 
 Date: 2026-09-23 · Status: approved
 
+> **Update 2026-12-22: no cloud AI.** The phone no longer calls Anthropic and
+> stores no API key (an old one is deleted on launch). Its decide / plan /
+> phrase / acknowledge prompts are rendered on the phone as before and sent to
+> the paired desktop, `POST /phone/complete` (bearer token), which runs them on
+> its local model. Chat needs a paired desktop; memory, tasks and sync don't.
+> Where this spec says "Anthropic" or "API key" below, read "the desktop's
+> local model" / "pairing".
+
 ## Goal
 
 IO runs entirely on a phone: no desktop required, own on-device memory, synced

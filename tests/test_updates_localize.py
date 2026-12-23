@@ -30,16 +30,16 @@ def repo(tmp_path):
 
 def test_edits_move_to_local_and_tracked_file_is_restored(repo):
     p = repo / "config.toml"
-    edited = p.read_text().replace('provider = "local"', 'provider = "anthropic"') \
+    edited = p.read_text().replace('profile = "light"', 'profile = "quality"') \
                           .replace("fuzzy_threshold = 92", "fuzzy_threshold = 90")
     p.write_text(edited)
     before = load_config(p)               # the user's effective settings
     diff = split_local(repo)
-    assert diff == {"backend": {"provider": "anthropic"},
+    assert diff == {"backend": {"profile": "quality"},
                     "resolver": {"fuzzy_threshold": 90}}
     local = tomllib.loads((repo / "config.local.toml").read_text())
     assert local == diff
-    assert 'provider = "local"' in p.read_text()          # tracked file restored
+    assert 'profile = "light"' in p.read_text()          # tracked file restored
     assert load_config(p) == before                        # same effective config
 
 
@@ -51,10 +51,10 @@ def test_unchanged_config_writes_nothing(repo):
 def test_existing_local_file_is_never_overwritten(repo):
     (repo / "config.local.toml").write_text('[ui]\nname = "Keep"\n')
     p = repo / "config.toml"
-    p.write_text(p.read_text().replace('provider = "local"', 'provider = "hybrid"'))
+    p.write_text(p.read_text().replace('profile = "light"', 'profile = "quality"'))
     assert split_local(repo) == {}
     assert (repo / "config.local.toml").read_text() == '[ui]\nname = "Keep"\n'
-    assert 'provider = "hybrid"' in p.read_text()          # left as the user had it
+    assert 'profile = "quality"' in p.read_text()          # left as the user had it
 
 
 def test_dump_toml_round_trips():

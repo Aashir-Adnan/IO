@@ -23,6 +23,7 @@ from io_assistant.db import models as m
 from io_assistant.db.base import make_engine, make_session_factory
 from io_assistant.orchestrator import Orchestrator, PendingComplete, PendingStore
 from io_assistant.service.schemas import (
+    PhoneCompleteIn,
     CaptionConfirmIn,
     CaptionIn,
     CaptionOut,
@@ -185,7 +186,7 @@ def create_app(
         except Exception:
             db_ok = False
         return HealthOut(
-            ok=db_ok, database=db_ok, backend_provider=config.backend.provider
+            ok=db_ok, database=db_ok, backend_provider="local"
         )
 
     @app.post("/utterance", response_model=TurnResponse)
@@ -512,6 +513,23 @@ def create_app(
         if runner.raise_window():
             return {"raised": True}
         raise HTTPException(status_code=404, detail="no desktop window in this process")
+
+    @app.post("/phone/complete")
+    def phone_complete(body: PhoneCompleteIn):
+        """The paired phone's model calls (decide / plan / phrase /
+        acknowledge, rendered on the phone from the desktop's own prompt
+        files) run on this machine's local model. The phone has no model of
+        its own and IO never calls a cloud AI; reaching this from the phone
+        needs the remote_token (rules/local-first.md case 11)."""
+        from io_assistant.backend.local import LocalBackendError
+
+        try:
+            text = orchestrator._backend.complete(body.system, body.user,
+                                                  json_mode=body.json_)
+        except LocalBackendError:
+            raise HTTPException(status_code=503,
+                                detail="the local model isn't available") from None
+        return {"text": text}
 
     @app.get("/web")
     def web_smoke(q: str, kind: str = "fact"):

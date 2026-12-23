@@ -50,19 +50,8 @@ def test_searxng_not_started_when_web_disabled(config, monkeypatch):
     ensure_searxng(config)          # no-op, no socket, no container
 
 
-def test_ollama_not_touched_for_cloud_only_backend(config, monkeypatch):
-    from io_assistant.service.bootstrap import ensure_ollama
-    config.backend.provider = "anthropic"
-    config.backend.embedder = "builtin"
-    _no_subprocess(monkeypatch)
-    monkeypatch.setattr("io_assistant.service.bootstrap.ollama_reachable",
-                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("no ping")))
-    ensure_ollama(config)
-
-
 def test_ollama_left_alone_when_already_up(config, monkeypatch):
     from io_assistant.service.bootstrap import ensure_ollama
-    config.backend.provider = "local"
     _no_subprocess(monkeypatch)
     monkeypatch.setattr("io_assistant.service.bootstrap.ollama_reachable",
                         lambda *a, **k: True)
@@ -71,7 +60,6 @@ def test_ollama_left_alone_when_already_up(config, monkeypatch):
 
 def test_ollama_spawned_with_the_resource_budget(config, monkeypatch):
     from io_assistant.service import bootstrap
-    config.backend.provider = "local"
     up = iter([False, True])
     monkeypatch.setattr(bootstrap, "ollama_reachable", lambda *a, **k: next(up))
     monkeypatch.setattr(bootstrap, "_ollama_is_system_service", lambda: False)
@@ -104,7 +92,6 @@ def fake_ollama():
 
 
 def _local(config, fake):
-    config.backend.provider = "local"
     config.backend.ollama_url = fake.url
     config.backend.embedder = "builtin"
 
@@ -192,7 +179,6 @@ def test_both_missing_are_offered_together(config, fake_ollama):
 
 def test_ollama_not_installed_points_at_the_installer(config, monkeypatch):
     from io_assistant.service import bootstrap
-    config.backend.provider = "local"
     config.backend.ollama_url = "http://127.0.0.1:9"
     monkeypatch.setattr("shutil.which", lambda n: None)
     with pytest.raises(bootstrap.BootstrapError) as e:
@@ -204,7 +190,6 @@ def test_ollama_not_installed_points_at_the_installer(config, monkeypatch):
 
 def test_ollama_system_service_gets_the_command_and_retry(config, monkeypatch):
     from io_assistant.service import bootstrap
-    config.backend.provider = "local"
     config.backend.ollama_url = "http://127.0.0.1:9"
     monkeypatch.setattr("shutil.which", lambda n: "/usr/bin/ollama")
     monkeypatch.setattr(bootstrap, "_ollama_is_system_service", lambda: True)
@@ -225,10 +210,3 @@ def test_docker_missing_points_at_docker_with_retry(config, monkeypatch):
     assert pl["kind"] == "docker" and pl["link"]["key"] == "docker" and pl["retry"]
 
 
-def test_models_ready_skips_cloud_only(config, monkeypatch):
-    from io_assistant.service import bootstrap
-    config.backend.provider = "anthropic"
-    config.backend.embedder = "builtin"
-    monkeypatch.setattr(bootstrap, "ensure_ollama",
-                        lambda cfg, **k: (_ for _ in ()).throw(AssertionError("no ollama")))
-    bootstrap.ensure_models(config)

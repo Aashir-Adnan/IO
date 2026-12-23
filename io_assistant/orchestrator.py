@@ -275,13 +275,6 @@ def _split_is_faithful(text: str, parts: list[str]) -> bool:
     return sum(w in kept for w in content) / len(content) >= _SPLIT_MIN_COVERAGE
 
 
-def _parallel_parts_allowed(config) -> bool:
-    """Parts may be planned concurrently only on a backend that serves
-    concurrent calls. Local Ollama runs OLLAMA_NUM_PARALLEL=1
-    (rules/resource-budget.md), so there parts run one after another."""
-    return config.backend.provider in ("anthropic", "hybrid")
-
-
 def _join_messages(msgs: list[str]) -> str:
     msgs = [x.strip() for x in msgs if x and x.strip()]
     sep = "\n\n" if any("\n" in x for x in msgs) else " "
@@ -612,11 +605,9 @@ class Orchestrator:
                                   confirmed=confirmed, history=history)
 
     def _handle_fresh(self, session, text: str, *, source, captured_at, now,
-                      confirmed: bool, history, split: bool = True,
-                      planned=None) -> HandleResult:
+                      confirmed: bool, history, split: bool = True) -> HandleResult:
         """One message (or one part of a compound message): deterministic
-        prechecks, then the split gate, then plan + dispatch. `planned` is a
-        future holding this part's plan when it was planned concurrently."""
+        prechecks, then the split gate, then plan + dispatch."""
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -726,10 +717,7 @@ class Orchestrator:
                                       source=source, captured_at=captured_at)
 
         _emit("Planning your request")
-        if planned is not None:
-            plan = planned.result()
-        else:
-            plan = self._plan_one(session, text, now, history, confirmed=confirmed)
+        plan = self._plan_one(session, text, now, history, confirmed=confirmed)
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
         steps = plan.steps or [Step(kind="unknown")]
@@ -786,14 +774,13 @@ class Orchestrator:
     def _handle_parts(self, session, text, parts, *, source, captured_at, now,
                       history) -> HandleResult:
         """Each part runs the per-utterance path on its own; DB writes happen
-        here, in part order, in this one session. Planning (the model calls)
-        may run concurrently first, on cloud backends only."""
+        here, in part order, in this one session. Parts are planned one after
+        another: local Ollama serves one call at a time."""
         whole = m.Utterance(text=text, source=source, captured_at=captured_at,
                             resolved_intent="compound", marker="compound")
         session.add(whole)
         session.flush()
         _emit("Split into parts", f"{len(parts)} parts")
-        futures = self._prefetch_plans(session, parts, now, history)
         token = _COMPOUND_UTT.set(whole.id)
         try:
             results = []
@@ -801,32 +788,10 @@ class Orchestrator:
                 _emit(f"Part {i + 1} of {len(parts)}", part)
                 results.append(self._handle_fresh(
                     session, part, source=source, captured_at=captured_at,
-                    now=now, confirmed=False, history=history, split=False,
-                    planned=futures[i]))
+                    now=now, confirmed=False, history=history, split=False))
         finally:
             _COMPOUND_UTT.reset(token)
         return self._merge_parts(results)
-
-    def _prefetch_plans(self, session, parts, now, history) -> list:
-        """Futures for the parts' plans when the backend can run calls side by
-        side; a part a pure precheck will answer is left out (no call)."""
-        if not _parallel_parts_allowed(self._config):
-            return [None] * len(parts)
-        from concurrent.futures import ThreadPoolExecutor
-
-        ctx = self._decide_context(session, history)
-        todo = [i for i, p in enumerate(parts)
-                if smalltalk_reply(p) is None and not self._complete_precheck(p)
-                and self._web_precheck(p) is None]
-        futures: list = [None] * len(parts)
-        if not todo:
-            return futures
-        pool = ThreadPoolExecutor(max_workers=len(todo), thread_name_prefix="io-part")
-        for i in todo:
-            futures[i] = pool.submit(self._planner_for(parts[i]), parts[i], now,
-                                     context=ctx)
-        pool.shutdown(wait=False)
-        return futures
 
     @staticmethod
     def _merge_parts(results: list[HandleResult]) -> HandleResult:

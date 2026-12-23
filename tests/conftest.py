@@ -26,8 +26,7 @@ def config() -> Config:
             "IO_TEST_DATABASE_URL", "postgresql+psycopg://io:io@localhost:5432/io_test"),
         embedding_dim=768,
         backend=BackendConfig(
-            provider="local", profile="light",
-            anthropic_model="claude-haiku-4-5",
+            profile="light",
             ollama_url="http://localhost:11434", ollama_keep_alive="30s",
             instruct_model="qwen3:4b-instruct-2507-q4_K_M", embed_model="nomic-embed-text",
             num_thread=0,

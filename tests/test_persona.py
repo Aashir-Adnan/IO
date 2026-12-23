@@ -31,10 +31,8 @@ def test_persona_survives_format(name):
     assert "{" not in persona() and "}" not in persona()
 
 
-def test_both_backends_and_the_agent_use_the_shared_loader():
-    import io_assistant.backend.anthropic_backend as a
+def test_the_backend_and_the_agent_use_the_shared_loader():
     import io_assistant.backend.local as l
     assert l._load_prompt("respond.txt").startswith(persona())
-    assert a._prompt("respond.txt").startswith(persona())
     from io_assistant.agent.loop import _system_template
     assert _system_template().startswith(persona())

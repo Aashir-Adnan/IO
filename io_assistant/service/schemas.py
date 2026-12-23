@@ -172,3 +172,10 @@ class CaptionOut(BaseModel):
     gated: bool = False
     reasons: list[str] = Field(default_factory=list)
     pending_token: str | None = None
+
+
+class PhoneCompleteIn(BaseModel):
+    """POST /phone/complete: one prompt the paired phone rendered."""
+    system: str = Field(max_length=50_000)
+    user: str = Field(max_length=200_000)
+    json_: bool = Field(False, alias="json")

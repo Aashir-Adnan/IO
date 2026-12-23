@@ -223,10 +223,19 @@ void main() {
 
   test('a failing model call becomes an error reply, not a crash', () async {
     final (o, llm, db) = await setup();
-    llm.onDecide = (_) => throw MissingApiKey();
+    llm.onDecide = (_) => throw NotPaired();
     final r = await o.handle('hello');
     expect(r.kind, 'error');
-    expect(r.message, contains('API key'));
+    expect(r.message, contains('Pair'));
+    await db.close();
+  });
+
+  test("the desktop's model being unavailable is passed on as the reply", () async {
+    final (o, llm, db) = await setup();
+    llm.onDecide = (_) => throw ModelUnavailable('desktop asleep');
+    final r = await o.handle('hello');
+    expect(r.kind, 'error');
+    expect(r.message, 'desktop asleep');
     await db.close();
   });
 

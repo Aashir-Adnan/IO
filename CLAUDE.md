@@ -9,11 +9,13 @@ files and skills are relevant.
 
 ## Prime directive
 
-**Local-first.** IO runs on the user's machine. The only sanctioned non-local
-network call is the opt-in Anthropic backend (`backend.provider` = "anthropic" or
-"hybrid" in config.toml). Everything else stays local — no telemetry, no
-analytics, no CDN assets, no bundled cloud calls. Any other outbound connection
-to a non-local host is a bug.
+**Local-first.** IO runs on the user's machine and only ever runs local models:
+the user's data is never sent to a third-party AI or model API (the Anthropic
+backend was removed 2026-12-22; the phone's model calls go to the paired
+desktop). The only non-local network calls are the opt-in ones listed in
+`.claude/rules/local-first.md` (web search, update fetches, Drive sync, weather,
+Gmail metadata, …). No telemetry, no analytics, no CDN assets, no bundled cloud
+calls. Any other outbound connection to a non-local host is a bug.
 
 ## Memory scaffold
 

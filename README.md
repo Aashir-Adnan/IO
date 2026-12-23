@@ -42,8 +42,8 @@ machine. It only goes online for features you turn on.
 
 <img align="right" src="docs/media/home.png" width="320" alt="IO's home screen: clock, the day's agenda, to-do, weather and time-zone widgets, and the ask bar.">
 
-The model (local Qwen3 4B through Ollama by default, or Anthropic's Claude if
-you opt in) is only used to understand and phrase. SQL, dates, matching
+The model (Qwen3 4B, running locally through Ollama) is only used to
+understand and phrase. IO never sends your data to a cloud AI. SQL, dates, matching
 "Sarah" to the right person, filtering and ranking are all ordinary Python, so
 a smaller model can understand less but can't corrupt your data.
 
@@ -147,7 +147,6 @@ Everything else only happens once you turn it on:
 
 | Feature | What leaves the machine |
 |---|---|
-| Anthropic backend (`provider = "anthropic"` / `"hybrid"`) | Your messages (and file text IO reads for you) go to `api.anthropic.com`, using your own key from the environment |
 | Soniox speech-to-text | Microphone audio goes to Soniox |
 | Web answers | Searches go to your own SearXNG container, then IO fetches the result pages directly |
 | Memory sync (Google Drive) | Your memories go to IO's hidden app folder in *your* Drive |
@@ -161,14 +160,14 @@ The full list is in [`.claude/rules/local-first.md`](.claude/rules/local-first.m
 ## Configuration
 
 Most settings are in IO under **Account → IO configuration**: your name, the
-model (local, Anthropic or hybrid), the local profile (`light` or `quality`),
+local model profile (`light` or `quality`),
 computer access, the file library, web answers, sync, update checks and
 speech-to-text. They take effect the next time IO opens.
 
 Everything else is in `config.toml`, which explains each option inline. Put
 your own changes in `config.local.toml` next to it. That file wins over
 `config.toml` and is kept across updates, and the Account panel writes to it
-too. Secrets such as `ANTHROPIC_API_KEY` and `SONIOX_API_KEY` go in your
+too. Secrets such as `SONIOX_API_KEY` go in your
 environment or a `.env` file, never in the config. Where the files are:
 
 - **Windows install:** `%LOCALAPPDATA%\Programs\IO\`
@@ -201,7 +200,7 @@ Whisper and the Kokoro voice, and says what's missing:
 
 This runs `uv run pytest` against a separate `io_test` database. The database
 is never mocked. Tests that need live services skip by default; turn them on
-with `IO_OLLAMA_TESTS`, `IO_ANTHROPIC_TESTS`, `IO_VOICE_TESTS`,
+with `IO_OLLAMA_TESTS`, `IO_VOICE_TESTS`,
 `IO_BUILTIN_EMBED_TESTS` or `IO_UI_TESTS`. The design specs are in
 `docs/superpowers/specs/`, including
 [the release installers](docs/superpowers/specs/2026-12-13-release-installers-design.md).

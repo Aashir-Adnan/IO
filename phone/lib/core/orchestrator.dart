@@ -6,7 +6,6 @@
 library;
 
 import 'package:sqflite/sqflite.dart';
-import 'anthropic_client.dart';
 import 'db.dart' show newSyncId;
 import 'extraction.dart';
 import 'llm.dart';
@@ -66,10 +65,11 @@ class Orchestrator {
         results.add(await _dispatch(step, text, now, context));
       }
       return _merge(results);
-    } on MissingApiKey {
-      return const TurnResult('error', 'Add your Anthropic API key in Settings first.');
-    } on AnthropicApiError catch (e) {
-      return TurnResult('error', 'Anthropic is unavailable right now (HTTP ${e.statusCode}) — try again.');
+    } on NotPaired {
+      return const TurnResult('error',
+          "Pair with your desktop in Settings first: IO on your phone uses your computer's local model.");
+    } on ModelUnavailable catch (e) {
+      return TurnResult('error', e.message);
     } on PlanParseError {
       return const TurnResult('error', "I couldn't understand the model's reply — try again.");
     } on PersistError catch (e) {

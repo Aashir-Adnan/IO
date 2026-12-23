@@ -286,7 +286,7 @@ Total: about 4.8 GB of downloads, ~7.5 GB on disk."
 GPU_TXT=${GPU:-"none found (IO runs on the CPU; replies are slower)"}
 WARN=""
 (( MEM < 8 )) && WARN+="
-!! Under 8 GB RAM: the local model will struggle. Consider the Anthropic backend."
+!! Under 8 GB RAM: the local model will struggle (replies will be slow)."
 (( DISK < 10 )) && WARN+="
 !! Under 10 GB free in your home folder; setup needs about 7 GB."
 show "Your computer" "Memory: ${MEM} GB  (8 GB minimum, 16 GB recommended)
@@ -393,7 +393,7 @@ Install it now? This runs:
       curl -fsSL https://ollama.com/install.sh -o "$tmp" && sh "$tmp"; rm -f "$tmp"
     fi
   else
-    warn "Ollama skipped. Install it later (https://ollama.com/download) or pick the Anthropic backend in IO's Account panel."
+    warn "Ollama skipped. Install it later (https://ollama.com/download): IO needs it to answer."
   fi
 fi
 if command -v ollama >/dev/null; then

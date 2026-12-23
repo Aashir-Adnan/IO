@@ -141,6 +141,12 @@ class LocalBackend:
                 f"ollama chat returned an unexpected body: {data!r}"
             ) from e
 
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+        """One plain chat call for an already-rendered prompt: the paired
+        phone's decide / plan / phrase / acknowledge turns (POST
+        /phone/complete). Same model, options and keep_alive as every call."""
+        return self._chat(system, user, json_mode=json_mode)
+
     def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
         """One round of the agent loop via Ollama native tool calling."""
         from io_assistant.agent.wire import parse_ollama

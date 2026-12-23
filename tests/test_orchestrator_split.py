@@ -236,14 +236,12 @@ def test_gates_beyond_the_first_are_queued(config, db, fake_backend):
     assert db.query(m.Record).filter_by(title="walked the dog").count() == 1
 
 
-def test_parts_plan_concurrently_only_on_cloud_backends(config):
-    from io_assistant.orchestrator import _parallel_parts_allowed
-    config.backend.provider = "local"
-    assert _parallel_parts_allowed(config) is False
-    config.backend.provider = "anthropic"
-    assert _parallel_parts_allowed(config) is True
-    config.backend.provider = "hybrid"
-    assert _parallel_parts_allowed(config) is True
+def test_parts_are_planned_one_after_another(config):
+    """Local Ollama serves one call at a time (OLLAMA_NUM_PARALLEL=1), so
+    compound-message parts are never planned concurrently."""
+    import io_assistant.orchestrator as o
+    assert not hasattr(o, "_parallel_parts_allowed")
+    assert not hasattr(o.Orchestrator, "_prefetch_plans")
 
 
 @requires_db

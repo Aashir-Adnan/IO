@@ -42,7 +42,7 @@ SyncInfo state({bool configured = true, bool signedIn = false, bool syncing = fa
         signingIn: false, lastSyncedAt: last, error: error);
 
 Widget host(SyncState s) => MaterialApp(
-    home: SettingsScreen(store: SecureStore(FakeKv()), sync: s, onKeyRemoved: () {}));
+    home: SettingsScreen(store: SecureStore(FakeKv()), sync: s));
 
 void main() {
   testWidgets('signed out: offers Google sign-in and nothing else', (tester) async {
@@ -103,7 +103,7 @@ void main() {
       final home = HomeServerStore(MemKv());
       await tester.pumpWidget(MaterialApp(
           home: SettingsScreen(
-              store: SecureStore(FakeKv()), sync: FakeSync(state()), onKeyRemoved: () {},
+              store: SecureStore(FakeKv()), sync: FakeSync(state()),
               home: home, homeCheck: () async => 'Connected to your desktop.')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('home-url')));

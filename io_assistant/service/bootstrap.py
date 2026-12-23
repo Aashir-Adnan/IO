@@ -165,9 +165,6 @@ def ensure_ollama(config: Config, *, wait_s: float = 15) -> None:
     ever 127.0.0.1 (config.backend.ollama_url). Spawned with the light-profile
     budget (rules/resource-budget.md). Failure is non-fatal: IO opens and the
     model answers once Ollama is up."""
-    b = config.backend
-    if b.provider == "anthropic" and b.embedder != "ollama":
-        return
     if ollama_reachable(config):
         return
     exe = shutil.which("ollama")
@@ -249,11 +246,7 @@ def ensure_models(config: Config) -> None:
     Download button), then the instruct model LOADED (with the options every
     call uses), so the first message is answered at warm speed."""
     b = config.backend
-    if b.provider == "anthropic" and b.embedder != "ollama":
-        return
     ensure_ollama(config)
-    if b.provider == "anthropic":
-        return
     installed = installed_models(config)
     if installed is not None:
         need: list[str] = []

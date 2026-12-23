@@ -1,6 +1,6 @@
-"""Convert the neutral agent transcript to/from Ollama and Anthropic formats.
+"""Convert the neutral agent transcript to/from Ollama's format.
 
-Pure functions; the backends add only the transport.
+Pure functions; the backend adds only the transport.
 """
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from io_assistant.agent.repair import recover_calls, repair_json, resolve_name
 from io_assistant.agent.tools import ToolSpec
 from io_assistant.agent.types import AgentTurn, ToolCall
 
-__all__ = ["ollama_tools", "ollama_messages", "parse_ollama",
-           "anthropic_tools", "anthropic_messages", "parse_anthropic"]
+__all__ = ["ollama_tools", "ollama_messages", "parse_ollama"]
 
 
 def _new_id() -> str:
@@ -104,48 +103,3 @@ def parse_ollama(message: dict, tool_names: set[str], *, repair: bool = True) ->
 def _repair_args(raw) -> dict | None:
     v = repair_json(raw) if isinstance(raw, str) else None
     return v if isinstance(v, dict) else None
-
-
-# --- Anthropic ------------------------------------------------------------
-
-def anthropic_tools(specs: list[ToolSpec]) -> list[dict]:
-    return [{"name": s.name, "description": s.description, "input_schema": s.json_schema()}
-            for s in specs]
-
-
-def anthropic_messages(messages: list[dict]) -> tuple[str, list[dict]]:
-    system_parts, out = [], []
-    for m in messages:
-        role = m["role"]
-        if role == "system":
-            system_parts.append(m["content"])
-        elif role == "assistant":
-            blocks = []
-            if m.get("content"):
-                blocks.append({"type": "text", "text": m["content"]})
-            for c in m.get("tool_calls") or []:
-                blocks.append({"type": "tool_use", "id": c.id, "name": c.name, "input": c.args})
-            out.append({"role": "assistant", "content": blocks or [{"type": "text", "text": ""}]})
-        elif role == "tool":
-            block = {"type": "tool_result", "tool_use_id": m["tool_call_id"],
-                     "content": m["content"]}
-            prev = out[-1] if out else None
-            if prev and prev["role"] == "user" and isinstance(prev["content"], list) \
-                    and prev["content"] and prev["content"][0].get("type") == "tool_result":
-                prev["content"].append(block)
-            else:
-                out.append({"role": "user", "content": [block]})
-        else:
-            out.append({"role": "user", "content": m["content"]})
-    return "\n\n".join(system_parts), out
-
-
-def parse_anthropic(content) -> AgentTurn:
-    texts, calls = [], []
-    for b in content:
-        kind = getattr(b, "type", None)
-        if kind == "text":
-            texts.append(b.text)
-        elif kind == "tool_use":
-            calls.append(ToolCall(b.id, b.name, dict(b.input or {})))
-    return AgentTurn(text="".join(texts).strip(), tool_calls=calls)
