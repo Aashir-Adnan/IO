@@ -364,7 +364,8 @@ def create_app(
             provider = "soniox"
         else:
             provider = "whisper"
-        return {"provider": provider, "streaming": streaming}
+        return {"provider": provider, "streaming": streaming,
+                "silence_stop_s": config.voice.silence_stop_s}
 
     @app.post("/voice/stream-token")
     def voice_stream_token():
