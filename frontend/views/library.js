@@ -2,6 +2,7 @@ import { icon } from "../vendor/icons.js";
 import { WavRecorder } from "../vendor/recorder.js";
 import { Lightbox } from "../components/lightbox.js";
 import { mountPeople } from "./people.js";
+import { holdToConfirm, collapse } from "../fx.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -246,18 +247,15 @@ export function mount(root, ctx) {
       b.onclick = () => { if (mode !== "files") setMode("files"); openFolder(b.dataset.path); };
     });
     nav.querySelectorAll(".lib-nav-forget[data-path]").forEach((b) => {
-      b.onclick = async (e) => {
-        e.stopPropagation();
-        if (!b.classList.contains("confirm")) {
-          b.classList.add("confirm"); b.textContent = "forget?";
-          setTimeout(() => { b.classList.remove("confirm"); b.innerHTML = icon("x", { size: 12 }); }, 2500);
-          return;
-        }
+      b.title = "Hold to stop tracking this folder";
+      b.onclick = (e) => e.stopPropagation();
+      holdToConfirm(b, async () => {
         try { await ctx.api.forgetFile(b.dataset.path); } catch { /* ignore */ }
         if (open && open.folder_path === b.dataset.path) { open = null; selected = null; ctx.store.set({ gallery: null }); }
         await loadRoots();
-        renderAll();
-      };
+        const row = b.closest(".lib-nav-item");
+        row ? collapse(row, renderAll) : renderAll();
+      });
     });
     nav.querySelectorAll(".lib-nav-sub[data-sub]").forEach((b) => {
       b.onclick = () => browse(b.dataset.sub);

@@ -3,6 +3,7 @@
 // button that fixes it. The token is never shown. The QR hides when Settings
 // closes or the server's timeout passes. Returns a cleanup for Settings.close().
 import { pairView, PHONE_APP_URL, TAILSCALE_URL } from "../pair.js";
+import { checkSvg } from "../fx.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -60,11 +61,11 @@ export function mountPair(box, ctx) {
     if (v.state === "ready" && !qr && !done && !busy && !note) { show(v.ip); }
     const remoteOn = status && (status.pending_host || !status.loopback_only);
     const line = qr ? v.text : done === "paired" ? "" : v.state === "ready" ? "" : v.text;
-    const stat = qr ? "Waiting…" : done === "paired" ? "Paired ✓" : "";
+    const stat = qr ? "Waiting…" : done === "paired" ? `${checkSvg(16).replace("chk", "chk on")} Paired` : "";
     box.innerHTML = `
       ${qr ? `<div class="pair-qr" aria-label="Pairing QR code">${qr.svg}</div>` : ""}
       ${line ? `<p class="settings-note">${esc(line)}</p>` : ""}
-      ${stat ? `<p class="settings-note upd-msg">${esc(stat)}</p>` : ""}
+      ${stat ? `<p class="settings-note upd-msg">${qr ? esc(stat) : stat}</p>` : ""}
       ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}
       <div class="upd-actions">
         ${v.state === "allow" ? '<button type="button" class="upd-btn primary" data-act="bind">Allow phone access</button>' : ""}
