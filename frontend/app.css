@@ -624,9 +624,10 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   padding: var(--sp-3) var(--sp-4);
   border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg);
   background: var(--fill-strong);
-  font: 400 var(--fs-sm)/1.5 var(--font-body); color: var(--ink);
+  font: 400 var(--fs-md)/var(--lh-base) var(--font-body); color: var(--ink);
 }
-.msg.io { display: flex; gap: var(--sp-3); max-width: 88%; }
+/* reading width: ≤ ~72 characters a line, like every comfortable chat UI */
+.msg.io { display: flex; gap: var(--sp-3); max-width: min(88%, 46rem); }
 .msg.io .io-avatar {
   flex: none; width: 20px; height: 20px; margin-top: var(--sp-1);
   border-radius: 50%; background: color-mix(in srgb, var(--color-accent) 22%, transparent);
