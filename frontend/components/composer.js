@@ -1,14 +1,15 @@
 import { icon } from "../vendor/icons.js";
 import { statusWord } from "../motion.js";
+import { mountAttach } from "../attach.js";
 
-export function Composer(root, { onSend, onMic, compact = false, placeholder } = {}) {
+export function Composer(root, { onSend, onMic, compact = false, placeholder, ctx = null } = {}) {
   const el = document.createElement("div");
   el.className = "composer" + (compact ? " compact" : "");
   el.innerHTML = `
     ${compact ? "" : '<span class="composer-lbl lbl">INPUT</span>'}
-    <button class="composer-mic" type="button" aria-label="Voice">${icon("mic", { size: 16 })}</button>
     <textarea rows="1" placeholder="${placeholder || "Ask IO anything"}"></textarea>
-    ${compact ? `<button class="composer-send" type="button" aria-label="Send">${icon("arrowUp", { size: 16 })}</button>` : ""}
+    <button class="composer-mic" type="button" aria-label="Voice input" title="Voice input">${icon("mic", { size: 18 })}</button>
+    ${compact ? `<button class="composer-send" type="button" aria-label="Send" title="Send">${icon("arrowUp", { size: 18 })}</button>` : ""}
     <div class="composer-status" hidden>
       <span class="composer-status-spin"></span>
       <span class="composer-status-txt"></span>
@@ -23,11 +24,19 @@ export function Composer(root, { onSend, onMic, compact = false, placeholder } =
   ta.addEventListener("input", grow);
   grow();
 
-  const send = () => {
+  // the + menu (pictures, files, a folder); chips sit above the field
+  const attach = ctx ? mountAttach(el, ctx) : null;
+  const send = async () => {
     const v = ta.value.trim();
     if (!v) return;
+    let text = v;
+    if (attach) {
+      text = await attach.commit(v);        // null: a chip was refused, nothing is sent
+      if (text === null) return;
+      attach.done();
+    }
     ta.value = ""; grow();
-    onSend && onSend(v);
+    onSend && onSend(text);
   };
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }

@@ -4,6 +4,7 @@ import { icon } from "../vendor/icons.js";
 import { createMic } from "../mic.js";
 import { createVoiceInput } from "../voiceinput.js";
 import { mountBoard } from "../widgets/board.js";
+import { mountAttach } from "../attach.js";
 
 function greet(clockIso) {
   const h = clockIso ? new Date(clockIso).getHours() : new Date().getHours();
@@ -55,9 +56,6 @@ export function mount(root, ctx) {
           <button type="button" class="askbar-mic" aria-label="Voice input" title="Voice input">${icon("mic", { size: 18 })}</button>
           <textarea class="askbar-in" rows="1" placeholder="Ask IO anything" autocomplete="off"></textarea>
           <button type="button" class="askbar-act" data-act="widgets" aria-label="Edit widgets" title="Edit widgets">${icon("squaresFour", { size: 17 })}</button>
-          <button type="button" class="askbar-act" data-go="galaxy" aria-label="Galaxy" title="Galaxy — everything IO knows">${icon("planet", { size: 17 })}</button>
-          <button type="button" class="askbar-act" data-go="library" aria-label="Files">${icon("folder", { size: 17 })}</button>
-          <button type="button" class="askbar-act" data-go="conversation" aria-label="History">${icon("clockCounterClockwise", { size: 17 })}</button>
           <button type="button" class="askbar-cancel" aria-label="Cancel recording" title="Cancel — discard this recording">${icon("x", { size: 16 })}</button>
           <button type="submit" class="askbar-send" aria-label="Send">${icon("arrowUp", { size: 17 })}</button>
           <div class="askbar-live" aria-hidden="true">
@@ -100,23 +98,24 @@ export function mount(root, ctx) {
   input.addEventListener("input", grow);
   grow();
 
-  const submit = (text) => {
+  const attach = mountAttach(form, ctx);   // the + menu and its chips (never auto-sent)
+  const submit = async (text) => {
     const v = (text ?? input.value).trim();
     if (!v) return;
+    const full = await attach.commit(v);   // register chips via the library flow; null = one was refused
+    if (full === null) return;
+    attach.done();
     input.value = "";
     grow();
     freezePlaceholder();
     form.classList.add("busy");
     input.setAttribute("placeholder", "Working…");
-    ctx._pending = v;            // conversation.js sends it once it's mounted
+    ctx._pending = full;         // conversation.js sends it once it's mounted
     ctx.goto("conversation");
   };
   form.addEventListener("submit", (e) => { e.preventDefault(); voice.send(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); voice.send(); }
-  });
-  root.querySelectorAll(".askbar-act[data-go]").forEach((b) => {
-    b.addEventListener("click", () => ctx.goto(b.dataset.go));
   });
 
   // widget board: premade widgets; the ask-bar button toggles edit mode
@@ -248,6 +247,7 @@ export function mount(root, ctx) {
     clearInterval(timer);
     clearInterval(phTimer); clearTimeout(phSwap); clearTimeout(phFirst);
     document.removeEventListener("keydown", onKey);
+    attach.destroy();
     if (raf) cancelAnimationFrame(raf);
     clearTimeout(noticeT);
     if (voice.recording) { voice.cancel(); }

@@ -147,6 +147,7 @@ export async function mount(root, ctx) {
 
   const composer = Composer(root.querySelector(".convo-composer"), {
     compact: true,
+    ctx,
     placeholder: "Reply, or keep talking",
     onSend: (text) => sendTurn(ctx, text),
     onMic: () => ctx.store.get().voiceOk && ctx.goto("talk"),
