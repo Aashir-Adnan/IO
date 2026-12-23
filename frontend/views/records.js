@@ -1,6 +1,7 @@
 // Memory browser — every record IO has stored, editable and deletable.
 // The place to clean up bad / misunderstood extractions.
 import { icon } from "../vendor/icons.js";
+import { holdToConfirm, collapse, roll, checkSvg, skeleton } from "../fx.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -44,7 +45,7 @@ export function mount(root, ctx) {
   function render() {
     const rows = all.filter((r) =>
       (!domain || (r.domain || "—") === domain) && (!kind || r.kind === kind));
-    countEl.textContent = rows.length === all.length ? String(all.length) : `${rows.length}/${all.length}`;
+    roll(countEl, rows.length === all.length ? all.length : `${rows.length}/${all.length}`);
     countEl.title = `${rows.length} of ${all.length} shown`;
 
     const domains = [...new Set(all.map((r) => r.domain || "—"))].sort();
@@ -89,7 +90,7 @@ export function mount(root, ctx) {
     const glyph = KIND_GLYPH[r.kind] || "circle";
     const checkable = r.status === "open" || r.status === "done";
     row.innerHTML = `
-      ${checkable ? `<button class="record-check" aria-pressed="${r.status === "done"}" aria-label="Toggle done">${icon(r.status === "done" ? "checkCircle" : "circle", { size: 15 })}</button>` : ""}
+      ${checkable ? `<button class="record-check" aria-pressed="${r.status === "done"}" aria-label="Toggle done">${checkSvg(16)}</button>` : ""}
       <span class="record-glyph">${icon(glyph, { size: 15 })}</span>
       <div class="record-main">
         <div class="record-title${r.status === "done" ? " done" : ""}" contenteditable="plaintext-only" spellcheck="false">${esc(r.title)}</div>
@@ -125,12 +126,10 @@ export function mount(root, ctx) {
     if (chk) chk.addEventListener("click", async () => {
       const next = chk.getAttribute("aria-pressed") === "true" ? "open" : "done";
       chk.setAttribute("aria-pressed", String(next === "done"));
-      chk.innerHTML = icon(next === "done" ? "checkCircle" : "circle", { size: 15 });
       row.querySelector(".record-title").classList.toggle("done", next === "done");
       try { const u = await ctx.api.editRecord(r.id, { status: next }); r.status = u.status; }
       catch {
         chk.setAttribute("aria-pressed", String(next !== "done"));
-        chk.innerHTML = icon(next !== "done" ? "checkCircle" : "circle", { size: 15 });
         row.querySelector(".record-title").classList.toggle("done", next !== "done");
       }
     });
@@ -140,22 +139,15 @@ export function mount(root, ctx) {
     });
 
     const del = row.querySelector(".record-del");
-    del.onclick = () => {
-      if (!row.classList.contains("confirm")) {
-        row.classList.add("confirm");
-        del.innerHTML = "delete?";
-        setTimeout(() => { row.classList.remove("confirm"); del.innerHTML = icon("trash", { size: 15 }); }, 3000);
-        return;
-      }
-      ctx.api.deleteRecord(r.id).then(() => {
-        all = all.filter((x) => x.id !== r.id);
-        row.remove();
-        render();
-      }).catch(() => { row.classList.remove("confirm"); del.innerHTML = icon("trash", { size: 15 }); });
-    };
+    del.title = "Hold to delete";
+    holdToConfirm(del, () => ctx.api.deleteRecord(r.id).then(() => {
+      all = all.filter((x) => x.id !== r.id);
+      collapse(row, render);
+    }).catch(() => {}));
     return row;
   }
 
+  listEl.innerHTML = skeleton(6);
   ctx.api.records().then((d) => { all = d; render(); })
     .catch(() => { listEl.innerHTML = `<div class="records-empty">Couldn't load records.</div>`; });
   ctx.api.collections().then((d) => { collections = d; render(); }).catch(() => {});

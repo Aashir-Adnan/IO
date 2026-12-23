@@ -5,6 +5,7 @@
 // input, 8 when idle, nothing under reduced motion unless something changed;
 // paused when hidden; dynamic resolution when frames run late.
 import { icon } from "../vendor/icons.js";
+import { roll } from "../fx.js";
 import { createRenderer } from "../galaxy/renderer.js";
 import {
   PRESETS, layoutPlanets, layoutMembers, memberPosition, perspective, lookAt, mul, project,
@@ -72,7 +73,7 @@ export function mount(root, ctx) {
     try { data = await ctx.api.galaxy(); }
     catch { showToast("Couldn't load the galaxy."); return; }
     const planets = data.planets || [];
-    countEl.textContent = `${data.total || 0} memories · ${planets.length} planets`;
+    roll(countEl, `${data.total || 0} memories · ${planets.length} planets`);
     $(".gx-empty").hidden = (data.total || 0) > 0;
     layout = layoutPlanets(planets);
     orbits = planets.map((p, i) => layoutMembers(p, layout[i].radius));

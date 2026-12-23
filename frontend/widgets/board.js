@@ -1,4 +1,5 @@
 import { icon } from "../vendor/icons.js";
+import { flip } from "../fx.js";
 import { COLS, span, place, move, resize, remove, normalize } from "./layout.js";
 import { WIDGETS, TYPES, newId, defaultLayout } from "./index.js";
 import { debounce, esc } from "./util.js";
@@ -82,7 +83,7 @@ export function mountBoard(host, ctx) {
     }
   };
 
-  const change = (next) => { layout = next; render(); save(); };
+  const change = (next) => { layout = next; flip(grid, render, (e) => e.dataset.id); save(); };
 
   // drop target: which grid cell is under the pointer
   const cellAt = (e) => {

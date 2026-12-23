@@ -3,6 +3,7 @@
 // server's timeout, or when Settings closes. The token itself is never shown
 // as text. Returns a cleanup for Settings.close().
 import { pairView, PHONE_APP_URL, PHONE_APP_HINT } from "../pair.js";
+import { checkSvg } from "../fx.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -51,7 +52,7 @@ export function mountPair(box, ctx) {
         <p class="settings-note">Scan it with your phone's camera: it downloads the IO app from this
           computer and pairs it. Already installed? Scanning from IO → Settings → <b>Scan desktop QR</b> works too.
           Hides itself in ${Math.round(qr.expires_in / 60)} min.</p>`
-      : `<p class="settings-note upd-msg">${esc(done === "paired" ? "Phone paired." : v.text)}</p>`}
+      : `<p class="settings-note upd-msg">${done === "paired" ? `${checkSvg(16).replace("chk", "chk on")} Phone paired.` : esc(v.text)}</p>`}
       ${v.note && v.state !== "error" ? `<p class="settings-note">${esc(v.note)}</p>` : ""}
       ${done === "expired" && !qr ? '<p class="settings-note">The QR timed out. Show it again when your phone is ready.</p>' : ""}
       ${note ? `<p class="settings-note">${esc(note)}</p>` : ""}

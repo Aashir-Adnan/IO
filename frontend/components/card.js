@@ -1,4 +1,5 @@
 import { icon } from "../vendor/icons.js";
+import { checkSvg } from "../fx.js";
 
 const KIND_GLYPH = { event: "◆", task: "○", chore: "↻", note: "·" };
 
@@ -20,11 +21,9 @@ function wireChecks(root, ctx) {
       const next = btn.getAttribute("aria-pressed") === "true" ? "open" : "done";
       row.querySelector(".task-t").classList.toggle("done", next === "done");
       btn.setAttribute("aria-pressed", String(next === "done"));
-      btn.innerHTML = icon(next === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" });
       try { await ctx.api.editRecord(id, { status: next }); }
       catch {
         btn.setAttribute("aria-pressed", String(next !== "done"));
-        btn.innerHTML = icon(next !== "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" });
         row.querySelector(".task-t").classList.toggle("done", next !== "done");
       }
     });
@@ -72,7 +71,7 @@ export function renderCard(card, ctx) {
     el.innerHTML = `<div class="tasklist">${card.items.map((it) => `
       <div class="task-row" data-id="${it.record_id}">
         <button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle done">
-          ${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" })}
+          ${checkSvg(15)}
         </button>
         <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
         <span class="lbl task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
@@ -86,7 +85,7 @@ export function renderCard(card, ctx) {
       <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length + (card.more || 0)}</span></div>
       <div class="cc-list">${card.items.map((it) => `
         <div class="task-row" data-id="${it.record_id}">
-          ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14 })}</button>` : `<span class="cc-dot"></span>`}
+          ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${checkSvg(15)}</button>` : `<span class="cc-dot"></span>`}
           <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
         </div>`).join("")}${card.more ? `<div class="lbl task-more">+${card.more} MORE</div>` : ""}</div>
       <form class="cc-add"><input type="text" placeholder="Add ${escape(card.item_noun || "item")}" /></form>`;

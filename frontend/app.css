@@ -917,9 +917,8 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   display: grid; place-items: center; border-radius: var(--r-sm);
   color: var(--ink-3); font: 500 var(--fs-xs)/1 var(--font-body); opacity: 0;
 }
-.lib-nav-item:hover .lib-nav-forget { opacity: 1; }
+.lib-nav-item:hover .lib-nav-forget, .lib-nav-forget.holding { opacity: 1; }
 .lib-nav-forget:hover { color: var(--rec); background: color-mix(in srgb, var(--rec) 14%, transparent); }
-.lib-nav-forget.confirm { opacity: 1; width: auto; padding: 0 var(--sp-2); color: var(--rec); background: color-mix(in srgb, var(--rec) 16%, transparent); }
 
 .lib-nav-tree { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-half); }
 .lib-nav-sub {
@@ -1154,7 +1153,6 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   content-visibility: auto; contain-intrinsic-size: auto 76px;   /* off-screen rows cost nothing */
 }
 .record-row:hover { background: var(--fill-2); }
-.record-row.confirm { background: color-mix(in srgb, var(--rec) 12%, transparent); }
 .record-glyph { flex: none; margin-top: var(--sp-half); color: var(--link); }
 .record-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .record-title {
@@ -1183,9 +1181,8 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   display: grid; place-items: center; border-radius: var(--r-sm);
   color: var(--ink-3); font: 500 var(--fs-xs)/1 var(--font-body); opacity: 0;
 }
-.record-row:hover .record-del { opacity: 1; }
+.record-row:hover .record-del, .record-del.holding { opacity: 1; }
 .record-del:hover { color: var(--rec); background: color-mix(in srgb, var(--rec) 14%, transparent); }
-.record-row.confirm .record-del { opacity: 1; color: var(--rec); background: color-mix(in srgb, var(--rec) 18%, transparent); }
 
 /* ── lightbox (full-screen media) ────────────────────────────────────── */
 .lightbox {
