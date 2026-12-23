@@ -64,7 +64,8 @@ def _sing(w: str) -> str:
 
 
 def _norm(name: str) -> str:
-    words = [w for w in re.split(r"[\s_\-.]+", name.lower()) if w and w not in _STOP]
+    name = re.sub(r"['’]s?(?=\W|$)", "", name.lower())     # speech-to-text: "the client's folder"
+    words = [w for w in re.split(r"[\s_\-.]+", name) if w and w not in _STOP]
     return " ".join(_sing(w) for w in words)
 
 

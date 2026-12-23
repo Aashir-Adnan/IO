@@ -5,7 +5,7 @@
 import { downsample, pcm16 } from "./pcm.js";
 
 export class LocalStream {
-  async start({ onText } = {}) {
+  async start({ onText, preroll } = {}) {
     this._onText = onText;
     this._final = "";
     this._level = 0;
@@ -24,6 +24,10 @@ export class LocalStream {
       this._ws.onopen = () => { clearTimeout(to); res(); };
       this._ws.onerror = () => { clearTimeout(to); rej(new Error("local stt: ws error")); };
     });
+
+    // audio heard just before the mic opened ("Hey IO, <command>" in one breath),
+    // sent first so it stays ahead of the live audio (wake.js)
+    if (preroll && preroll.length) this._ws.send(preroll.buffer.slice(preroll.byteOffset, preroll.byteOffset + preroll.byteLength));
 
     this._ws.onmessage = (e) => {
       let m;

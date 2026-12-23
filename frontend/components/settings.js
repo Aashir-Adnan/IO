@@ -7,6 +7,7 @@ import { mountPair } from "./pair.js";
 import { gmailMessage } from "../gmail.js";
 import { mountImport } from "./importer.js";
 import { mountVoiceStudio } from "./voicestudio.js";
+import { mountWakeSettings } from "../wake.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -191,6 +192,10 @@ export function Settings(el, scrim, ctx) {
           <div class="settings-voice-studio"></div>
         </section>
         <section class="settings-sec">
+          <div class="settings-sec-h">Hey IO</div>
+          <div class="settings-wake"></div>
+        </section>
+        <section class="settings-sec">
           <div class="settings-sec-h">Account &amp; sync</div>
           <div class="settings-account"></div>
           <div class="settings-gmail"></div>
@@ -236,6 +241,7 @@ export function Settings(el, scrim, ctx) {
       pendingFile = null;
     }
     mountVoiceStudio(el.querySelector(".settings-voice-studio"), ctx);
+    mountWakeSettings(el.querySelector(".settings-wake"), ctx);
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);

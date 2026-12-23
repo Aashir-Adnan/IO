@@ -79,3 +79,14 @@ def test_fetch_voice_downloads_kokoro_and_says_so(config, monkeypatch, tmp_path)
     out = d.fetch_voice(config)
     assert calls == [1] and "ready" in out.lower()
     assert "already" in d.fetch_voice(config).lower() and calls == [1]    # second call: nothing to fetch
+
+
+def test_fetch_wake_downloads_once(config, monkeypatch, tmp_path):
+    import io_assistant.doctor as d
+    from io_assistant.wake import assets as wa
+    config.wake.models_dir = str(tmp_path)
+    calls = []
+    monkeypatch.setattr(wa.ConfirmModel, "ready", lambda self: bool(calls))
+    monkeypatch.setattr(wa.ConfirmModel, "download", lambda self, progress=None: calls.append(1))
+    assert "ready" in d.fetch_wake(config).lower() and calls == [1]
+    assert "already" in d.fetch_wake(config).lower() and calls == [1]

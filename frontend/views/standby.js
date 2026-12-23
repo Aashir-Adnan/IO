@@ -151,6 +151,8 @@ export function mount(root, ctx) {
   // ── voice: record → live feedback (interim words on Soniox) → send ────
   let mic = null, recording = false, raf = null, recT0 = 0;
   const micBtn = root.querySelector(".askbar-mic");
+  // "Hey IO": wake → startVoice, auto-send on silence (frontend/wake.js)
+  const wk = ctx.wake.wireStandby({ start: async () => { if (recording) return false; await startVoice(); return true; }, stop: () => stopVoice(), level: () => (mic ? mic.level() : 0) });
 
   const liveTick = () => {
     if (!recording || !mic) return;
@@ -162,6 +164,7 @@ export function mount(root, ctx) {
 
   const resetVoice = () => {
     recording = false;
+    wk.ended();
     if (raf) { cancelAnimationFrame(raf); raf = null; }
     form.classList.remove("recording", "transcribing");
     statusWord(liveLabel, "Listening…");
@@ -174,13 +177,15 @@ export function mount(root, ctx) {
   const startVoice = async () => {
     if (!ctx.store.get().voiceOk) { ctx.openSettings(); return; }
     mic = createMic(ctx, {
+      preroll: wk.takePreroll(),
       // interim words are plain text; the bare "Listening…" is kinetic
-      onText: (t) => { if (recording) { if (t) { delete liveLabel.dataset.word; liveLabel.textContent = t; } else statusWord(liveLabel, "Listening…"); } },
+      onText: (t) => { wk.touch(t); if (recording) { if (t) { delete liveLabel.dataset.word; liveLabel.textContent = t; } else statusWord(liveLabel, "Listening…"); } },
     });
     try {
       await mic.start();
     } catch { mic = null; return; }
     recording = true;
+    wk.started();
     form.classList.add("recording");
     orb.setMode("listening");
     personaState("listening");
@@ -199,7 +204,7 @@ export function mount(root, ctx) {
     let transcript = "";
     try { ({ transcript } = await m.stop()); } catch { /* ignore */ }
     resetVoice();
-    if (transcript && transcript.trim()) submit(transcript);
+    if (transcript && transcript.trim()) { wk.voiceSubmit(); submit(transcript); }
   };
 
   micBtn.addEventListener("click", () => { recording ? stopVoice() : startVoice(); });
@@ -239,6 +244,7 @@ export function mount(root, ctx) {
     clearInterval(timer);
     clearInterval(phTimer); clearTimeout(phSwap); clearTimeout(phFirst);
     document.removeEventListener("keydown", onKey);
+    wk.destroy();
     if (raf) cancelAnimationFrame(raf);
     if (mic) { try { mic.stop(); } catch { /* ignore */ } }
     board.destroy();

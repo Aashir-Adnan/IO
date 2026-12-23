@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict
 class UiPrefs(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
     tour_seen: bool = False
+    wake_enabled: bool = True        # the user's "Hey IO" switch (Settings / the indicator)
+    wake_intro_seen: bool = False    # the one-time explanation card
 
 
 def default_path(configured: str = "~/.local/share/io/ui.json") -> Path:

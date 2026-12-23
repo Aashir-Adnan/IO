@@ -29,6 +29,7 @@ DATAS = [
     ("io_assistant/prompts", "io_assistant/prompts"),
     ("assets/io-512.png", "assets"),
     ("io_assistant/faces/licenses", "io_assistant/faces/licenses"),   # face-model licence texts
+    ("io_assistant/wake/models", "io_assistant/wake/models"),         # Hey IO feature models + head + licences
 ]
 # the signed phone APK + io-phone.json, when staged (packaging/stage_phone_apk.py)
 if (ROOT / "phone-app" / "io-phone.apk").is_file():

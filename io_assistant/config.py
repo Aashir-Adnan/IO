@@ -169,6 +169,20 @@ class FacesConfig(BaseModel):
     threads: int = 0                   # 0 = (physical cores - 2), at least 1
 
 
+class WakeConfig(BaseModel):
+    """The "Hey IO" wake word: a small local detector that listens only while IO
+    is running (see .claude/knowledge/wake-word.md, rules/local-first.md case 14).
+    The on/off switch the user flips lives in ui.json; ``enabled`` here is the
+    install-wide master (False = never opens the microphone)."""
+    enabled: bool = True
+    threshold: float = 0.5             # loose trigger; the confirm step does the rest
+    confirm: bool = True               # Whisper tiny.en checks the last ~2 s on a trigger
+    models_dir: str = "~/.local/share/io/models/wake"
+    silence_ms: int = 2500             # a wake command auto-sends after this much quiet
+    idle_unload_s: int = 300           # free the confirm model after this long unused
+    threads: int = 2                   # cpu threads for the confirm model (bursts only)
+
+
 class WebConfig(BaseModel):
     # Opt-in web-backed answers. Default engine is a self-hosted SearXNG in
     # IO's own Docker stack (localhost). A cloud provider is a deliberate
@@ -268,6 +282,7 @@ class Config(BaseModel):
     importer: ImporterConfig = ImporterConfig()
     coding: CodingConfig = CodingConfig()
     faces: FacesConfig = FacesConfig()
+    wake: WakeConfig = WakeConfig()
 
     @property
     def owner_name(self) -> str:

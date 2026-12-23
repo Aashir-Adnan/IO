@@ -7,22 +7,22 @@ from typing import Literal
 
 from io_assistant.config import FilesConfig
 from io_assistant.files.aliases import (
-    after_verb_re, rearrange_requested, verb_in, REARRANGE_WORDS)
+    after_verb_re, open_verb_re, rearrange_requested, verb_in, REARRANGE_WORDS)
 from io_assistant.files.folders import FolderResult, find_folders
 from io_assistant.files.paths import AccessGate
 
 __all__ = [
     "FileCommand", "classify_file_command",
-    "ResolveResult", "resolve_register_target", "resolve_folder",
+    "ResolveResult", "resolve_register_target", "resolve_folder", "open_precheck",
 ]
 
 _PATH_RE = re.compile(r"([A-Za-z]:\\[^\"\n]+|/[^\"\n]+|~[/\\][^\"\n]+)")
 _ADD_TO_FILES_RE = re.compile(
     r"\badd\s+(?:the\s+)?[\w .\-/]+\s+to\s+(?:your|my)\s+files\b", re.I)
 _AFTER_VERB_RE = after_verb_re()      # verbs: files/aliases.py
-_OPEN_RE = re.compile(r"\b(open|show me|show|browse|go to|pull up)\b\s+(.*)", re.I)
+_OPEN_RE = open_verb_re()          # verbs: files/aliases.py
 _FOLDERISH_RE = re.compile(
-    r"\b(folder|album|gallery|photos?|pictures?|pics?|videos?|notes?|trip)\b", re.I)
+    r"\b(folders?|director(?:y|ies)|album|gallery|photos?|pictures?|pics?|videos?|notes?|trip)\b", re.I)
 _STOPWORDS = {"the", "my", "a", "folder", "directory", "called", "named",
               "in", "under", "at", "of", "files", "file"}
 
@@ -60,6 +60,24 @@ def classify_file_command(text: str) -> FileCommand:
         rest = re.sub(r"^(the|my)\s+", "", rest, flags=re.I)
         return FileCommand("open", path=path, phrase=rest)
     return FileCommand("search", path=path)
+
+
+_FOLDER_WORD = re.compile(r"\b(?:folders?|director(?:y|ies))\b", re.I)
+_SECOND_CLAUSE = re.compile(r"\b(?:and then|and|then|also|but)\b|[,;]", re.I)
+
+
+def open_precheck(text: str) -> FileCommand | None:
+    """"Open / pull up / show my work folder": an open verb + a folder or
+    directory word, one clause. Deterministic, so the router (a model call) is
+    skipped. Anything compound or without "folder" goes the normal way."""
+    t = (text or "").strip()
+    cmd = classify_file_command(t)
+    if cmd.action != "open" or not (cmd.phrase or cmd.path):
+        return None
+    if cmd.path is None:
+        if not _FOLDER_WORD.search(t) or _SECOND_CLAUSE.search(cmd.phrase or ""):
+            return None
+    return cmd
 
 
 ResolveResult = FolderResult     # back-compat name

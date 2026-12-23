@@ -23,6 +23,7 @@ from io_assistant.db import models as m
 from io_assistant.db.base import make_engine, make_session_factory
 from io_assistant.orchestrator import Orchestrator, PendingComplete, PendingStore
 from io_assistant.service.schemas import (
+    WakeIn,
     CaptionConfirmIn,
     CaptionIn,
     CaptionOut,
@@ -592,7 +593,48 @@ def create_app(
 
     @app.put("/ui/prefs")
     def ui_prefs_put(prefs: UiPrefs):
-        return ui_prefs.save(app.state.ui_prefs_path, prefs.model_dump())
+        # merge: a PUT of {tour_seen: true} must not reset the wake-word switch
+        cur = ui_prefs.load(app.state.ui_prefs_path)
+        cur.update(prefs.model_dump(exclude_unset=True))
+        return ui_prefs.save(app.state.ui_prefs_path, cur)
+
+    # --- "Hey IO" wake word: local detector, only while IO runs (wake/service.py).
+    # Built here, started only in production (create_app owns its engine), so a
+    # test app never opens a microphone.
+    from io_assistant.wake.service import WakeService
+
+    wake = WakeService(config, prefs_path=app.state.ui_prefs_path)
+    app.state.wake = wake
+    if engine is None and config.wake.enabled:
+        wake.start()
+    stoppers.append(wake.stop)
+
+    @app.get("/wake")
+    def wake_state():
+        return app.state.wake.state()
+
+    @app.put("/wake")
+    def wake_set(body: WakeIn):
+        return app.state.wake.set_enabled(body.enabled)
+
+    @app.post("/wake/download")
+    def wake_download():
+        return app.state.wake.download()
+
+    @app.post("/wake/takeover")
+    def wake_takeover():
+        """The page is starting its own microphone for the spoken command:
+        returns the audio since the wake phrase (raw int16, 16 kHz; may be
+        empty) and releases the detector's microphone."""
+        from fastapi import Response
+
+        pre = app.state.wake.takeover()
+        return Response(content=pre, media_type="application/octet-stream",
+                        headers={"x-sample-rate": "16000"})
+
+    @app.post("/wake/intro-seen")
+    def wake_intro_seen():
+        return app.state.wake.mark_intro_seen()
 
     # --- galaxy map: everything IO knows, as planets (read-only) + themes ---
     from io_assistant.galaxy.build import build_galaxy
@@ -1048,6 +1090,40 @@ def create_app(
                 await sock.send_json({"type": "answer", **turn.model_dump()})
         except WebSocketDisconnect:
             return
+
+    @app.websocket("/ws/wake")
+    async def ws_wake(sock: WebSocket):
+        """State + wake events out; {"type":"hold"|"release","reason":...} in.
+        Holds belong to this socket, so a closed page frees the microphone."""
+        import asyncio
+
+        await sock.accept()
+        svc = app.state.wake
+        loop = asyncio.get_running_loop()
+        out: asyncio.Queue = asyncio.Queue()
+        owner = secrets.token_urlsafe(6)
+        off = svc.subscribe(lambda ev: loop.call_soon_threadsafe(out.put_nowait, ev))
+        await sock.send_json(svc.state())
+
+        async def pump():
+            while True:
+                await sock.send_json(await out.get())
+
+        task = asyncio.create_task(pump())
+        try:
+            while True:
+                msg = await sock.receive_json()
+                reason = str(msg.get("reason") or "")[:16]
+                if msg.get("type") == "hold" and reason:
+                    await asyncio.to_thread(svc.hold, owner, reason)
+                elif msg.get("type") == "release" and reason:
+                    await asyncio.to_thread(svc.release, owner, reason)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            task.cancel()
+            off()
+            await asyncio.to_thread(svc.drop_owner, owner)
 
     @app.websocket("/ws/transcribe")
     async def ws_transcribe(sock: WebSocket):

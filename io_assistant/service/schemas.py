@@ -172,3 +172,7 @@ class CaptionOut(BaseModel):
     gated: bool = False
     reasons: list[str] = Field(default_factory=list)
     pending_token: str | None = None
+
+
+class WakeIn(BaseModel):
+    enabled: bool

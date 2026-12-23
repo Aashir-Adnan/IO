@@ -180,6 +180,9 @@ def doctor(
     fetch_voice: bool = typer.Option(
         False, "--fetch-voice",
         help="Download IO's speaking voice (Kokoro, ~330 MB) now."),
+    fetch_wake: bool = typer.Option(
+        False, "--fetch-wake",
+        help="Download the small speech check for the Hey IO wake word (~78 MB) now."),
 ) -> None:
     """Check the local stack (Postgres, pgvector, models, Whisper, the Kokoro voice)."""
     from io_assistant import doctor as d
@@ -189,6 +192,8 @@ def doctor(
         print(d.fetch_embedder(config))
     if fetch_voice:
         print(d.fetch_voice(config))
+    if fetch_wake:
+        print(d.fetch_wake(config))
     checks = d.run_checks(config)
     print(d.format_report(checks))
     raise typer.Exit(0 if all(c.ok for c in checks) else 1)

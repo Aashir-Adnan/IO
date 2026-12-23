@@ -413,6 +413,15 @@ class PendingAgent:
     session: object
 
 
+@dataclass
+class PendingFolderChoice:
+    """"I found 3 folders called work — which one?" Answered by number, ordinal
+    or name, typed or spoken (files/choice.py); the model never picks."""
+
+    candidates: list      # pathlib.Path, in the order they were listed
+    verb: str = "open"
+
+
 from io_assistant.mail.turn import PendingMail  # noqa: E402
 
 
@@ -421,7 +430,7 @@ class HandleResult:
     intent: Intent
     stored: PersistResult | None
     message: str
-    pending: PendingStore | PendingComplete | PendingAgent | PendingConfirmDone | None = None
+    pending: PendingStore | PendingComplete | PendingAgent | PendingConfirmDone | PendingFolderChoice | None = None
     cards: list = field(default_factory=list)
     intent_kind: str = "unknown"   # answer | ack | gate | unknown | error
     shape: str = "text"
@@ -443,14 +452,14 @@ _YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", r
 
 def _folder_not_one(res, verb: str) -> str:
     """Reply when a spoken folder name didn't resolve to exactly one folder.
-    Several: list them to pick from (with a rephrase that picks one). None:
-    closest names first; a direct path is only the last suggestion."""
+    Several: list them to pick from (say the number, or a rephrase that picks
+    one). None: closest names first; a direct path is only the last suggestion."""
     if res.kind == "many":
         lines = "\n".join(f"{i}. {p}" for i, p in enumerate(res.candidates, 1))
         first = res.candidates[0]
         hint = f"{verb} the {first.name} folder in {first.parent.name}"
         return (f"I found {len(res.candidates)} folders with that name — which one?\n"
-                f"{lines}\nTell me which, e.g. “{hint}”.")
+                f"{lines}\nSay the number or “the second one”, or tell me, e.g. “{hint}”.")
     if res.suggestions:
         names = ", ".join(f"{p.name} ({p.parent})" for p in res.suggestions)
         return (f"I couldn't find a folder with that name. Closest: {names}. "
@@ -560,6 +569,9 @@ class Orchestrator:
             approve = bool(_YES.match(text or ""))
             _emit("Gmail", "approved" if approve else "declined")
             return self._mail_result(self._mail().resolve(pending, approve))
+        if isinstance(pending, PendingFolderChoice):
+            return self._resolve_folder_choice(session, pending, text, source=source,
+                                               captured_at=captured_at, history=history)
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
@@ -583,6 +595,9 @@ class Orchestrator:
 
         if captured_at is None:
             captured_at = local_now()
+        if not confirmed:
+            from io_assistant.wake.phrases import strip_wake
+            text = strip_wake(text) or text      # "Hey IO, ..." by voice or typed
         return self._handle_fresh(session, text, source=source,
                                   captured_at=captured_at, now=captured_at,
                                   confirmed=confirmed, history=history)
@@ -610,6 +625,10 @@ class Orchestrator:
                                           captured_at=captured_at)
             if reg is not None:
                 return reg
+            opened = self._open_precheck(session, text, source=source,
+                                         captured_at=captured_at)
+            if opened is not None:
+                return opened
         compound = split and not confirmed and _may_be_compound(text)
         completion = not confirmed and self._complete_precheck(text)
         reuse_uid = None     # utterance a missed completion already flushed
@@ -1060,6 +1079,20 @@ class Orchestrator:
                                     gate=self._gate, context=history)
         return HandleResult("file", None, answer.text, cards=[files_card(answer)],
                             intent_kind="files", shape=answer.shape)
+
+    def _open_precheck(self, session, text, *, source, captured_at):
+        """"Open / pull up / show my work folder": the verb table is
+        files/aliases.py OPEN_ALIASES; resolves with files/folders.py and
+        opens it in the file explorer. No model call at all."""
+        from io_assistant.files.command import open_precheck
+
+        cmd = open_precheck(text)
+        if cmd is None or not self._config.files.enabled:
+            return None
+        _emit("Opening", cmd.phrase or cmd.path or "")
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="file")
+        return self._file_open(session, cmd)
 
     def _register_precheck(self, session, text, *, source, captured_at):
         """"Organise/index/catalogue my Documents folder (and rename it all)":
@@ -1838,6 +1871,29 @@ class Orchestrator:
                     f"Undo it any time: `io agent-undo {res.run_id}`.")
         return HandleResult("agent", None, msg, intent_kind="answer")
 
+    def _resolve_folder_choice(self, session, pending: "PendingFolderChoice", reply: str, *,
+                               source, captured_at, history) -> HandleResult:
+        """"two" / "the second one" / "the one in Work" -> open that folder.
+        A reply that is neither an answer nor a cancel is a new request."""
+        from io_assistant.files.choice import is_cancel, pick_by_name, pick_index
+        from io_assistant.files.command import FileCommand, open_precheck
+
+        if is_cancel(reply):
+            return HandleResult("file", None, "Okay, I won't open any of them.", intent_kind="ack")
+        cands = pending.candidates
+        i = pick_index(reply, len(cands))
+        if i is None:
+            i = pick_by_name(reply, cands)
+        if i is None:
+            if open_precheck(reply) is not None or len((reply or "").split()) > 5:
+                return self._handle_in_session(
+                    session, reply, source=source, captured_at=captured_at,
+                    confirmed=False, pending=None, history=history)
+            lines = "\n".join(f"{n}. {p}" for n, p in enumerate(cands, 1))
+            return HandleResult("file", None, f"Still not sure — which one?\n{lines}",
+                                intent_kind="gate", gate_kind="folder_choice", pending=pending)
+        return self._file_open(session, FileCommand(action="open", path=str(cands[i - 1])))
+
     def _file_open(self, session, cmd) -> HandleResult:
         from io_assistant.files.cards import gallery_card
         from io_assistant.files.command import resolve_folder
@@ -1857,6 +1913,10 @@ class Orchestrator:
                                  self._config.files)
             if res.kind == "one":
                 target = res.path
+            elif res.kind == "many":
+                return HandleResult("file", None, _folder_not_one(res, "open"),
+                                    intent_kind="gate", gate_kind="folder_choice",
+                                    pending=PendingFolderChoice(list(res.candidates), "open"))
             else:
                 return HandleResult("file", None, _folder_not_one(res, "open"),
                                     intent_kind="unknown", miss=res.kind == "none")
@@ -1869,7 +1929,7 @@ class Orchestrator:
                                 intent_kind="error")
         return HandleResult(
             "file", None,
-            f"Opening {target.name} — {card.count} item(s).",
+            f"Opening {target.name} ({target}) — {card.count} item(s).",
             cards=[gallery_card(card)], intent_kind="gallery", shape="text")
 
     def _file_register(self, session, cmd) -> HandleResult:

@@ -15,6 +15,7 @@ import { createSpeechPlayer } from "./speech.js";
 import { createTurns } from "./turns.js";
 import { leaveView, enterView } from "./motion.js";
 import { startTour, shouldStart } from "./tour.js";
+import { createWake } from "./wake.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -49,7 +50,9 @@ const store = createStore({
 const api = Api("");
 let ws;
 let currentAudio = null;
+let audioHeld = false;
 let settings;
+function releaseAudio() { if (audioHeld && ctx.wake) { audioHeld = false; ctx.wake.release("tts"); } }
 const speech = createSpeechPlayer();
 
 function speak(audioB64) {
@@ -59,7 +62,8 @@ function speak(audioB64) {
   const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
   currentAudio = new Audio(url);
   currentAudio.play().catch(() => {});
-  currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; };
+  if (ctx.wake) { ctx.wake.hold("tts"); audioHeld = true; }     // "Hey IO" ignores IO's own voice
+  currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; releaseAudio(); };
 }
 // A reply spoken sentence by sentence: playback starts after the first one.
 // Before the one-time voice download the server says 409 and IO simply stays
@@ -71,6 +75,7 @@ function speakStream(text) {
 function stopAudio() {
   speech.stop();
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  releaseAudio();
 }
 
 // in-flight chat turns; a reply for a chat the user has left is "stale"
@@ -91,6 +96,9 @@ const ctx = {
   setUpdate: (u) => paintUpdate(u),
   setSync: (s) => paintSync(s),
 };
+
+ctx.wake = createWake(ctx);              // "Hey IO": indicator, holds, wake handling
+ctx.wake.attachSpeech(speech);
 
 // Memory-sync dot in the topbar; Settings → Account has the detail.
 function paintSync(s) {
@@ -136,6 +144,7 @@ function handleTurn(frame, turn) {
   for (const c of frame.cards || []) {
     if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
   }
+  if (ctx.wake) ctx.wake.onReply(frame);     // a spoken command's reply is spoken back
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
   ctx.onTurn && ctx.onTurn(frame);
