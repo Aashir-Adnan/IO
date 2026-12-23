@@ -76,18 +76,19 @@ export function stagger(els, frames, { step = STEP, cap = CAP, delay = 0, ...o }
 const riseFrames = [{ transform: "translateY(22px)", opacity: 0 }, { transform: "none", opacity: 1 }];
 export const rise = (els, o = {}) => stagger(els, riseFrames, { duration: RISE, easing: ease.out, ...o });
 
-// Title cascade: letters rise with a weight fall (820 → the element's own).
+// Title cascade: letters rise and fade in. Transform + opacity only: animating
+// the variable-font weight changes glyph advance, i.e. forces a layout every
+// frame (measured: the Account panel dropped 8 frames in 60 because of it).
 // Text is restored afterwards so nothing else ever sees the spans.
 export function cascade(el, { delay = 0 } = {}) {
   if (!el || reduced() || el.children.length) return Promise.resolve();
   const text = el.textContent;
   if (!text.trim() || text.length > 80) return Promise.resolve();
-  const w = getComputedStyle(el).fontWeight || 400;
   el.innerHTML = letterSpans(text);
   const restore = () => { if (el.querySelector(".k-l")) el.textContent = text; };
   return stagger(el.children, [
-    { transform: "translateY(.55em)", opacity: 0, fontVariationSettings: '"wght" 820' },
-    { transform: "none", opacity: 1, fontVariationSettings: `"wght" ${w}` },
+    { transform: "translateY(.55em)", opacity: 0 },
+    { transform: "none", opacity: 1 },
   ], { duration: 480, easing: ease.out, step: 14, cap: 40, delay }).then(restore, restore);
 }
 

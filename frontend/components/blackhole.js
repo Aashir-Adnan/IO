@@ -536,7 +536,7 @@ export function BlackHole(host, { variant = "nexus", size = 300, mode = "standby
   // Dynamic resolution: if frames arrive late (GPU saturated), trace fewer
   // pixels; creep back up when there is headroom. Quantised so the FBO is
   // not reallocated every frame.
-  let quality = 1, slow = 0, fast = 0;
+  let quality = 1, slow = 0, fast = 0, sizeDirty = true, sizedAt = -1;
   function governor(dtMs, rate) {
     const target = 1000 / rate;
     if (dtMs > target * 1.6) { slow++; fast = 0; } else if (dtMs < target * 1.15) { fast++; slow = Math.max(0, slow - 1); }
@@ -561,7 +561,10 @@ export function BlackHole(host, { variant = "nexus", size = 300, mode = "standby
     lerp3(cur.deep, T.deep, kc); lerp3(cur.mid, T.mid, kc); lerp3(cur.hot, T.hot, kc);
     cur.gain += (T.gain - cur.gain) * kc;
     simT += reduced ? 0 : dt * spinNow;
-    resize();
+    // read the element's size only when it changed (ResizeObserver) or the
+    // governor moved the quality: a clientWidth read every frame forces a
+    // synchronous layout, which stalled frames while panels animated
+    if (sizeDirty || !ro || quality !== sizedAt) { resize(); sizeDirty = false; sizedAt = quality; }
     // scene → fbo
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, iw, ih);
@@ -609,6 +612,8 @@ export function BlackHole(host, { variant = "nexus", size = 300, mode = "standby
   const io = "IntersectionObserver" in window
     ? new IntersectionObserver(([e]) => { visible = e.isIntersecting; }) : null;
   io?.observe(el);
+  const ro = "ResizeObserver" in window ? new ResizeObserver(() => { sizeDirty = true; if (still && !raf) raf = requestAnimationFrame(draw); }) : null;
+  ro?.observe(el);
   raf = requestAnimationFrame(draw);
 
   return {
@@ -622,6 +627,6 @@ export function BlackHole(host, { variant = "nexus", size = 300, mode = "standby
       }
     },
     setLevel(v) { state.level = Math.max(0, Math.min(1, v)); },
-    destroy() { cancelAnimationFrame(raf); io?.disconnect(); gl.getExtension("WEBGL_lose_context")?.loseContext(); el.remove(); },
+    destroy() { cancelAnimationFrame(raf); io?.disconnect(); ro?.disconnect(); gl.getExtension("WEBGL_lose_context")?.loseContext(); el.remove(); },
   };
 }
