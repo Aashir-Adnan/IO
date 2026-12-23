@@ -749,6 +749,30 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   font: 400 var(--fs-xs)/1.3 var(--font-body); color: var(--ink-3); white-space: nowrap;
 }
 
+/* attachment chips (mail cards) */
+.card-mailfiles .card-h { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.mf-where { color: var(--ink-3); text-transform: none; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-row {
+  display: flex; align-items: center; gap: var(--sp-3); min-width: 0;
+  padding: var(--sp-2) var(--sp-3); margin: 0 -10px; border-radius: var(--r-sm);
+  transition: background .13s ease;
+}
+.mf-row:hover { background: var(--fill); }
+.mf-size { flex: none; margin-left: auto; font: 400 var(--fs-xs)/1.3 var(--font-body); color: var(--ink-3); white-space: nowrap; }
+.mf-warn { flex: none; display: inline-flex; color: #e3a64b; }
+.mf-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--fs-xs)/1.3 var(--font-body); color: var(--ink-3); }
+.mf-done { flex: none; display: inline-flex; color: var(--color-accent-300); }
+.mf-dl {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: var(--r-sm); color: var(--link);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  transition: background .13s ease, transform .08s ease;
+}
+.mf-dl:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 24%, transparent); }
+.mf-dl:active:not(:disabled) { transform: scale(0.94); }
+.mf-dl:disabled { opacity: .7; cursor: default; }
+.mf-row.failed .mf-dl { color: #e3a64b; }
+
 /* ── inspector (memory panel / photo panel) ──────────────────────────── */
 .inspector-slot {
   width: 0; flex: none; overflow: hidden; transition: width .3s ease;

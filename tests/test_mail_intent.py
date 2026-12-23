@@ -98,3 +98,71 @@ def test_recipient_checks():
     many = tuple(f"p{i}@x.com" for i in range(6))
     assert "at most" in check(many, set(many))
     assert check((), allowed) is not None
+
+
+# --- attachments ---------------------------------------------------------------
+def _p(text, people=()):
+    return parse(text, dt.date(2026, 12, 23), people)
+
+
+
+def test_download_attachment_from_person():
+    i = _p("Download the attachment from Priya's email")
+    assert (i.action, i.sender, i.all, i.dest) == ("download", "Priya", False, None)
+
+
+def test_save_pdf_someone_sent_to_a_folder():
+    i = _p("save the PDF Priya sent me to my Documents folder")
+    assert (i.action, i.sender, i.ext, i.dest) == ("download", "Priya", "pdf", "my Documents folder")
+
+
+def test_get_all_attachments_from_topic_emails():
+    i = _p("get all attachments from the invoice emails")
+    assert (i.action, i.all, i.sender, i.topic) == ("download", True, None, ["invoice"])
+
+
+def test_download_attachments_plural_from_sender_into_path():
+    i = _p("download attachments from sana@example.com into ~/Documents/Bills")
+    assert (i.action, i.sender, i.all, i.dest) == ("download", "sana@example.com", True, "~/Documents/Bills")
+
+
+def test_list_attachments():
+    assert _p("what attachments did Priya send me").action == "attachments"
+    assert _p("does the email from Priya have an attachment?").action == "attachments"
+    assert _p("show attachments from the invoice emails").action == "attachments"
+
+
+@pytest.mark.parametrize("text", [
+    "download the PDF", "download the report from the website", "save the file to my Documents",
+    "get the files from the folder", "download attachments", "save the attachment"])
+def test_attachment_words_without_a_mail_source_are_not_mail_unless_asked(text):
+    i = _p(text)
+    assert i is None or i.action not in ("download", "attachments")
+
+
+def test_email_person_a_file():
+    i = _p("email Priya the report.pdf")
+    assert (i.action, i.to, i.files, i.instruction) == ("send_file", "Priya", ["report.pdf"], "")
+
+
+def test_send_file_to_person_with_a_note():
+    i = _p("send invoice.pdf to Priya with a note saying thanks for waiting")
+    assert (i.action, i.to, i.files, i.instruction) == ("send_file", "Priya", ["invoice.pdf"],
+                                                         "thanks for waiting")
+
+
+def test_send_path_to_address_and_with_a_note_alone():
+    i = _p("send ~/Documents/taxes 2025.pdf to bob@example.com with a note")
+    assert (i.action, i.to, i.files) == ("send_file", "bob@example.com", ["~/Documents/taxes 2025.pdf"])
+    assert i.instruction
+
+
+def test_email_a_file_phrase_without_extension():
+    i = _p("email Priya the Q3 report saying here you go")
+    assert (i.action, i.to, i.files, i.instruction) == ("send_file", "Priya", ["Q3 report"], "here you go")
+
+
+def test_plain_send_and_compose_still_work_unchanged():
+    assert _p("email Sana saying I'll be late").action == "send"
+    assert _p("send an email to sana@example.com saying hi").action == "send"
+    assert _p("send me the notes") is None
