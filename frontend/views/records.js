@@ -23,7 +23,7 @@ export function mount(root, ctx) {
   root.innerHTML = `
     <section class="records">
       <div class="records-head">
-        <h1>Memory</h1>
+        <h1 title="Memory" aria-label="Memory">${icon("brain", { size: 28 })}</h1>
         <span class="records-count lbl"></span>
         <div class="records-filters"></div>
         <div class="records-collections"></div>

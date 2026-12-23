@@ -43,7 +43,6 @@ export function createWake(ctx) {
   let ws = null, retry = 0, state = { state: "off" };
   const holds = new Map();               // reason -> count
   let introShown = false, followUp = null;
-  const chip = document.getElementById("wake-chip");
 
   // ── connection ────────────────────────────────────────────────────────
   function connect() {
@@ -97,29 +96,9 @@ export function createWake(ctx) {
   });
 
   // ── indicator + switch ────────────────────────────────────────────────
-  const LABEL = {
-    listening: ["Hey IO", "Listening for “Hey IO” on this computer. Click to turn off."],
-    paused: ["Hey IO", "Paused while IO is using the microphone or speaking."],
-    off: ["Hey IO off", "Hey IO is off. Click to turn it on."],
-    needs_download: ["Set up Hey IO", "Hey IO needs a one-time download. Click to set it up."],
-    unavailable: ["Hey IO off", ""],
-  };
-  function paint() {
-    if (!chip) return;
-    const st = state.state || "off";
-    let [text, title] = LABEL[st] || LABEL.off;
-    if (st === "downloading") {
-      const d = state.download || {};
-      text = d.total ? `Hey IO ${Math.round(100 * d.done / d.total)}%` : "Hey IO…";
-      title = "Downloading Hey IO’s speech check…";
-    }
-    if (st === "unavailable") title = `${state.reason || "No microphone"} — Hey IO stays off.`;
-    chip.hidden = false;
-    chip.dataset.state = st;
-    chip.title = title;
-    chip.setAttribute("aria-label", title);
-    chip.innerHTML = `<i class="wake-dot"></i><span>${esc(text)}</span>`;
-  }
+  // The state has no text of its own: it rides on <html data-wake> and shows as a ring on the
+  // ask-bar mic (wake.css). The Settings toggle is where it is switched.
+  function paint() { document.documentElement.dataset.wake = state.state || "off"; }
   async function put(enabled) {
     try {
       const r = await fetch("/wake", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }) });
@@ -127,14 +106,6 @@ export function createWake(ctx) {
     } catch { /* offline */ }
   }
   const post = (p) => fetch(p, { method: "POST" }).then((r) => r.json()).catch(() => null);
-  function chipClick() {
-    const st = state.state;
-    if (st === "needs_download") showIntro();
-    else if (st === "off" || st === "unavailable") put(true);
-    else if (st === "listening" || st === "paused") put(false);
-  }
-  if (chip) chip.onclick = chipClick;
-
   // ── first-run explanation (once) ──────────────────────────────────────
   function maybeIntro() {
     if (introShown || state.intro_seen !== false || state.state === "off" && state.enabled === false) return;
