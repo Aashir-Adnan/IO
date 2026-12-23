@@ -5,13 +5,13 @@ SHA-256 before it is moved into place. Nothing about the user is sent.
 See .claude/rules/local-first.md case 12."""
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
+from io_assistant.download import ChecksumError, download_verified
 from io_assistant.speak.interface import SpeakError
 from io_assistant.speak.studio import VOICE_IDS
 
@@ -93,27 +93,18 @@ class KokoroAssets:
         progress(0, total, "")
         for a, dest in todo:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            part = dest.with_name(dest.name + ".part")
-            h = hashlib.sha256()
-            try:
-                # A plain GET: no cookies, no token, no identifiers. HF redirects
-                # to its CDN, so redirects are followed.
-                with httpx.stream("GET", f"{self._url}/{a.path}", follow_redirects=True,
-                                  headers={"User-Agent": "io-assistant"}, timeout=60) as r:
-                    r.raise_for_status()
-                    with part.open("wb") as f:
-                        for chunk in r.iter_bytes(1 << 20):
-                            f.write(chunk)
-                            h.update(chunk)
-                            done += len(chunk)
-                            progress(done, total, dest.name)
-                if h.hexdigest() != a.sha256:
-                    raise SpeakError(f"Kokoro download failed its checksum check: {dest.name}")
-                part.replace(dest)
+
+            def tick(n: int) -> None:
+                nonlocal done
+                done += n
+                progress(done, total, dest.name)
+
+            try:   # HF redirects to its CDN; download_verified follows redirects
+                download_verified(f"{self._url}/{a.path}", dest, a.sha256, on_chunk=tick, chunk=1 << 20)
+            except ChecksumError:
+                raise SpeakError(f"Kokoro download failed its checksum check: {dest.name}") from None
             except httpx.HTTPError as e:
                 raise SpeakError(f"Kokoro download failed ({dest.name}): {e}") from e
-            finally:
-                part.unlink(missing_ok=True)
         progress(total, total, "")
 
     # -- voices -------------------------------------------------------------
