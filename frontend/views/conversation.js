@@ -28,7 +28,6 @@ export async function mount(root, ctx) {
     <section class="convo">
       <aside class="convo-side">
         <div class="convo-side-head">
-          <button class="convo-back" aria-label="Back to standby">${icon("chevronLeft", { size: 16 })}</button>
           <div class="history-search">
             ${icon("magnifyingGlass", { size: 14 })}
             <input type="text" placeholder="Search chats and records" aria-label="Search" />
@@ -48,7 +47,6 @@ export async function mount(root, ctx) {
       <aside class="inspector-slot" id="inspector"></aside>
     </section>`;
 
-  root.querySelector(".convo-back").onclick = () => ctx.goto("standby");
 
   persona?.destroy();
   persona = BlackHole(root.querySelector(".ch-orb"),

@@ -24,7 +24,6 @@ export function mount(root, ctx) {
       <div class="gx-labels" aria-hidden="true"></div>
       <div class="gx-tip" hidden></div>
       <header class="gx-head">
-        <button class="gx-back" aria-label="Back">${icon("arrowLeft", { size: 17 })}</button>
         <div class="gx-title"><h1>Galaxy</h1><span class="gx-count"></span></div>
         <div class="gx-search">
           ${icon("magnifyingGlass", { size: 15 })}
@@ -46,8 +45,6 @@ export function mount(root, ctx) {
   const panel = $(".gx-panel"), qEl = $(".gx-q"), resultsEl = $(".gx-results");
   const toast = $(".gx-toast"), countEl = $(".gx-count");
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-  $(".gx-back").onclick = () => ctx.goto(ctx._galaxyFrom || "standby");
 
   const r = createRenderer(canvas);
   if (!r) {
@@ -170,7 +167,7 @@ export function mount(root, ctx) {
     selPlanet = pi; selMember = null;
     const l = layout[pi];
     flyTo(framePlanet(l.center, l.radius, outerOrbit(pi), cam), instant ? 0 : 900);
-    pushPlanets(); pushMemberStyle(); renderPanel(); poke();
+    pushPlanets(); pushMemberStyle(); renderPanel(); syncLevels(); poke();
   }
 
   function selectMember(id) {
@@ -182,17 +179,24 @@ export function mount(root, ctx) {
       flyTo(framePlanet(l.center, l.radius, outerOrbit(pi), cam));
     }
     selMember = id;
-    pushPlanets(); pushMemberStyle(); renderPanel(); poke();
+    pushPlanets(); pushMemberStyle(); renderPanel(); syncLevels(); poke();
   }
 
-  function back() {
-    if (selMember) { selMember = null; pushMemberStyle(); renderPanel(); poke(); return true; }
-    if (selPlanet !== null) {
-      selPlanet = null; pushPlanets(); pushMemberStyle(); renderPanel();
-      flyTo(overview(layout)); return true;
-    }
-    return false;
+  // Drill-down = nav levels (nav.js): [planet, member]. Back (button, Esc, Alt+←,
+  // mouse back, empty space, double-click, a crumb) is always ctx.back(): it pops
+  // the last level and calls its handler, which undoes exactly that level.
+  const backToPlanet = () => { selMember = null; pushMemberStyle(); renderPanel(); syncLevels(); poke(); };
+  const backToOverview = () => {
+    selPlanet = null; selMember = null; pushPlanets(); pushMemberStyle(); renderPanel();
+    flyTo(overview(layout)); syncLevels();
+  };
+  function syncLevels() {
+    const lv = [];
+    if (selPlanet !== null) lv.push({ id: "planet", label: data.planets[selPlanet].label, back: backToOverview });
+    if (selMember) lv.push({ id: "member", label: memberById.get(selMember)?.label || "", back: backToPlanet });
+    ctx.nav.setLevels(lv);
   }
+  const back = () => (selMember || selPlanet !== null) && ctx.back();
 
   // --- side panel ------------------------------------------------------------------
   function renderPanel() {
@@ -202,6 +206,7 @@ export function mount(root, ctx) {
     if (selMember) return renderMember(p, memberById.get(selMember));
     const t = p.theme;
     panel.innerHTML = `
+      <button class="gx-p-back">${icon("arrowLeft", { size: 13 })} All planets</button>
       <div class="gx-p-head">
         <span class="gx-swatch" style="--a:${esc(t.palette.primary)};--b:${esc(t.palette.accent)}"></span>
         <div><h2>${esc(p.label)}</h2><div class="gx-p-sub">${p.count} ${p.count === 1 ? "member" : "members"}${p.count > p.members.length ? ` · showing ${p.members.length}` : ""}</div></div>
@@ -221,6 +226,7 @@ export function mount(root, ctx) {
         <label class="gx-check"><input type="checkbox" data-k="rings"${t.rings.enabled ? " checked" : ""}> Rings</label>
         <button type="button" class="gx-reset">Reset to original</button>
       </details>`;
+    panel.querySelector(".gx-p-back").onclick = () => ctx.back();
     panel.querySelectorAll(".gx-m").forEach((b) => { b.onclick = () => selectMember(b.dataset.id); });
     panel.querySelectorAll(".gx-theme [data-k]").forEach((inp) => {
       inp.addEventListener("input", () => editTheme(inp.dataset.k, inp.type === "checkbox" ? inp.checked : inp.value));
@@ -418,10 +424,10 @@ export function mount(root, ctx) {
   }, { passive: false });
   canvas.addEventListener("dblclick", () => back());
 
+  // Esc: close the search list first; otherwise the shell's Esc = ctx.back()
   const onKey = (e) => {
     if (e.key !== "Escape") return;
-    if (!resultsEl.hidden) { resultsEl.hidden = true; e.stopPropagation(); return; }
-    if (back()) e.stopPropagation();
+    if (!resultsEl.hidden) { resultsEl.hidden = true; e.stopPropagation(); }
   };
   window.addEventListener("keydown", onKey, true);
 

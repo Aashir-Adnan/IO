@@ -138,14 +138,23 @@ export function mount(root, ctx) {
   const crumbEl = root.querySelector(".lib-crumb");
   const bodyEl = root.querySelector(".lib-body");
 
+  // People (and one person's page) are drill-downs: Back leaves them one at a time.
+  function peopleLevels(person) {
+    if (mode !== "people") { ctx.nav.setLevels([]); return; }
+    const lv = [{ id: "people", label: "People", back: () => setMode("files") }];
+    if (person) lv.push({ id: "person", label: person, back: () => peopleView && peopleView.closePage() });
+    ctx.nav.setLevels(lv);
+  }
+
   function setMode(next) {
     mode = next;
     const ppl = mode === "people";
     peopleHost.hidden = !ppl;
     crumbEl.hidden = ppl;
     bodyEl.hidden = ppl;
-    if (ppl && !peopleView) peopleView = mountPeople(peopleHost, ctx);
+    if (ppl && !peopleView) peopleView = mountPeople(peopleHost, ctx, { onPage: peopleLevels });
     else if (ppl) peopleView.refresh();
+    peopleLevels(null);
     renderNav();
   }
 
@@ -223,9 +232,6 @@ export function mount(root, ctx) {
         </button>`).join("")}` : "";
 
     nav.innerHTML = `
-      <div class="lib-nav-top">
-        <button class="lib-nav-back" title="Back to chat">${icon("chatDots", { size: 18 })}</button>
-      </div>
       <button class="lib-nav-item lib-nav-people${mode === "people" ? " on" : ""}">
         ${icon("usersThree", { size: 14 })}<span>People</span>
       </button>
@@ -260,7 +266,6 @@ export function mount(root, ctx) {
       b.onclick = () => { filter = b.dataset.filter; renderAll(); };
     });
     nav.querySelector(".lib-nav-pick").onclick = pickFolder;
-    nav.querySelector(".lib-nav-back").onclick = () => ctx.goto("conversation");
   }
 
   async function pickFolder() {

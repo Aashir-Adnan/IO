@@ -14,6 +14,8 @@ import { Settings } from "./components/settings.js";
 import { createSpeechPlayer } from "./speech.js";
 import { createTurns } from "./turns.js";
 import { leaveView, enterView } from "./motion.js";
+import { createNav, HOME } from "./nav.js";
+import { paintNav } from "./navbar.js";
 import { startTour, shouldStart } from "./tour.js";
 
 const VIEWS = {
@@ -46,6 +48,7 @@ const store = createStore({
   gallery: null,
 });
 
+const nav = createNav(store.get().view);
 const api = Api("");
 let ws;
 let currentAudio = null;
@@ -80,10 +83,12 @@ const ctx = {
   store, api, turns,
   get ws() { return ws; },
   speak, speakStream, stopAudio, speech,
-  goto: (v) => {
-    if (v === "galaxy" && store.get().view !== "galaxy") ctx._galaxyFrom = store.get().view;
-    store.set({ view: v });
-  },
+  nav,
+  // The one navigation model (nav.js): goto opens a view, back goes up exactly one
+  // level (a drill-down first, then the view you came from), never past Home.
+  goto: (v) => { nav.go(v); store.set({ view: v }); },
+  back: () => { const r = nav.back(); if (r === "view") store.set({ view: nav.view }); return r; },
+  home: () => ctx.goto(HOME),
   openSettings: () => settings && settings.open(),
   showSettingsTab: (t) => settings && settings.show(t),
   closeSettings: () => settings && settings.close(),
@@ -183,8 +188,10 @@ function route() {
 
 let lastView = store.get().view;
 store.subscribe((s) => {
+  if (s.view !== nav.view) nav.go(s.view);     // a direct store.set({view}) joins the trail too
   if (s.view !== lastView) { lastView = s.view; route(); }
 });
+paintNav(nav, ctx);
 
 // --- frameless pywebview window controls --------------------------------
 function wv() { return window.pywebview && window.pywebview.api; }
@@ -219,21 +226,27 @@ api.standby().then((d) => {
 }).catch(() => { /* keeps "IO" */ });
 document.getElementById("memory").innerHTML = icon("brain", { size: 16 });
 document.getElementById("memory").onclick = () =>
-  store.set({ view: store.get().view === "records" ? "standby" : "records" });
+  store.get().view === "records" ? ctx.back() : ctx.goto("records");
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     stopAudio();
     if (!document.getElementById("settings").hidden) { settings.close(); return; }
-    if (store.get().view !== "standby") store.set({ view: "standby" });
+    if (!e.defaultPrevented) ctx.back();
     return;
   }
+  // Alt+← is Back everywhere (Esc too); Alt+Home goes Home
+  if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); ctx.back(); return; }
+  if (e.altKey && e.key === "Home") { e.preventDefault(); ctx.home(); return; }
   // Alt+Enter — toggle fullscreen (Alt+Space stays reserved for voice)
   if (e.altKey && (e.key === "Enter" || e.code === "NumpadEnter")) {
     e.preventDefault();
     toggleFull();
   }
 });
+
+// the mouse's back button
+window.addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); ctx.back(); } });
 
 async function applyWindowEffects() {
   try {
