@@ -130,7 +130,8 @@ def run() -> None:
             report("service", "done")
 
         try:
-            open_window(url, fullscreen=fs, boot=boot)
+            open_window(url, fullscreen=fs, boot=boot,
+                        ollama_url=config.backend.ollama_url)
         finally:
             server = started.get("server")
             if server is not None:
