@@ -50,7 +50,12 @@ def fetch(url: str, want: str, work: Path) -> Path:
 def _check_pinned_version(apk: Path, pin_doc: dict | None) -> None:
     """If packaging/phone_apk.json records versionCode/versionName, the APK must
     really carry them (a mistyped pin would make phones offer a non-update)."""
-    if not pin_doc or "versionCode" not in pin_doc:
+    if not pin_doc:
+        return
+    if not isinstance(pin_doc.get("versionCode"), int):
+        if pin_doc.get("url") or pin_doc.get("sha256"):
+            raise SystemExit("stage_phone_apk: packaging/phone_apk.json pins an APK but has no integer "
+                             "versionCode (phones could be offered a non-update); add versionCode/versionName")
         return
     import importlib.util
 

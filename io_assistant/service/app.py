@@ -777,11 +777,15 @@ def create_app(
         files) run on this machine's local model. The phone has no model of
         its own and IO never calls a cloud AI; reaching this from the phone
         needs the remote_token (rules/local-first.md case 11)."""
+        from io_assistant import cancel
         from io_assistant.backend.local import LocalBackendError
 
         try:
-            text = orchestrator._backend.complete(body.system, body.user,
-                                                  json_mode=body.json_)
+            with app.state.turns.turn():         # so POST /stop reaches a phone turn
+                text = orchestrator._backend.complete(body.system, body.user,
+                                                      json_mode=body.json_)
+        except cancel.TurnCancelled:
+            raise HTTPException(status_code=409, detail="stopped") from None
         except LocalBackendError:
             raise HTTPException(status_code=503,
                                 detail="the local model isn't available") from None

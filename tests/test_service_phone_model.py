@@ -76,3 +76,37 @@ def test_local_backend_complete_is_one_ollama_chat(config, monkeypatch):
     assert seen["messages"] == [{"role": "system", "content": "sys"},
                                 {"role": "user", "content": "hi"}]
     assert seen["format"] == "json"
+
+
+def test_stop_cancels_a_phone_turn_and_the_phone_gets_409(config):
+    """POST /stop reaches the phone's model call (it runs under a turn token),
+    and a second /stop or one after the reply stops nothing."""
+    import threading
+    import time
+
+    from io_assistant import cancel
+
+    class Slow(_Model):
+        def complete(self, system, user, *, json_mode):
+            self.started = True
+            cancel.sleep(10 if not getattr(self, "fast", False) else 0)  # blocked call; Stop wakes it
+            return "late"
+
+    m = Slow()
+    m.started = False
+    out = {}
+    with _client(config, m) as c:
+        def call():
+            out["r"] = c.post("/phone/complete", json={"system": "s", "user": "u"})
+        t = threading.Thread(target=call)
+        t.start()
+        while not m.started:
+            time.sleep(0.01)
+        t0 = time.monotonic()
+        assert c.post("/stop").json()["stopped"] == 1
+        t.join(3)
+        assert not t.is_alive() and time.monotonic() - t0 < 2
+        assert out["r"].status_code == 409 and out["r"].json()["detail"] == "stopped"
+        assert c.post("/stop").json()["stopped"] == 0            # double tap
+        ok = c.post("/phone/complete", json={"system": "s", "user": "u"})
+    assert ok.status_code == 200 and ok.json()["text"] == "late"   # next turn not poisoned
