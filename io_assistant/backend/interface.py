@@ -77,6 +77,11 @@ class Backend(Protocol):
         only restates it, never adds or decides."""
         ...
 
+    def summarize_chat(self, gist: str, turns: str) -> str:
+        """Background polish (idle only): the previous one-paragraph gist of a
+        chat plus the turns folded since -> an updated gist (<= ~300 chars)."""
+        ...
+
     def explain(self, question: str, *, context: str | None = None) -> str:
         """How-to / general-knowledge answer in IO's voice. One call, no
         tools; the user runs any command themselves."""

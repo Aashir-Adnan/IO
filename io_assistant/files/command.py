@@ -34,9 +34,16 @@ class FileCommand:
     phrase: str | None = None
     verb: str | None = None          # the alias used ("organise", "index", ...)
     rearrange: bool = False          # also asked to move/rename (IO never does)
+    original: str = ""               # the user's message (for "continue the thread")
 
 
 def classify_file_command(text: str) -> FileCommand:
+    cmd = _classify_file_command(text)
+    cmd.original = text.strip()
+    return cmd
+
+
+def _classify_file_command(text: str) -> FileCommand:
     t = text.strip()
     path_m = _PATH_RE.search(t)
     path = path_m.group(1).strip().rstrip(".") if path_m else None

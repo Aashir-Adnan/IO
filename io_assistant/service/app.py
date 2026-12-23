@@ -17,7 +17,9 @@ from sqlalchemy import func, select, text
 from fastapi.staticfiles import StaticFiles
 
 from io_assistant.config import Config
-from io_assistant.conversation.context import format_context
+from io_assistant.conversation.manager import ContextManager
+from io_assistant.conversation.pending import Candidate, PendingQuestion, match_answer
+from io_assistant.conversation.summariser import Summariser
 from io_assistant.conversation.store import ConversationStore
 from io_assistant.db import models as m
 from io_assistant.db.base import make_engine, make_session_factory
@@ -65,6 +67,21 @@ __all__ = ["create_app"]
 # logged); cap it so a stuck client can't grow it forever. 16 kHz mono PCM16.
 MAX_STREAM_SECONDS = 180
 MAX_STREAM_BYTES = MAX_STREAM_SECONDS * 16_000 * 2
+
+
+def _summary_backend(config, orchestrator):
+    """The summariser's own model handle (so its interrupt never touches the
+    chat backend's): a second LocalBackend on the SAME model and options —
+    Ollama keeps one model loaded and never reloads for it. A test double
+    backend (no `set_interrupt`) is used as is. None: polish off."""
+    if not config.context.polish:
+        return None
+    main = getattr(orchestrator, "_backend", None)
+    from io_assistant.backend.local import LocalBackend
+
+    if isinstance(main, LocalBackend):
+        return LocalBackend(config)
+    return main if hasattr(main, "summarize_chat") and hasattr(main, "set_interrupt") else None
 
 
 def create_app(
@@ -116,32 +133,91 @@ def create_app(
     # chat turns in flight; the import worker waits for them (resource budget)
     app.state.turn_gate = TurnGate()
 
+    ctxm = ContextManager(factory, pending_ttl_s=config.context.pending_ttl_s)
+    app.state.context = ctxm
+    summariser = Summariser(
+        ctxm, factory, _summary_backend(config, orchestrator), app.state.turn_gate,
+        polish=config.context.polish, every=config.context.polish_every,
+        idle_s=config.context.polish_idle_s)
+    app.state.summariser = summariser
+    if engine is None:                       # production: the worker thread
+        summariser.start()
+        stoppers.append(summariser.stop)
+    app.state.token_for: dict[int, tuple[str, float]] = {}   # chat -> its last gate token
+
+    def _bridge_token(conv_id: int, text: str):
+        """A gate (yes/no, pick one) that the UI offers as buttons can also be
+        answered by typing. Returns (pending, reply): the live pending the typed
+        text answers, or a plain reply when the answer is a refusal that
+        needs no model, or (None, None) when the text is a new request."""
+        import time as _t
+
+        tok = app.state.token_for.pop(conv_id, None)
+        if tok is None or _t.time() - tok[1] > config.context.pending_ttl_s:
+            return None, None
+        pend = app.state.pending.get(tok[0])
+        head = getattr(pend, "head", pend)       # a compound turn's queue: its head
+        if head is None:
+            return None, None
+        from io_assistant.coding.turn import PendingCodingChoice
+        n = (len(head.candidate_ids) if isinstance(head, PendingComplete)
+             else len(head.candidates) if isinstance(head, PendingCodingChoice) else 0)
+        probe = PendingQuestion(handler="", original="", question="",
+                                yes_no=not n,
+                                candidates=[Candidate(str(i), "") for i in range(n)])
+        ans = match_answer(probe, text)
+        if ans is None:
+            return None, None                     # a new request: the gate is dropped
+        app.state.pending.pop(tok[0], None)
+        if ans.kind == "no" and isinstance(head, PendingStore):
+            return None, "Okay — I won't store that. Say it differently and I'll try again."
+        return pend, None
+
     def _run(body: UtteranceIn, on_progress=None) -> TurnResponse:
         import time
 
-        pending = None
-        if body.confirm_token:
-            pending = app.state.pending.pop(body.confirm_token, None)
-
-        # no id: continue only a conversation active in the last 30 min
-        conv_id = body.conversation_id or store.ensure_active(idle_min=30)
-        # A gated store replays its own text; a gated completion needs the
-        # reply the user just typed ("the first one").
-        text_arg = body.text or getattr(pending, "text", "")
-        text_in = getattr(pending, "text", None) or body.text
-        store.append(conv_id, "user", text_in, source=body.source)
-        history = format_context(store.recent_turns(conv_id))
-
         t0 = time.perf_counter()
+        # the whole turn counts as "a chat turn in flight" from its first
+        # moment: the background summariser yields to it at once
         with app.state.turn_gate.busy():
-            if pending is not None:
-                result = orchestrator.handle(text_arg, pending=pending,
+            pending = None
+            if body.confirm_token:
+                pending = app.state.pending.pop(body.confirm_token, None)
+
+            # no id: continue only a conversation active in the last 30 min
+            conv_id = body.conversation_id or store.ensure_active(idle_min=30)
+            # A gated store replays its own text; a gated completion needs the
+            # reply the user just typed ("the first one").
+            text_arg = body.text or getattr(pending, "text", "")
+            text_in = getattr(pending, "text", None) or body.text
+            store.append(conv_id, "user", text_in, source=body.source)
+            # this chat's own context: running summary + recent turns
+            history = ctxm.context(conv_id)
+
+            ask = None
+            short = None
+            if pending is None and not body.confirm_token:
+                pending, short = _bridge_token(conv_id, body.text)
+                if pending is None and short is None:
+                    ask = ctxm.pending(conv_id)
+            else:
+                app.state.token_for.pop(conv_id, None)
+
+            if short is not None:
+                from io_assistant.orchestrator import HandleResult
+                result = HandleResult("store", None, short, intent_kind="ack")
+            elif pending is not None:
+                result = orchestrator.handle(text_arg or body.text, pending=pending,
                                              history=history, on_progress=on_progress)
             else:
                 result = orchestrator.handle(
                     body.text, source=body.source, history=history,
-                    on_progress=on_progress,
+                    on_progress=on_progress, ask=ask,
                 )
+            if ask is not None or result.ask is not None:
+                ctxm.set_pending(conv_id, result.ask)     # None clears
+            if result.decision:
+                ctxm.note(conv_id, result.decision)
         if result.intent == "query":
             ms = int((time.perf_counter() - t0) * 1000)
             prev = app.state.recall_ms
@@ -154,11 +230,13 @@ def create_app(
         poke = getattr(getattr(app.state, "sync", None), "poke", None)
         if poke is not None:                      # sync soon after a write
             poke()
+        summariser.kick(conv_id)                  # fold + polish, after the reply
 
         token = None
         if result.pending is not None:
             token = secrets.token_urlsafe(8)
             app.state.pending[token] = result.pending
+            app.state.token_for[conv_id] = (token, time.time())
 
         return TurnResponse(
             kind=result.intent_kind,
@@ -389,6 +467,20 @@ def create_app(
     @app.get("/conversations", response_model=list[ConversationSummary])
     def conversations_list():
         return store.list_conversations()
+
+    @app.get("/conversation/context")
+    def conversation_context(id: int):
+        """What IO remembers about one chat: its running summary, the optional
+        model gist and the question it is waiting on (also for debugging)."""
+        from io_assistant.conversation.summary import summary_text
+
+        summ, gist, covered, gist_through = ctxm.state(id)
+        pq = ctxm.pending(id)
+        return {"summary": summary_text(summ), "gist": gist,
+                "folded_through": covered, "gist_through": gist_through,
+                "pending": pq.to_json() if pq else None,
+                "polished": summariser.polished, "preempted": summariser.preempted,
+                "polishing": summariser.polishing}
 
     @app.post("/conversation", response_model=NewConversationOut)
     def conversation_new():

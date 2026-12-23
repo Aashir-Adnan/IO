@@ -16,6 +16,9 @@ def format_context(turns: list[Turn], *, max_chars: int = 1400) -> str:
         f"{'you' if t.role == 'user' else 'io'}: {t.text.strip()}"
         for t in turns
     ]
-    while lines and len("\n".join(lines)) > max_chars:
+    while len(lines) > 1 and len("\n".join(lines)) > max_chars:
         lines.pop(0)
-    return "\n".join(lines)
+    out = "\n".join(lines)
+    if len(out) > max_chars:          # the newest turn alone is too long: clip it
+        out = out[: max(0, max_chars - 1)].rstrip() + "…" if max_chars > 1 else ""
+    return out
