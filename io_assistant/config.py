@@ -211,6 +211,9 @@ class UpdatesConfig(BaseModel):
     remote: str = "origin"
     branch: str = ""          # "" = the branch currently checked out
     interval_h: float = 6.0
+    # Checkouts only: at launch, fast-forward a clean `main` (never anything
+    # else) before the window opens. See updates/auto.py.
+    auto_apply: bool = True
     repo_dir: str = ""        # "" = auto (source checkout, else CWD)
     # Installed builds (install.json present) check this release manifest
     # instead of git; "" = the URL the installer recorded in install.json.

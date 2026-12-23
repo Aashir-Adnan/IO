@@ -111,6 +111,14 @@ def run() -> None:
             open_window(url, fullscreen=fs)
             return
 
+        # A checkout updates itself here, before the window and only when no
+        # IO is running (never mid-use). Re-exec so the new code is what runs.
+        from io_assistant.updates.auto import run_at_launch
+        if run_at_launch(config).status == "updated":
+            import os
+            import sys
+            os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+
         started = {}
 
         def boot(report):
