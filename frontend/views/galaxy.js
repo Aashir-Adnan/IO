@@ -24,7 +24,7 @@ export function mount(root, ctx) {
       <div class="gx-labels" aria-hidden="true"></div>
       <div class="gx-tip" hidden></div>
       <header class="gx-head">
-        <div class="gx-title"><h1>Galaxy</h1><span class="gx-count"></span></div>
+        <div class="gx-title"><h1 title="Galaxy" aria-label="Galaxy">${icon("planet", { size: 28 })}</h1><span class="gx-count"></span></div>
         <div class="gx-search">
           ${icon("magnifyingGlass", { size: 15 })}
           <input class="gx-q" placeholder="Find a person, place, memory…" autocomplete="off" spellcheck="false" />

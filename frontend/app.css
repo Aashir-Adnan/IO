@@ -1236,7 +1236,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .wcard.dragging { opacity: .4; animation: none; }
 @keyframes io-jig { from { transform: rotate(-.3deg); } to { transform: rotate(.3deg); } }
 .wb-bar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
-.wb-bar-l { font: 500 var(--fs-xs)/1.2 var(--font-heading); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-right: var(--sp-half); }
+.wb-bar-l { display: inline-flex; color: var(--ink-3); margin-right: var(--sp-half); }
 .wb-add, .wb-reset, .wb-done {
   display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: 999px;
   background: var(--fill-2); color: var(--ink-2); font: 500 var(--fs-xs)/1 var(--font-body);
@@ -1811,3 +1811,6 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .vt-bars { display: inline-flex; align-items: center; height: 28px; gap: var(--sp-half); }
 .vt-bars[hidden] { display: none; }
 .vt-bars i { width: 3px; height: 100%; border-radius: var(--r-xs); background: var(--color-accent-500); transform-origin: center; transform: scaleY(0.08); transition: transform 90ms linear; flex: none; }
+
+.wcard-t { display: inline-flex; align-items: center; }
+.wb-add, .wb-reset, .wb-done { min-width: var(--hit); min-height: var(--hit); display: inline-flex; align-items: center; justify-content: center; }

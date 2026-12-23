@@ -1,17 +1,10 @@
-/* "Hey IO" indicator, first-run card and follow-up pill (frontend/wake.js) */
-.topbar-wake {
-  display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; padding: 3px 9px 3px 8px;
-  border-radius: 999px; background: var(--fill); color: var(--ink-2);
-  font: 500 11.5px/1 var(--font-body); white-space: nowrap; cursor: pointer;
-}
-.topbar-wake:hover { background: var(--fill-strong); color: var(--ink); }
+/* "Hey IO" first-run card and follow-up pill (frontend/wake.js) */
 .wake-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); flex: none; }
-.topbar-wake[data-state="listening"] { color: var(--ink); }
-.topbar-wake[data-state="listening"] .wake-dot { background: #5bbf8a; animation: io-blip 2.6s ease-in-out infinite; }
-.topbar-wake[data-state="paused"] .wake-dot { background: var(--color-accent); }
-.topbar-wake[data-state="downloading"] .wake-dot,
-.topbar-wake[data-state="needs_download"] .wake-dot { background: var(--color-accent); }
-.topbar-wake[data-state="off"], .topbar-wake[data-state="unavailable"] { opacity: .65; }
+/* wake-word state on the ask-bar mic: a ring while listening, a dim dashed one while paused/setting up */
+:root[data-wake="listening"] .askbar-mic { box-shadow: 0 0 0 2px rgba(91, 191, 138, .55); }
+:root[data-wake="paused"] .askbar-mic,
+:root[data-wake="downloading"] .askbar-mic,
+:root[data-wake="needs_download"] .askbar-mic { box-shadow: 0 0 0 2px var(--hair-strong); }
 .wake-intro {
   position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
   background: rgba(8, 8, 14, .55);
