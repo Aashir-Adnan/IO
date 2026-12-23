@@ -34,7 +34,7 @@ function make(opts = {{}}) {{
     input, createMic: mkMic, clock: () => now,
     submit: (t) => submitted.push(t),
     onState: (s) => states.push(s),
-    silenceMs: 2500, noSpeechMs: 8000, ...opts,
+    silenceMs: 2500, noSpeechMs: 8000, autoSend: false, ...opts,
   }});
 }}
 """
@@ -187,3 +187,61 @@ def test_wake_recording_sends_itself_after_the_silence_stop_but_a_manual_one_doe
       console.log(JSON.stringify({ a, b: submitted }));
     """)
     assert got == {"a": ["pull up my work folder"], "b": []}
+
+
+def test_silence_after_speech_sends_by_itself_when_auto_send_is_on():
+    got = run("""
+      micFinal = "buy milk";
+      const v = make({ autoSend: true }); await v.start();
+      micLevel = 0.5; for (; now <= 1000; now += 100) await v.tick();
+      micText("buy milk"); micLevel = 0;
+      for (; now <= 6000; now += 100) await v.tick();
+      console.log(JSON.stringify({ sub: submitted, st: v.state, last: states[states.length - 1].state }));
+    """)
+    assert got == {"sub": ["buy milk"], "st": "idle", "last": "sent"}
+
+
+def test_manual_stop_is_an_override_and_never_sends():
+    got = run("""
+      micFinal = "buy milk";
+      const v = make({ autoSend: true }); await v.start(); micText("buy milk");
+      await v.stop();
+      micLevel = 0; for (; now <= 9000; now += 100) await v.tick();
+      console.log(JSON.stringify({ sub: submitted, val: input.value }));
+    """)
+    assert got == {"sub": [], "val": "buy milk"}
+
+
+def test_nothing_heard_never_sends_even_with_auto_send():
+    got = run("""
+      const v = make({ autoSend: true }); await v.start();
+      for (now = 0; now <= 9000; now += 100) await v.tick();
+      console.log(JSON.stringify({ sub: submitted }));
+    """)
+    assert got["sub"] == []
+
+
+def test_states_say_listening_then_hearing_then_processing():
+    got = run("""
+      micFinal = "hi";
+      const v = make({ autoSend: true }); await v.start();
+      const a = states[states.length - 1];
+      micLevel = 0.5; await v.tick(); const b = states[states.length - 1];
+      micLevel = 0; for (now = 100; now <= 4000; now += 100) await v.tick();
+      console.log(JSON.stringify({ a: [a.state, a.hearing], b: [b.state, b.hearing],
+        seq: states.map((s) => s.state).filter((x, i, arr) => x !== arr[i - 1]) }));
+    """)
+    assert got["a"] == ["recording", False] and got["b"] == ["recording", True]
+    assert got["seq"] == ["recording", "transcribing", "idle", "sent"]
+
+
+def test_repeated_identical_partials_do_not_hold_the_silence_open():
+    got = run("""
+      micFinal = "hello there";
+      const v = make({ autoSend: true }); await v.start();
+      micLevel = 0.5; for (; now <= 1000; now += 100) await v.tick();
+      micLevel = 0;
+      for (; now <= 6000; now += 100) { micText("hello there"); await v.tick(); }   // the server re-polls the pause
+      console.log(JSON.stringify({ sub: submitted }));
+    """)
+    assert got["sub"] == ["hello there"]

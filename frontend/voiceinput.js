@@ -13,6 +13,7 @@
 // start({ autoSend: true }) (the "Hey IO" flow): its silence stop sends. A second recording
 // appends to whatever is in the box.
 
+const HEARING_HOLD_MS = 400;
 const SPEECH_LEVEL = 0.08;   // mic.level() above this counts as voice (0..1)
 
 export function createVoiceInput({
@@ -21,16 +22,17 @@ export function createVoiceInput({
   silenceMs = 2500,          // quiet this long after speech → stop; 0 = off
   noSpeechMs = 8000,         // nothing said at all this long → stop + notice
   idlePlaceholder = null,
+  autoSend: autoSendDefault = true,   // silence also sends; manual Stop never does
 } = {}) {
-  let mic = null, state = "idle", gen = 0, base = "", heard = false, autoSend = false;
-  let t0 = 0, lastVoice = 0, ending = null, placeholder0 = "";
+  let mic = null, state = "idle", gen = 0, base = "", heard = false, autoSend = autoSendDefault, hearing = false;
+  let t0 = 0, lastVoice = 0, lastText = "", ending = null, placeholder0 = "";
 
   const fire = (type) => { try { input.dispatchEvent(new Event(type, { bubbles: true })); } catch { /* ignore */ } };
   const put = (text) => { input.value = text; fire("input"); };
   const join = (a, b) => (a && b ? a.replace(/\s+$/, "") + " " + b : a || b);
-  const emit = (extra = {}) => onState({ state, ...extra });
+  const emit = (extra = {}) => onState({ state, hearing, ...extra });
 
-  async function start({ autoSend: auto = false } = {}) {
+  async function start({ autoSend: auto = autoSendDefault } = {}) {
     if (state !== "idle") return false;
     autoSend = auto;
     const my = ++gen;
@@ -38,13 +40,15 @@ export function createVoiceInput({
     const m = createMic({
       onText: (t) => {
         if (my !== gen || state !== "recording") return;   // stragglers after stop/cancel
-        if (t) { heard = true; lastVoice = clock(); }
+        // words prove speech (a quiet mic), but they lag the voice: only the level extends the silence
+        if (t && t !== lastText && !heard) { heard = true; lastVoice = clock(); }
+        lastText = t || "";
         put(join(base, t || ""));
       },
     });
     try { await m.start(); } catch { emit({ error: true }); return false; }
     mic = m;
-    heard = false; t0 = lastVoice = clock();
+    heard = hearing = false; lastText = ""; t0 = lastVoice = clock();
     state = "recording";
     placeholder0 = idlePlaceholder ?? input.placeholder;
     input.readOnly = true;
@@ -60,6 +64,7 @@ export function createVoiceInput({
     if (state !== "recording" || !mic) return Promise.resolve("");
     const m = mic; mic = null;
     state = "transcribing";
+    hearing = false;
     gen++;                                   // ignore further interim callbacks
     emit();
     ending = (async () => {
@@ -80,7 +85,7 @@ export function createVoiceInput({
     return ending;
   }
 
-  const stop = () => finish(false);
+  const stop = () => { autoSend = false; return finish(false); };   // the manual override: text waits
   const cancel = async () => { await finish(true); };
   let sending = false;
   async function send() {
@@ -90,7 +95,7 @@ export function createVoiceInput({
       if (state === "recording" || ending) await finish(false);
       if (state !== "idle") return;
       const v = (input.value || "").trim();
-      if (v) submit(v);
+      if (v) { submit(v); state = "sent"; emit(); state = "idle"; }
     } finally { sending = false; }
   }
 
@@ -99,8 +104,13 @@ export function createVoiceInput({
     if (state !== "recording" || !mic) return;
     const now = clock();
     if ((mic.level ? mic.level() : 0) > SPEECH_LEVEL) { heard = true; lastVoice = now; }
+    const h = heard && now - lastVoice < HEARING_HOLD_MS;           // "hearing you" for a beat after each sound
+    if (h !== hearing) { hearing = h; emit(); }
     if (heard) {
-      if (silenceMs > 0 && now - lastVoice >= silenceMs) { await finish(false); if (autoSend) await send(); }
+      if (silenceMs > 0 && now - lastVoice >= silenceMs) {
+        const t = await finish(false, "Didn't catch that.");
+        if (autoSend && t) await send();
+      }
     } else if (noSpeechMs > 0 && now - t0 >= noSpeechMs) {
       await finish(false, "Didn't catch anything."); autoSend = false;
     }

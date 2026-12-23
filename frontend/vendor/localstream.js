@@ -10,7 +10,7 @@ export class LocalStream {
     this._final = "";
     this._level = 0;
 
-    this._stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this._stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
     this._ctx = new (window.AudioContext || window.webkitAudioContext)();
     const inRate = this._ctx.sampleRate;
     this._src = this._ctx.createMediaStreamSource(this._stream);
@@ -66,7 +66,7 @@ export class LocalStream {
     try {
       if (this._ws && this._ws.readyState === 1) {
         this._ws.send(JSON.stringify({ type: "end" }));   // triggers the final pass
-        await new Promise((res) => { this._closed = res; setTimeout(res, 5000); });
+        await new Promise((res) => { this._closed = res; setTimeout(res, 20000); });   // the final pass; the last partial is the fallback
       }
     } catch { /* ignore */ }
     try { this._ws && this._ws.close(); } catch { /* ignore */ }

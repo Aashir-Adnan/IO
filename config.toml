@@ -22,19 +22,23 @@ speak_in_app = false
 kokoro_voice = "af_heart"      # af_heart | bf_emma
 speed = 1.0
 volume = 1.0
-# Voice input: stop recording after this many seconds of silence once you have
-# spoken; the text waits in the ask box for you to press Send. 0 = never.
-silence_stop_s = 2.5
+# Voice input: after this many seconds of silence once you have spoken, recording
+# stops and (auto_send) what you said is sent. 0 = never auto-stop. The Stop
+# button keeps the text in the box to edit; Send/Cancel are always there.
+silence_stop_s = 1.2
+auto_send = true
+# Noise suppression on the speech-to-text audio (spectral gating, numpy, no model).
+denoise = true
 kokoro_dir = "~/.local/share/io/kokoro"
 # stt_provider:
 #   "whisper"        local, batch — transcribes when you stop talking.
 #   "whisper-stream" local, real-time — a rolling faster-whisper loop. First
-#                    use downloads ~1.5 GB (whisper_stream_model); best on a
-#                    GPU, pins it during a call. Fully offline.
+#                    use downloads the model (base ~150 MB); runs on the CPU, or the
+#                    GPU when the CUDA 12 libraries are installed. Fully offline.
 #   "soniox"         cloud, real-time — needs SONIOX_API_KEY (see
 #                    rules/local-first.md); falls back to "whisper" if unset.
 stt_provider = "whisper-stream"
-whisper_stream_model = "large-v3-turbo"
+whisper_stream_model = "base"   # small = more accurate, ~4x slower on a CPU; large-v3-turbo needs a GPU
 soniox_model = "stt-rt-v5"
 
 [capture]

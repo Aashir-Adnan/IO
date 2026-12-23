@@ -80,7 +80,11 @@ class VoiceConfig(BaseModel):
     kokoro_dir: str = "~/.local/share/io/kokoro"
     # Voice input stops by itself after this many seconds of quiet once you have
     # spoken (the text waits in the ask box for you to send). 0 = never.
-    silence_stop_s: float = 2.5
+    silence_stop_s: float = 1.2
+    # Hands-free: that silence also sends what you said. Stop/Send/Cancel stay as overrides.
+    auto_send: bool = True
+    # Spectral-gate noise suppression on the speech-to-text audio (numpy, no model).
+    denoise: bool = True
 
     @field_validator("kokoro_voice", mode="before")
     @classmethod
@@ -109,7 +113,7 @@ class VoiceConfig(BaseModel):
     #                    rules/local-first.md). Falls back to "whisper" if unset.
     stt_provider: Literal["whisper", "whisper-stream", "soniox"] = "whisper"
     soniox_model: str = "stt-rt-v5"
-    whisper_stream_model: str = "large-v3-turbo"
+    whisper_stream_model: str = "small"
 
     @property
     def soniox_api_key(self) -> str | None:
