@@ -105,9 +105,12 @@ export function Api(base = "") {
       }));
     },
     async uiPrefs() { return j(await fetch(`${b}/ui/prefs`)); },
-    async saveUiPrefs(prefs) {
+    // PUT replaces the whole document, so merge the patch into what is saved
+    async saveUiPrefs(patch) {
+      let cur = {};
+      try { cur = await j(await fetch(`${b}/ui/prefs`)); } catch { /* first write */ }
       return j(await fetch(`${b}/ui/prefs`, {
-        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(prefs),
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cur, ...patch }),
       }));
     },
     async weatherSearch(q) { return j(await fetch(`${b}/weather/search?q=` + encodeURIComponent(q))); },

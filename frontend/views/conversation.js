@@ -4,7 +4,6 @@ import { renderMarkdown } from "../vendor/markdown.js";
 import { revealText } from "../typing.js";
 import { Composer } from "../components/composer.js";
 import { mountInspector } from "../components/inspector.js";
-import { HistoryList } from "../components/history.js";
 import { icon } from "../vendor/icons.js";
 import { thoughtLabel, personaMode } from "../progress.js";
 import { BlackHole } from "../components/blackhole.js";
@@ -26,15 +25,6 @@ function esc(s) {
 export async function mount(root, ctx) {
   root.innerHTML = `
     <section class="convo">
-      <aside class="convo-side">
-        <div class="convo-side-head">
-          <div class="history-search">
-            ${icon("magnifyingGlass", { size: 14 })}
-            <input type="text" placeholder="Search chats and records" aria-label="Search" />
-          </div>
-        </div>
-        <div class="history-mount"></div>
-      </aside>
       <div class="convo-main">
         <div class="convo-head">
           <span class="ch-orb"></span>
@@ -71,13 +61,9 @@ export async function mount(root, ctx) {
     persona?.destroy(); persona = null;
     unsubTitle();
     if (ctx.onStale === onStale) ctx.onStale = null;
+    ctx.onChatPicked = null;
     if (ctx.onTurnError === onTurnError) ctx.onTurnError = null;
   };
-
-  // the search field is presentational for now — no backend search endpoint
-  root.querySelector(".history-search input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") e.preventDefault();
-  });
 
   const thread = root.querySelector("#thread");
 
@@ -114,15 +100,14 @@ export async function mount(root, ctx) {
   };
   hydrate();
 
-  const history = HistoryList(root.querySelector(".history-mount"), ctx, {
-    // another chat is current now: drop the old one's in-flight UI with it
-    onPick: () => {
-      ctx._cancelReveal && ctx._cancelReveal();
-      ctx._composer && ctx._composer.setBusy(false);
-      setPersona("standby");
-      hydrate(); setTitle(); setMeta();
-    },
-  });
+  // the chat list lives in the global sidebar: picking a chat re-hydrates this thread
+  const history = { refresh: () => ctx.refreshChats && ctx.refreshChats() };
+  ctx.onChatPicked = () => {
+    ctx._cancelReveal && ctx._cancelReveal();
+    ctx._composer && ctx._composer.setBusy(false);
+    setPersona("standby");
+    hydrate(); setTitle(); setMeta();
+  };
   // a reply for a chat the user has left: it's saved there; just refresh
   const onStale = () => {
     history.refresh();

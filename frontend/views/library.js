@@ -132,7 +132,7 @@ export function mount(root, ctx) {
   let lview = localStorage.getItem("io.lib.view") || "grid";   // grid | list
   let lsize = localStorage.getItem("io.lib.size") || "md";     // sm | md | lg
   let indexTimer = null;
-  let mode = "files";                            // files | people
+  let mode = ctx._libMode === "people" ? "people" : "files";   // files | people (sidebar picks)
   let peopleView = null;
   const peopleHost = root.querySelector(".lib-people");
   const crumbEl = root.querySelector(".lib-crumb");
@@ -524,7 +524,10 @@ export function mount(root, ctx) {
     catch { rec = null; }
   });
 
+  const onLibMode = (e) => { if (e.detail !== mode) setMode(e.detail === "people" ? "people" : "files"); };
+  window.addEventListener("io:library-mode", onLibMode);
   renderAll();
+  if (mode === "people") setMode("people");
   // never open on an empty "pick a folder" page: show the first folder
   loadRoots().then(() => {
     const first = roots.find((r) => r.kind === "dir");
@@ -533,6 +536,7 @@ export function mount(root, ctx) {
 
   root._cleanup = () => {
     clearTimeout(indexTimer);
+    window.removeEventListener("io:library-mode", onLibMode);
     if (peopleView) peopleView.cleanup();
     if (rec) { try { rec.stop(); } catch { /* ignore */ } }
   };

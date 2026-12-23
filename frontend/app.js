@@ -16,6 +16,7 @@ import { createTurns } from "./turns.js";
 import { leaveView, enterView } from "./motion.js";
 import { createNav, HOME } from "./nav.js";
 import { paintNav } from "./navbar.js";
+import { mountSidebar } from "./sidebar.js";
 import { startTour, shouldStart } from "./tour.js";
 
 const VIEWS = {
@@ -225,9 +226,6 @@ api.standby().then((d) => {
   const n = String((d && d.greeting_name) || "").trim();
   if (n && n !== "there") document.getElementById("account-av").textContent = n[0].toUpperCase();
 }).catch(() => { /* keeps "IO" */ });
-document.getElementById("memory").innerHTML = icon("brain", { size: 16 });
-document.getElementById("memory").onclick = () =>
-  store.get().view === "records" ? ctx.back() : ctx.goto("records");
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -268,6 +266,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     route();
     return;
   }
+  let prefs = {};
+  try { prefs = await api.uiPrefs(); } catch { /* older server */ }
+  mountSidebar(ctx, { saved: prefs.sidebar });
   applyWindowEffects();
   setTimeout(applyWindowEffects, 800);   // the backdrop is applied on 'shown'
   settings = Settings(

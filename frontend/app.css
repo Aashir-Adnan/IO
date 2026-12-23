@@ -39,7 +39,7 @@ body {
 input:focus-visible, textarea:focus-visible, [contenteditable]:focus-visible,
 input:focus, textarea:focus, [contenteditable]:focus { box-shadow: none; outline: none; }
 /* …but the container shows it: a visible ring on any field wrapper that has focus */
-:is(.askbar, .composer, .lib-ask, .gx-search, .gx-ask, .history-search):focus-within {
+:is(.askbar, .composer, .lib-ask, .gx-search, .gx-ask):focus-within {
   box-shadow: 0 0 0 1px var(--color-accent-600), 0 0 0 4px color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -488,30 +488,6 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 /* ── conversation (mockup 3b) ────────────────────────────────────────── */
 .convo { flex: 1; display: flex; min-height: 0; position: relative; }
 
-/* left history rail — always visible inside the window */
-.convo-side {
-  width: var(--pane-w); flex: none;
-  display: flex; flex-direction: column;
-  background: var(--pearl-3);
-}
-.convo-side-head {
-  flex: none; display: flex; align-items: center; gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-4) var(--sp-3);
-}
-.history-search {
-  display: flex; align-items: center; gap: var(--sp-3);
-  margin: 0 var(--sp-4) var(--sp-2); padding: 0;
-  color: var(--ink-3);
-}
-.history-search input {
-  flex: 1; border: 0; outline: 0; background: transparent;
-  font: 400 var(--fs-sm)/1 var(--font-body); color: var(--ink);
-  padding: var(--sp-2) 0;
-}
-.history-search input::placeholder { color: var(--ink-3); }
-.convo-side .history-mount {
-  flex: 1; min-height: 0; display: flex; flex-direction: column;
-}
 .history-list {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: 0 var(--sp-3) var(--sp-3);
@@ -530,19 +506,8 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   font: 400 var(--fs-sm)/1.4 var(--font-body); color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.history-item .hi-sub {
-  margin-top: var(--sp-1);
-  font: 400 var(--fs-xs)/1.4 var(--font-body); color: var(--ink-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 .history-item:hover { background: var(--fill-2); }
 .history-item.on { background: var(--fill-strong); }
-.history-new {
-  flex: none; display: flex; align-items: center; gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-5); margin: var(--sp-1) var(--sp-3) 0;
-  font: 500 var(--fs-xs)/1 var(--font-body); color: var(--ink-2);
-}
-.history-new:hover { color: var(--ink); }
 
 /* thread column */
 .convo-main {
@@ -690,9 +655,6 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 }
 .gate-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
 
-@media (max-width: 860px) {
-  .convo-side { width: 216px; }
-}
 
 /* ── cards ───────────────────────────────────────────────────────────── */
 .card {
@@ -1326,12 +1288,11 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 /* ── Account (bottom-left) + its panel ───────────────────────────────── */
 /* scrolling content that reaches the bottom-left corner keeps this much
    space below its last row, so the chip never covers it */
-:root { --account-clear: 76px; }
+:root { --account-clear: var(--sp-6); }
 .account-btn {
-  position: absolute; left: 18px; bottom: 18px; z-index: 20;
-  display: inline-flex; align-items: center; gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-4) var(--sp-1) var(--sp-1); border-radius: 999px;
-  background: var(--fill); box-shadow: inset 0 0 0 1px var(--tile-ring);
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--hit);
+  padding: var(--sp-1); border-radius: var(--r-sm);
+  background: none;
   color: var(--ink-2); font: 500 var(--fs-xs)/1 var(--font-body);
   transition: background .15s ease, color .15s ease;
 }
@@ -1389,7 +1350,6 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .w-note.bad { color: var(--rec); margin-top: var(--sp-1); }
 .al-mail small.w-note { display: block; margin-top: var(--sp-1); }
 /* views with a left rail keep its bottom clear for the Account button */
-.convo-side { padding-bottom: 62px; }
 .al-own + .al-mail:not(:empty) { margin-top: var(--sp-2); }
 
 /* ── galaxy map (views/galaxy.js) ────────────────────────────────────── */
@@ -1748,7 +1708,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
    Controls are at least --hit (36 px) tall; hover/active/focus are consistent. */
 .topbar-gear { width: var(--hit); height: var(--hit); border-radius: var(--r-sm); }
 .winctl-btn { width: 32px; height: 32px; border-radius: var(--r-sm); }
-:is(.gx-p-back, .rec-filter, .col-filter, .history-new, .upd-btn, .pp-back, .pp-link, .lib-nav-pick,
+:is(.gx-p-back, .rec-filter, .col-filter, .upd-btn, .pp-back, .pp-link, .lib-nav-pick,
     .lib-nav-item, .gx-m, .gx-chip, .tour-btn) { min-height: var(--hit); }
 :is(.record-check, .record-del) { min-width: var(--hit); min-height: var(--hit); display: inline-grid; place-items: center; }
 :is(button, [role="button"]):not(:disabled):active { transform: scale(0.985); }
@@ -1778,3 +1738,39 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   border-radius: var(--r-sm); color: var(--ink); font: 500 var(--fs-sm)/1 var(--font-body); text-align: left; }
 .attach-menu button:hover:not(:disabled), .attach-menu button:focus-visible { background: var(--fill-strong); }
 .attach-menu button:disabled { color: var(--ink-3); }
+
+/* ── sidebar: new chat, views, chats, account — open (264) or a rail (56) ───── */
+:root { --rail-w: 56px; }
+.shell { flex: 1; min-height: 0; display: flex; position: relative; }
+.sidebar {
+  flex: none; width: var(--pane-w); display: flex; flex-direction: column; min-height: 0;
+  padding: var(--sp-2); gap: var(--sp-1); background: var(--pearl-3); box-shadow: inset -1px 0 0 var(--hair);
+  position: relative; z-index: 6; overflow: hidden;
+}
+.sidebar[data-mode="rail"] { width: var(--rail-w); }
+:root[data-mode="tasks"] .sidebar { display: none; }
+.sb-top { display: flex; align-items: center; min-height: var(--hit); }
+.sb-toggle, .sb-item, .sidebar .account-btn {
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--hit);
+  padding: 0 var(--sp-3); border-radius: var(--r-sm); color: var(--ink-2); text-align: left;
+  font: 500 var(--fs-sm)/1 var(--font-body); white-space: nowrap;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.sb-toggle { width: var(--hit); padding: 0; justify-content: center; }
+.sb-toggle:hover, .sb-item:hover, .sidebar .account-btn:hover { background: var(--hover); color: var(--ink); }
+.sb-item svg { flex: none; }
+.sb-item.on { background: var(--fill-strong); color: var(--ink); box-shadow: inset 2px 0 0 var(--color-accent); }
+.sb-new { color: var(--ink); background: var(--fill); margin-bottom: var(--sp-1); }
+.sb-new:hover { background: var(--fill-strong); }
+.sb-nav { display: flex; flex-direction: column; gap: var(--sp-half); }
+.sb-chats { flex: 1; min-height: 0; margin-top: var(--sp-2); display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.sb-chats .history-list { padding: 0 0 var(--sp-2); }
+.sb-chats .history-group { padding: var(--sp-3) var(--sp-3) var(--sp-1); }
+.sb-chats .history-item { padding: var(--sp-2) var(--sp-3); min-height: var(--hit); display: flex; align-items: center; }
+.sb-foot { flex: none; padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.sidebar .account-btn { padding: var(--sp-1) var(--sp-2); }
+.sidebar[data-mode="rail"] :is(.sb-l, .account-l, .sb-chats) { display: none; }
+.sidebar[data-mode="rail"] :is(.sb-item, .account-btn) { justify-content: center; padding: 0; }
+.sidebar[data-mode="rail"] .sb-top { justify-content: center; }
+.sidebar[data-mode="rail"] .sb-foot { border-top: 0; }
+@media (prefers-reduced-motion: reduce) { .sb-toggle, .sb-item { transition: none; } }
