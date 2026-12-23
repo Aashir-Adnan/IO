@@ -14,6 +14,7 @@ import { LocalStream } from "./vendor/localstream.js";
 export function createMic(ctx, { onText, preroll } = {}) {
   let impl = null;
   let mode = null;   // "whisper-stream" | "soniox" | "batch"
+  let fallback = null;   // why the live path was skipped for the batch recorder, if it was
   let held = false;  // the "Hey IO" detector is paused while we record (wake.js)
   const hold = (on) => {
     if (!ctx.wake || held === on) return;
@@ -33,7 +34,7 @@ export function createMic(ctx, { onText, preroll } = {}) {
         await ls.start({ onText, preroll });
         impl = ls; mode = "whisper-stream";
         return;
-      } catch { impl = null; }
+      } catch (e) { impl = null; fallback = `live transcription unavailable (${e && e.message || e})`; }
     } else if (s.sttStreaming && s.sttProvider === "soniox") {
       try {
         const token = await ctx.api.sttStreamToken();
@@ -57,17 +58,24 @@ export function createMic(ctx, { onText, preroll } = {}) {
     const cur = impl; impl = null;
     if (mode === "soniox" || mode === "whisper-stream") {
       const text = await cur.stop();
-      return { transcript: text };
+      const r = cur.result ? cur.result() : {};
+      return { transcript: text, error: r.error || null, stats: r.stats || null };
     }
     const blob = await cur.stop();
     try { return await ctx.api.transcribeAudio(blob); }
-    catch { return { transcript: "" }; }
+    catch (e) {
+      const why = String((e && e.message) || e || "the transcription request failed");
+      return /no speech/i.test(why) ? { transcript: "" } : { transcript: "", error: why };   // 422 "no speech" = nothing said
+    }
   }
 
   return {
     start, stop,
     level: () => (impl && impl.level ? impl.level() : 0),
     get mode() { return mode; },
+    get fallback() { return fallback; },
+    // bytes of audio the service has received so far (null = not reported / not streaming)
+    received: () => (impl && impl.result ? impl.result().bytes : null),
     get streaming() { return mode === "soniox" || mode === "whisper-stream"; },
   };
 }

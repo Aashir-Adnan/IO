@@ -13,6 +13,8 @@
 // start({ autoSend: true }) (the "Hey IO" flow): its silence stop sends. A second recording
 // appends to whatever is in the box.
 
+import { createDiag } from "./voicediag.js";
+
 const HEARING_HOLD_MS = 400;
 const SPEECH_LEVEL = 0.08;   // mic.level() above this counts as voice (0..1)
 
@@ -25,29 +27,40 @@ export function createVoiceInput({
   autoSend: autoSendDefault = true,   // silence also sends; manual Stop never does
 } = {}) {
   let mic = null, state = "idle", gen = 0, base = "", heard = false, autoSend = autoSendDefault, hearing = false;
+  const diag = createDiag(clock);
+  let hasAudio = false, lastSteps = "";
   let t0 = 0, lastVoice = 0, lastText = "", ending = null, placeholder0 = "";
 
   const fire = (type) => { try { input.dispatchEvent(new Event(type, { bubbles: true })); } catch { /* ignore */ } };
   const put = (text) => { input.value = text; fire("input"); };
   const join = (a, b) => (a && b ? a.replace(/\s+$/, "") + " " + b : a || b);
-  const emit = (extra = {}) => onState({ state, hearing, ...extra });
+  const emit = (extra = {}) => {
+    const steps = diag.steps(state);
+    lastSteps = JSON.stringify(steps);
+    onState({ state, hearing, steps, hasAudio, ...extra });
+  };
 
   async function start({ autoSend: auto = autoSendDefault } = {}) {
     if (state !== "idle") return false;
     autoSend = auto;
     const my = ++gen;
     base = input.value || "";
+    diag.reset(); hasAudio = false;
+    state = "starting"; emit(); state = "idle";       // the page reacts at once (the mic can take a moment to open)
     const m = createMic({
       onText: (t) => {
         if (my !== gen || state !== "recording") return;   // stragglers after stop/cancel
+        diag.text(t);
         // words prove speech (a quiet mic), but they lag the voice: only the level extends the silence
         if (t && t !== lastText && !heard) { heard = true; lastVoice = clock(); }
         lastText = t || "";
         put(join(base, t || ""));
+        if (JSON.stringify(diag.steps(state)) !== lastSteps) emit();    // transcript step turns green at once
       },
     });
     try { await m.start(); } catch { emit({ error: true }); return false; }
     mic = m;
+    diag.reset();
     heard = hearing = false; lastText = ""; t0 = lastVoice = clock();
     state = "recording";
     placeholder0 = idlePlaceholder ?? input.placeholder;
@@ -65,12 +78,17 @@ export function createVoiceInput({
     const m = mic; mic = null;
     state = "transcribing";
     hearing = false;
+    diag.transcribing(true);
     gen++;                                   // ignore further interim callbacks
     emit();
     ending = (async () => {
-      let transcript = "";
-      try { ({ transcript } = (await m.stop()) || {}); } catch { /* ignore */ }
+      let transcript = "", error = null, stats = null;
+      try { ({ transcript, error = null, stats = null } = (await m.stop()) || {}); } catch (e) { error = String((e && e.message) || e); }
       transcript = (transcript || "").trim();
+      diag.transcribing(false);
+      hasAudio = !!stats;
+      const failure = discard ? null : diag.verdict({ transcript, error, stats });
+      if (failure) notice = failure.text;
       input.readOnly = false;
       input.placeholder = placeholder0;
       if (discard) put(base);
@@ -78,7 +96,7 @@ export function createVoiceInput({
       else put(base);                        // nothing came back: drop the interim fragment
       state = "idle";
       ending = null;
-      emit(!discard && !transcript && notice ? { notice } : {});
+      emit(!discard && !transcript && notice ? { notice, failure } : {});
       if (!discard) { try { input.focus(); } catch { /* ignore */ } }
       return discard ? "" : transcript;
     })();
@@ -105,7 +123,11 @@ export function createVoiceInput({
     const now = clock();
     if ((mic.level ? mic.level() : 0) > SPEECH_LEVEL) { heard = true; lastVoice = now; }
     const h = heard && now - lastVoice < HEARING_HOLD_MS;           // "hearing you" for a beat after each sound
+    diag.sample(mic.level ? mic.level() : 0);
+    if (mic.received) diag.server(mic.received());
+    const stepsNow = JSON.stringify(diag.steps(state));
     if (h !== hearing) { hearing = h; emit(); }
+    else if (stepsNow !== lastSteps) emit();
     if (heard) {
       if (silenceMs > 0 && now - lastVoice >= silenceMs) {
         const t = await finish(false, "Didn't catch that.");
@@ -122,5 +144,6 @@ export function createVoiceInput({
     get recording() { return state === "recording"; },
     level: () => (mic && mic.level ? mic.level() : 0),
     get elapsedMs() { return clock() - t0; },
+    get hasAudio() { return hasAudio; },
   };
 }

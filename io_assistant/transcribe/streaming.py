@@ -37,7 +37,7 @@ def _pick_device() -> tuple[str, str]:
 class StreamingWhisper:
     def __init__(self, config: Config):
         self._model_name = config.voice.whisper_stream_model
-        self.denoise = config.voice.denoise
+        self._config = config
         # leave two cores for the rest of the app (rules/resource-budget.md)
         self._threads = max(2, (os.cpu_count() or 4) - 2)
         self._model = None
@@ -53,6 +53,14 @@ class StreamingWhisper:
             self._model = WhisperModel(self._model_name, device=device, compute_type=compute,
                                       cpu_threads=self._threads)
         return self._model
+
+    @property
+    def denoise(self) -> bool:       # read live: the Settings switch applies to the next utterance
+        return self._config.voice.denoise
+
+    def warm(self) -> None:
+        """Load the model now (a background thread calls this the moment a recording starts)."""
+        self._load()
 
     def session(self) -> "StreamSession":
         return StreamSession(self)
@@ -85,6 +93,15 @@ class StreamSession:
     @property
     def _total_samples(self) -> int:
         return len(self._buf) // 2
+
+    def audio(self):
+        """(raw, heard): the whole recording as float32, and the same after the
+        suppression Whisper is given. Memory only; the caller decides how long to keep it."""
+        import numpy as np
+
+        raw = np.frombuffer(bytes(self._buf), dtype="<i2").astype("float32") / 32768.0
+        heard = denoise(raw) if getattr(self._engine, "denoise", False) else raw
+        return raw, heard
 
     def _tail_array(self):
         import numpy as np
