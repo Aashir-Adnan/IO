@@ -1344,15 +1344,29 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   transform: translateX(-100%);
 }
 .settings.in { transform: translateX(0); }
-.acct-tabs {
-  display: flex; gap: var(--sp-half); margin: 0 var(--sp-5); padding: var(--sp-1); border-radius: var(--r-md); background: var(--fill);
+/* settings categories: collapsed rows; one open at a time (settingsmap.js) */
+.set-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+.set-cat { border-radius: var(--r-md); }
+.set-cat.open { background: var(--fill); }
+.set-row {
+  width: 100%; min-height: var(--hit-lg); display: flex; align-items: center; gap: var(--sp-3);
+  padding: 0 var(--sp-3); border-radius: var(--r-md); color: var(--ink); text-align: left;
+  font: 400 var(--fs-md)/1.2 var(--font-body);
+  transition: background var(--dur-fast) var(--ease-out);
 }
-.acct-tabs button {
-  white-space: nowrap;
-  flex: 1; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
-  font: 500 var(--fs-sm)/1 var(--font-body); color: var(--ink-2);
-}
-.acct-tabs button.on { background: var(--color-accent-800); color: #fff; }
+.set-row:hover { background: var(--fill); }
+.set-ico { display: grid; place-items: center; width: 28px; color: var(--ink-2); }
+.set-name { flex: 1; }
+.set-chev { display: grid; color: var(--ink-3); }
+.set-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; transition: background var(--dur-base); }
+.set-dot[data-s="attn"] { background: var(--color-accent-400); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent-400) 25%, transparent); }
+.set-dot[data-s="ok"] { background: var(--color-accent); opacity: .55; }
+.set-content { padding: var(--sp-2) var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.set-sub { font: 500 var(--fs-xs)/1.2 var(--font-heading); color: var(--ink-3); margin-top: var(--sp-3); }
+.set-action { color: var(--ink-2); margin-top: var(--sp-3); }
+/* closed content leaves the tab order once its exit fade ends */
+.set-collapse { visibility: hidden; transition: grid-template-rows var(--dur-fast) var(--ease-in), opacity var(--dur-fast) var(--ease-in), visibility 0s linear var(--dur-fast); }
+.set-cat.open > .set-collapse { visibility: visible; transition: grid-template-rows var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out), visibility 0s; }
 .cfg-row {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
   padding: var(--sp-2) 0; color: var(--ink); font-size: var(--fs-sm);

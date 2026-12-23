@@ -60,6 +60,9 @@ PATHS.sidebar = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-l
 PATHS.clock = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><circle cx="128" cy="128" r="96"/><path d="M128 72v56l36 22"/></g>';
 PATHS.cloudSun = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M64 192a40 40 0 0 1 2-80 64 64 0 0 1 124 8 36 36 0 0 1-4 72z"/><path d="M96 72a40 40 0 0 1 58-14M52 64l-10-10M96 36V24"/></g>';
 PATHS.arrowCounterClockwise = PATHS.clockCounterClockwise;
+// not from Phosphor: phone and refresh (IO's own, same stroke style as sidebar)
+PATHS.phone = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><rect x="72" y="24" width="112" height="208" rx="24"/><path d="M116 200h24"/></g>';
+PATHS.refresh = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M216 128a88 88 0 0 1-152 60M40 128a88 88 0 0 1 152-60"/><path d="M200 24v48h-48M56 232v-48h48"/></g>';
 PATHS.caretRight = PATHS.chevronRight;
 PATHS.caretLeft = PATHS.chevronLeft;
 PATHS.arrowLeft = PATHS.chevronLeft;
