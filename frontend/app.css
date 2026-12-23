@@ -425,7 +425,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 }
 .askbar-elapsed { flex: none; color: var(--ink-3); }
 .askbar-mic, .askbar-send, .askbar-act {
-  flex: none; width: 30px; height: 30px; display: grid; place-items: center;
+  flex: none; width: var(--hit); height: var(--hit); display: grid; place-items: center;
   border-radius: var(--r-sm); color: var(--ink-2);
 }
 .askbar-act { color: var(--ink-3); }
@@ -1345,6 +1345,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   display: flex; gap: var(--sp-half); margin: 0 var(--sp-5); padding: var(--sp-1); border-radius: var(--r-md); background: var(--fill);
 }
 .acct-tabs button {
+  white-space: nowrap;
   flex: 1; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm);
   font: 500 var(--fs-sm)/1 var(--font-body); color: var(--ink-2);
 }

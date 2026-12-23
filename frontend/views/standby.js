@@ -55,8 +55,8 @@ export function mount(root, ctx) {
           <textarea class="askbar-in" rows="1" placeholder="Ask IO anything" autocomplete="off"></textarea>
           <button type="button" class="askbar-act" data-act="widgets" aria-label="Edit widgets" title="Edit widgets">${icon("squaresFour", { size: 17 })}</button>
           <button type="button" class="askbar-act" data-go="galaxy" aria-label="Galaxy" title="Galaxy — everything IO knows">${icon("planet", { size: 17 })}</button>
-          <button type="button" class="askbar-act" data-go="library" aria-label="Files">${icon("folder", { size: 17 })}</button>
-          <button type="button" class="askbar-act" data-go="conversation" aria-label="History">${icon("clockCounterClockwise", { size: 17 })}</button>
+          <button type="button" class="askbar-act" data-go="library" aria-label="Library" title="Library — files, photos and people">${icon("folder", { size: 17 })}</button>
+          <button type="button" class="askbar-act" data-go="conversation" aria-label="Chats" title="Chats — past conversations">${icon("clockCounterClockwise", { size: 17 })}</button>
           <button type="submit" class="askbar-send" aria-label="Send">${icon("arrowUp", { size: 17 })}</button>
           <div class="askbar-live" aria-hidden="true">
             <span class="askbar-bars">${"<i></i>".repeat(6)}</span>
