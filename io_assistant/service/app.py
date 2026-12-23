@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from fastapi import FastAPI, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import func, select, text
 from fastapi.staticfiles import StaticFiles
@@ -69,6 +69,24 @@ __all__ = ["create_app"]
 # logged); cap it so a stuck client can't grow it forever. 16 kHz mono PCM16.
 MAX_STREAM_SECONDS = 180
 MAX_STREAM_BYTES = MAX_STREAM_SECONDS * 16_000 * 2
+# Listen-back: the last utterance (raw mic + what Whisper was given) lives in this
+# process's memory only, is replaced by the next one and forgotten after this long.
+# Never written to disk, logged, synced or sent anywhere.
+LAST_AUDIO_TTL_S = 300
+
+
+def _quiet(fn):
+    try:
+        fn()
+    except Exception:  # noqa: BLE001 — a failed warm-up surfaces on the first real pass
+        pass
+
+
+def _chunk_rms(b: bytes) -> float:
+    import numpy as np
+
+    x = np.frombuffer(b[: len(b) // 2 * 2], dtype="<i2").astype("float32") / 32768.0
+    return float(np.sqrt((x ** 2).mean())) if x.size else 0.0
 
 
 def _summary_backend(config, orchestrator):
@@ -441,6 +459,91 @@ def create_app(
             raise HTTPException(status_code=422, detail="no speech")
         return {"transcript": tr.text, "confidence": tr.confidence}
 
+    def _wav16(x) -> bytes:
+        import io as _io
+        import wave as _wave
+
+        import numpy as _np
+
+        b = _io.BytesIO()
+        w = _wave.open(b, "wb")
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes((_np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+        w.close()
+        return b.getvalue()
+
+    app.state.last_audio = None            # (monotonic time, raw float32, heard float32)
+
+    def _remember(raw, heard):
+        import time as _time
+
+        app.state.last_audio = (_time.monotonic(), raw, heard)
+
+    @app.get("/voice/last/{which}")
+    def voice_last(which: str):
+        import time as _time
+
+        from fastapi.responses import Response
+
+        got = app.state.last_audio
+        if which not in ("raw", "heard") or got is None or _time.monotonic() - got[0] > LAST_AUDIO_TTL_S:
+            app.state.last_audio = None if got and which in ("raw", "heard") else app.state.last_audio
+            raise HTTPException(status_code=404, detail="Nothing recorded to play back.")
+        return Response(_wav16(got[1] if which == "raw" else got[2]), media_type="audio/wav",
+                        headers={"cache-control": "no-store"})
+
+    @app.post("/voice/mictest")
+    async def voice_mictest(request: Request):
+        """Settings → Voice → Test my mic: a short WAV from the page goes through the
+        same checks and suppression as a live utterance, and is kept for playback."""
+        import io as _io
+        import wave as _wave
+
+        import numpy as _np
+
+        from io_assistant.transcribe.denoise import denoise as _denoise
+        from io_assistant.transcribe.diagnose import analyze as _analyze
+
+        body = await request.body()
+        try:
+            w = _wave.open(_io.BytesIO(body))
+            if w.getsampwidth() != 2 or w.getnchannels() != 1 or w.getframerate() != 16000 or w.getnframes() > 16000 * 30:
+                raise ValueError("expected 16 kHz mono 16-bit audio, up to 30 s")
+            raw = _np.frombuffer(w.readframes(w.getnframes()), "<i2").astype("float32") / 32768.0
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=f"Not a usable recording: {e}") from e
+        heard = _denoise(raw) if config.voice.denoise else raw
+        _remember(raw, heard)
+        return {"raw": _analyze(raw), "heard": _analyze(heard), "denoise": config.voice.denoise}
+
+    @app.post("/voice/warm")
+    async def voice_warm():
+        """The page is about to record (a wake word fired): load the speech model now."""
+        import asyncio as _asyncio
+
+        try:
+            warm = getattr(app.state.voice.streamer(), "warm", None)
+        except VoiceUnavailable:
+            return {"warming": False}
+        if warm:
+            _asyncio.create_task(_asyncio.to_thread(_quiet, warm))
+        return {"warming": bool(warm)}
+
+    @app.get("/voice/input")
+    def voice_input_get():
+        return {"denoise": config.voice.denoise}
+
+    @app.put("/voice/input")
+    def voice_input_put(body: dict):
+        from io_assistant.service import settings_edit as _se
+
+        v = body.get("denoise")
+        if not isinstance(v, bool):
+            raise HTTPException(status_code=400, detail="denoise must be true or false")
+        _se.write_values(app.state.settings_path, {("voice", "denoise"): v})
+        config.voice.denoise = v
+        return {"denoise": v}
+
     @app.get("/voice/stt")
     def voice_stt_mode():
         """Which STT the client should use: 'whisper-stream' (local real-time),
@@ -454,7 +557,7 @@ def create_app(
             provider = "whisper"
         return {"provider": provider, "streaming": streaming,
                 "silence_stop_s": config.voice.silence_stop_s,
-                "auto_send": config.voice.auto_send}
+                "auto_send": config.voice.auto_send, "denoise": config.voice.denoise}
 
     @app.post("/voice/stream-token")
     def voice_stream_token():
@@ -1335,25 +1438,33 @@ def create_app(
 
         await sock.accept()
         try:
-            session = app.state.voice.streamer().session()
+            engine = app.state.voice.streamer()
+            session = engine.session()
         except VoiceUnavailable as e:
             await sock.send_json({"type": "error", "message": e.reason})
             await sock.close()
             return
+        warm = getattr(engine, "warm", None)
+        if warm:                    # load the model while the first words are being said
+            asyncio.create_task(asyncio.to_thread(_quiet, warm))
+
+        heard_rms = [0.0]           # loudest chunk since the last report: the honest "audio is arriving" signal
+        got = 0
 
         async def emit_partials():
             while True:
                 await asyncio.sleep(0.4)
                 try:
+                    await sock.send_json({"type": "level", "rms": round(heard_rms[0], 4), "bytes": got})
+                    heard_rms[0] = 0.0
                     text = await asyncio.to_thread(session.poll)
                 except Exception as e:  # noqa: BLE001
-                    await sock.send_json({"type": "error", "message": str(e)})
+                    await sock.send_json({"type": "error", "message": f"transcription failed: {e}"})
                     return
                 if text:
                     await sock.send_json({"type": "partial", "text": text})
 
         pump = asyncio.create_task(emit_partials())
-        got = 0
         limit = cancelled = False
         try:
             while True:
@@ -1367,6 +1478,7 @@ def create_app(
                         limit = True
                         break
                     session.feed(b)
+                    heard_rms[0] = max(heard_rms[0], _chunk_rms(b))
                 elif (t := msg.get("text")) is not None:
                     if '"cancel"' in t:
                         cancelled = True
@@ -1378,9 +1490,27 @@ def create_app(
         finally:
             pump.cancel()
         if not cancelled:
+            final, err = "", None
             try:
                 final = await asyncio.to_thread(session.finish)
-                await sock.send_json({"type": "final", "text": final, **({"limit": True} if limit else {})})
+            except Exception as e:  # noqa: BLE001
+                err = f"transcription failed: {e}"
+                try:
+                    await sock.send_json({"type": "error", "message": err})
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                stats = None
+                audio = getattr(session, "audio", None)
+                if audio:
+                    from io_assistant.transcribe.diagnose import analyze
+
+                    raw, heard = await asyncio.to_thread(audio)
+                    stats = analyze(raw)
+                    _remember(raw, heard)
+                await sock.send_json({"type": "final", "text": final, "stats": stats,
+                                      "denoise": config.voice.denoise,
+                                      **({"limit": True} if limit else {}), **({"failed": err} if err else {})})
             except Exception:  # noqa: BLE001
                 pass
         try:

@@ -8,8 +8,6 @@ export async function mount(root, ctx) {
       <div class="listening-head">
         <div class="lbl kicker accent">LISTENING</div>
         <div class="statrow lbl">
-          <span><b id="l-gain">-∞</b> GAIN</span><span class="sep">·</span>
-          <span><b>ON</b> VAD</span><span class="sep">·</span>
           <span><b id="l-elapsed">0:00</b> ELAPSED</span>
         </div>
       </div>
@@ -18,7 +16,6 @@ export async function mount(root, ctx) {
     </section>`;
 
   const orb = Orb(root.querySelector(".listening-orb"), { mode: "listening", size: 300 });
-  const gainEl = root.querySelector("#l-gain");
   const elapsedEl = root.querySelector("#l-elapsed");
 
   const rec = new WavRecorder();
@@ -37,7 +34,6 @@ export async function mount(root, ctx) {
     if (!running) return;
     const lvl = rec.level();
     orb.setLevel(0.2 + lvl * 0.8);
-    gainEl.textContent = lvl > 0.001 ? `${Math.round(20 * Math.log10(lvl))} dB` : "-∞";
     const s = Math.floor((performance.now() - t0) / 1000);
     elapsedEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     requestAnimationFrame(tick);

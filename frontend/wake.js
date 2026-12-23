@@ -13,6 +13,7 @@
 import { icon } from "./vendor/icons.js";
 import { createMic } from "./mic.js";
 import { sendTurn } from "./views/conversation.js";
+import { paintBars } from "./voiceui.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const mb = (b) => Math.max(1, Math.round((b || 0) / 1e6));
@@ -167,6 +168,7 @@ export function createWake(ctx) {
   function onWake() {
     if (followUp) return;
     fetch("/window/raise", { method: "POST" }).catch(() => {});
+    fetch("/voice/warm", { method: "POST" }).catch(() => {});      // load the speech model while the window comes up
     ctx._wakeNext = true;
     if (ctx.store.get().view !== "standby") ctx.goto("standby");
     else window.dispatchEvent(new CustomEvent("io:wake"));
@@ -180,11 +182,12 @@ export function createWake(ctx) {
     } catch { return null; }
   }
   // standby calls this once; returns the hooks it needs (see views/standby.js)
-  function wireStandby({ start }) {
+  function wireStandby({ start, pending }) {
     let armed = false, pre = null;
     const begin = async () => {
       if (!ctx.store.get().voiceOk) return;
       armed = true;
+      pending && pending();                 // the ask bar shows "Starting microphone…" before anything is fetched
       pre = await takeover();               // what was said right after "Hey IO"
       let r;
       try { r = await start(); } catch { r = false; }
@@ -219,11 +222,13 @@ export function createWake(ctx) {
     if (followUp || !ctx.store.get().voiceOk) return;
     const pill = document.createElement("div");
     pill.className = "wake-pill";
-    pill.innerHTML = `<i class="wake-dot"></i><span>Listening… say the number</span><button type="button" aria-label="Cancel">Cancel</button>`;
+    pill.innerHTML = `<i class="wake-dot"></i><span class="askbar-bars" aria-hidden="true">${"<i></i>".repeat(10)}</span><span>Listening… say the number</span><button type="button" aria-label="Cancel">Cancel</button>`;
     document.body.appendChild(pill);
     let lastT = null;      // only new words count as speech (the service repeats partials)
     const mic = createMic(ctx, { onText: (t) => { if (t !== lastT) { lastT = t; followUp && followUp.guard && followUp.guard.touch(); } } });   // no wake word here: nothing to hand over
-    const end = () => { pill.remove(); followUp = null; };
+    const hist = [], bars = [...pill.querySelectorAll(".askbar-bars i")];
+    const meter = setInterval(() => { hist.push(mic.level()); if (hist.length > 10) hist.shift(); paintBars(bars, hist); }, 60);   // the real level
+    const end = () => { clearInterval(meter); pill.remove(); followUp = null; };
     try { await mic.start(); } catch { end(); return; }
     followUp = { guard: null };
     let finished = false;
