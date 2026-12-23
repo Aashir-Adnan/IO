@@ -60,6 +60,12 @@ log = logging.getLogger(__name__)
 __all__ = ["create_app"]
 
 
+# One /ws/transcribe session keeps its audio in memory only (never on disk, never
+# logged); cap it so a stuck client can't grow it forever. 16 kHz mono PCM16.
+MAX_STREAM_SECONDS = 180
+MAX_STREAM_BYTES = MAX_STREAM_SECONDS * 16_000 * 2
+
+
 def create_app(
     config: Config,
     *,
@@ -1058,10 +1064,6 @@ def create_app(
         import asyncio
 
         await sock.accept()
-        if config.voice.stt_provider != "whisper-stream":
-            await sock.send_json({"type": "error", "message": "voice.stt_provider is not 'whisper-stream'"})
-            await sock.close()
-            return
         try:
             session = app.state.voice.streamer().session()
         except VoiceUnavailable as e:
@@ -1081,25 +1083,40 @@ def create_app(
                     await sock.send_json({"type": "partial", "text": text})
 
         pump = asyncio.create_task(emit_partials())
+        got = 0
+        limit = cancelled = False
         try:
             while True:
                 msg = await sock.receive()
                 if msg.get("type") == "websocket.disconnect":
+                    cancelled = True        # gone without "end": nobody wants a result
                     break
                 if (b := msg.get("bytes")) is not None:
+                    got += len(b)
+                    if got > MAX_STREAM_BYTES:      # memory-only buffer: cap it, answer what we have
+                        limit = True
+                        break
                     session.feed(b)
-                elif (t := msg.get("text")) is not None and '"end"' in t:
-                    break
+                elif (t := msg.get("text")) is not None:
+                    if '"cancel"' in t:
+                        cancelled = True
+                        break
+                    if '"end"' in t:
+                        break
         except WebSocketDisconnect:
-            pass
+            cancelled = True
         finally:
             pump.cancel()
+        if not cancelled:
+            try:
+                final = await asyncio.to_thread(session.finish)
+                await sock.send_json({"type": "final", "text": final, **({"limit": True} if limit else {})})
+            except Exception:  # noqa: BLE001
+                pass
         try:
-            final = await asyncio.to_thread(session.finish)
-            await sock.send_json({"type": "final", "text": final})
+            await sock.close()
         except Exception:  # noqa: BLE001
             pass
-        await sock.close()
 
     frontend = (
         Path(config.service.frontend_dir)

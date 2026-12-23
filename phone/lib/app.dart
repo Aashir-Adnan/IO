@@ -13,6 +13,7 @@ import 'features/settings/settings_screen.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'core/home_server.dart';
 import 'core/pair_link.dart';
+import 'features/chat/voice_input.dart';
 import 'features/tasks/tasks_state.dart';
 import 'sync/sync_manager.dart';
 
@@ -25,12 +26,14 @@ class AppServices {
   final TasksState tasks;
   final SyncState sync;
   final HomeServerStore? home;
+  /// Live dictation through the paired desktop; null (tests) hides the mic.
+  final VoiceBackend? voice;
   final Future<String> Function()? homeCheck;
   final Future<void> Function() dispose;
   AppServices({
     required this.secureStore, required this.client, required this.chat,
     required this.tasks, required this.sync, required this.dispose,
-    this.home, this.homeCheck,
+    this.home, this.homeCheck, this.voice,
   });
 
   Future<bool> hasKey() async => (await secureStore.getApiKey())?.isNotEmpty ?? false;
@@ -169,7 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final s = widget.services;
     return Scaffold(
       body: IndexedStack(index: _tab, children: [
-        ChatScreen(state: s.chat),
+        ChatScreen(state: s.chat, voice: s.voice),
         TasksScreen(state: s.tasks),
         SettingsScreen(store: s.secureStore, sync: s.sync, home: s.home,
             homeCheck: s.homeCheck, onKeyRemoved: widget.onKeyRemoved,

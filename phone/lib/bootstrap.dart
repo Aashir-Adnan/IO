@@ -1,3 +1,4 @@
+import 'core/voice_stream.dart';
 import 'package:http/http.dart' as http;
 import 'app.dart';
 import 'core/anthropic_client.dart';
@@ -38,6 +39,7 @@ Future<AppServices> bootstrapServices() async {
   return AppServices(
     secureStore: secure, client: client, chat: chat, tasks: tasks, sync: sync,
     home: home, homeCheck: web.check,
+    voice: DesktopVoiceBackend(home.load, MicAudioSource()),
     dispose: () async {
       sync.dispose();
       await db.close();
