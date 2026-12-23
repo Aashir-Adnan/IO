@@ -108,6 +108,15 @@ confidence_gate_threshold = 0.6
 # client_id = ""
 # client_secret = ""
 
+# [drive] is Google Drive FILE access (fetch / upload your own files). Nothing is
+# contacted until you press "Connect Drive files" in Settings; it uses the same Google
+# OAuth client as [sync]. Setup: docs/drive-files-setup.md
+# [drive]
+# download_dir = "~/Downloads/IO"
+# upload_folder = "IO uploads"
+# max_download_mb = 2048
+# max_upload_mb = 2048
+
 [faces]
 # Offline face library (Library -> People). Off until you turn it on there and pick
 # folders; the switch and folders live in the database. Everything is local; the two

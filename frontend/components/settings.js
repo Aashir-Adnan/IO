@@ -5,6 +5,7 @@ import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
 import { mountPair } from "./pair.js";
 import { gmailMessage } from "../gmail.js";
+import { driveMessage, DRIVE_STEPS } from "../drive.js";
 import { mountImport } from "./importer.js";
 import { mountVoiceStudio } from "./voicestudio.js";
 
@@ -64,6 +65,38 @@ function mountGmail(box, ctx) {
     };
     on("connect", () => ctx.api.gmailConnect());
     on("disconnect", () => ctx.api.gmailDisconnect());
+    clearTimeout(timer);
+    if (m.busy && box.isConnected) timer = setTimeout(load, 1500);   // follow the browser sign-in
+  };
+  load();
+}
+
+function mountDrive(box, ctx) {
+  let timer = null;
+  const load = () => ctx.api.drive().then(paint).catch(() => paint(null));
+  const paint = (s) => {
+    const m = driveMessage(s);
+    box.innerHTML = `
+      <div class="drive-head"><span class="drive-dot drive-${m.state}" aria-hidden="true"></span>
+        <span class="drive-title">Google Drive files</span></div>
+      <p class="settings-note upd-msg">${esc(m.text)}</p>
+      <div class="upd-actions">
+        ${m.canConnect ? `<button type="button" class="upd-btn primary" data-act="connect">${esc(m.connectLabel)}</button>` : ""}
+        ${m.canDisconnect ? '<button type="button" class="upd-btn" data-act="disconnect">Disconnect Drive</button>' : ""}
+      </div>
+      ${m.showGuide ? `<details class="drive-guide"><summary>One-time setup (5 steps, free)</summary>
+        <ol class="drive-steps">${DRIVE_STEPS.map((x, i) => `<li><span class="drive-n">${i + 1}</span>
+          <div><b>${esc(x.title)}</b><span>${esc(x.body)}</span></div></li>`).join("")}</ol></details>` : ""}`;
+    const on = (act, fn) => {
+      const b = box.querySelector(`[data-act="${act}"]`);
+      if (b) b.onclick = async () => {
+        b.disabled = true;
+        try { await fn(); } catch { /* the next status shows the error */ }
+        load();
+      };
+    };
+    on("connect", () => ctx.api.driveConnect());
+    on("disconnect", () => ctx.api.driveDisconnect());
     clearTimeout(timer);
     if (m.busy && box.isConnected) timer = setTimeout(load, 1500);   // follow the browser sign-in
   };
@@ -194,6 +227,7 @@ export function Settings(el, scrim, ctx) {
           <div class="settings-sec-h">Account &amp; sync</div>
           <div class="settings-account"></div>
           <div class="settings-gmail"></div>
+          <div class="settings-drive"></div>
         </section>
         <section class="settings-sec" data-tour="pair">
           <div class="settings-sec-h">Pair phone</div>
@@ -239,6 +273,7 @@ export function Settings(el, scrim, ctx) {
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);
+    mountDrive(el.querySelector(".settings-drive"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);
     unpair = mountPair(el.querySelector(".settings-pair"), ctx);
   }

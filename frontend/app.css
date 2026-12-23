@@ -169,6 +169,21 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .upd-btn:hover:not(:disabled) { background: var(--fill-strong); }
 .upd-btn.primary { background: var(--color-accent); color: #fff; }
 .upd-btn:disabled { opacity: .5; cursor: default; }
+.settings-drive { margin-top: var(--sp-5); }
+.drive-head { display: flex; align-items: center; gap: var(--sp-2); }
+.drive-title { font: 600 var(--fs-sm)/1 var(--font-body); color: var(--ink); }
+.drive-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--ink-3); flex: none; }
+.drive-dot.drive-on { background: var(--color-accent); box-shadow: 0 0 0 3px var(--fill-strong); }
+.drive-dot.drive-busy { background: var(--color-accent); opacity: .6; }
+.drive-dot.drive-warn { background: var(--ink-2); box-shadow: 0 0 0 3px var(--fill-strong); }
+.drive-guide { margin-top: var(--sp-3); }
+.drive-guide summary { cursor: pointer; font: 500 var(--fs-xs)/1.4 var(--font-body); color: var(--ink-2); }
+.drive-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-3); }
+.drive-steps li { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.drive-steps li > div { display: grid; gap: var(--sp-1); font: 400 var(--fs-xs)/1.4 var(--font-body); color: var(--ink-3); }
+.drive-steps b { color: var(--ink); font-weight: 500; }
+.drive-n { flex: none; width: 22px; height: 22px; border-radius: var(--r-pill); background: var(--fill-strong);
+  color: var(--ink); display: grid; place-items: center; font: 600 var(--fs-xs)/1 var(--font-body); }
 .pair-qr { width: 216px; margin: var(--sp-3) 0 var(--sp-1); padding: 0; border-radius: var(--r-md); overflow: hidden; background: #fff; }
 .pair-qr svg { display: block; width: 100%; height: auto; }
 .pair-ip { color: var(--ink-3); font-size: var(--fs-xs); margin-left: var(--sp-2); }

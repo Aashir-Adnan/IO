@@ -214,6 +214,16 @@ class SyncConfig(BaseModel):
     interval_s: float = 60.0
 
 
+class DriveConfig(BaseModel):
+    # Google Drive FILE access (fetch / upload the user's own files). Always opt-in
+    # at runtime: nothing is contacted until "Connect Drive files" in Settings.
+    # Uses the same user-supplied OAuth client as [sync]. See local-first.md case 14.
+    download_dir: str = "~/Downloads/IO"   # where "get X from my Drive" saves by default
+    upload_folder: str = "IO uploads"      # the Drive folder IO puts uploads in
+    max_download_mb: int = 2048
+    max_upload_mb: int = 2048
+
+
 class AgentConfig(BaseModel):
     # The multi-step tool loop (system access). Opt-in. Reach is the same
     # AccessGate as [files]; see the 2026-12-12 system-access spec.
@@ -271,6 +281,7 @@ class Config(BaseModel):
     web: WebConfig = WebConfig()
     updates: UpdatesConfig = UpdatesConfig()
     sync: SyncConfig = SyncConfig()
+    drive: DriveConfig = DriveConfig()
     agent: AgentConfig = AgentConfig()
     importer: ImporterConfig = ImporterConfig()
     coding: CodingConfig = CodingConfig()
