@@ -349,10 +349,14 @@ export function mount(root, ctx) {
       return;
     }
     if (k === "doc") {
+      // any text-like file opens (content decides, not the extension); pdf/docx via extraction
+      const askEdit = () => { ctx._prefill = `In ${it.path}, `; ctx.goto("conversation"); };
       try {
-        const doc = await ctx.api.fileContent(it.path);
-        Lightbox({ text: doc.text, name: doc.title || base(it.path) });
-      } catch { /* not text / too big */ }
+        const doc = /\.(pdf|docx|rtf)$/i.test(it.path)
+          ? await ctx.api.fileContent(it.path) : await ctx.api.fileText(it.path);
+        Lightbox({ text: doc.text, name: doc.title || base(it.path),
+                   onEdit: /\.(pdf|docx|rtf)$/i.test(it.path) ? null : askEdit });
+      } catch { /* binary or too big */ }
     }
   }
 

@@ -88,7 +88,7 @@ def test_tool_errors_go_back_to_the_model_and_the_run_continues(home):
     ])
     res = _loop(home, be).run("read /etc/passwd")
     assert res.status == "done"
-    assert "access denied" in be.seen[1][-1]["content"]
+    assert "off-limits" in be.seen[1][-1]["content"]
     assert "unknown tool" in be.seen[2][-1]["content"]
     assert [s.ok for s in res.steps] == [False, False]
 
@@ -186,7 +186,7 @@ def test_build_agent_reaches_registered_folders_and_audits(db, tmp_path, config)
                           AgentTurn("Ship phase 1.", [])])
 
     denied = build_agent(cfg, db, be).run("what's the plan?")
-    assert denied.steps[0].ok is False                  # not registered yet
+    assert denied.status == "paused" and denied.pending.kind == "access"   # not registered yet: one click
 
     FileIndex(lambda: db).register(db, proj, AccessGate(cfg.files), cfg.files)
     be = ScriptedBackend([AgentTurn("", [call("read_file", path=str(proj / "plan.md"))]),

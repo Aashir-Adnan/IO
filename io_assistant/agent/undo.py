@@ -54,6 +54,29 @@ def _reverse(u: dict, rep: UndoReport) -> None:
         else:
             _atomic_write(p, pre.read_bytes())
             rep.done.append(f"restored {p}")
+    elif op == "copy":
+        root = Path(u["root"])
+        base = root.parent if not u.get("is_dir") else root
+        for rel, size, mtime_ns in u.get("files", []):
+            f = base / rel if rel else root
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            if st.st_size != size or st.st_mtime_ns != mtime_ns:
+                rep.conflicts.append(f"{f}: changed since IO copied it; left as is")
+            else:
+                f.unlink()
+                rep.done.append(f"removed {f}")
+        for rel in sorted(u.get("dirs", []), key=len, reverse=True):
+            d = root / rel if rel else root
+            try:
+                d.rmdir()
+                rep.done.append(f"removed folder {d}")
+            except FileNotFoundError:
+                pass
+            except OSError:
+                rep.conflicts.append(f"{d}: has other files in it; left in place")
     elif op == "mkdir":
         top = Path(u["path"])
         if top.is_dir():

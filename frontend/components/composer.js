@@ -58,6 +58,7 @@ export function Composer(root, { onSend, onMic, compact = false, placeholder, ct
     },
     setStatus,
     focus: () => ta.focus(),
+    setText: (t) => { ta.value = t; grow(); ta.focus(); ta.setSelectionRange(t.length, t.length); },
     clear: () => { ta.value = ""; grow(); },
   };
 }

@@ -226,6 +226,10 @@ class AgentConfig(BaseModel):
     max_matches: int = 100       # grep/glob result cap
     writes: bool = True          # offer write tools (each folder still needs a per-run grant)
     undo_keep_days: int = 7      # pre-images for undo are pruned after this
+    copy_max_files: int = 5000   # files one copy call transfers; the rest continues with resume
+    copy_max_bytes: int = 4_000_000_000   # largest tree one copy call will start
+    edit_max_bytes: int = 64_000_000      # largest text file edit_file will load
+    read_max_bytes: int = 1_000_000_000   # largest file read_file will stream by range
 
 
 class ImporterConfig(BaseModel):
