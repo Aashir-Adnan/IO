@@ -327,13 +327,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     });
   } catch { /* keep defaults */ }
   try {
-    const convs = await api.conversations();
-    // continue the last conversation only if it was active in the last 30
-    // min (the service applies the same rule); otherwise start fresh
-    const c = convs[0];
-    if (c && Date.now() - Date.parse(c.last_at) < 30 * 60 * 1000) {
-      store.set({ conversationId: c.id, conversationTitle: c.title || null });
-    }
+    // resume the service's active chat (same 30-min rule as a send with no id);
+    // not the history head: that list hides an empty "New chat"
+    const a = await api.activeConversation();
+    if (a.conversation_id) store.set({ conversationId: a.conversation_id, conversationTitle: a.title || null });
   } catch { /* fresh */ }
   route();
   // first launch: the walkthrough (Account → Settings replays it)

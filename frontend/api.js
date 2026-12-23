@@ -47,6 +47,7 @@ export function Api(base = "") {
       if (before) q.set("before", before);
       return j(await fetch(`${b}/conversation?${q}`));
     },
+    async activeConversation() { return j(await fetch(`${b}/conversation/active`)); },
     async conversations() { return j(await fetch(`${b}/conversations`)); },
     async newConversation() { return j(await fetch(`${b}/conversation`, { method: "POST" })); },
     async entity(etype, id) { return j(await fetch(`${b}/entity/${etype}/${id}`)); },
