@@ -45,3 +45,9 @@ def test_qt_app_prepared_before_pywebview_still_loads_its_qt_backend():
                          text=True, timeout=60)
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip() == "io"
+
+
+def test_dialog_types_for_the_plus_menu():
+    from io_assistant.service.runner import dialog_types
+    assert "*.png" in dialog_types("image")[0] and "*.pdf" not in dialog_types("image")[0]
+    assert dialog_types("file") == ("All files (*.*)",)

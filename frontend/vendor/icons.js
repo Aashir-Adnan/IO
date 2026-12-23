@@ -52,6 +52,8 @@ PATHS.circleNotch = "<path d=\"M232,128a104,104,0,0,1-208,0c0-41,23.81-78.36,60.
 // not from Phosphor: a ringed planet drawn for the galaxy view (IO's own)
 PATHS.stop = '<path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,160H56V56H200V200Z"/>';
 PATHS.planet = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round"><circle cx="128" cy="128" r="60"/><path d="M76 158C38 178 18 198 26 210c12 18 86-2 166-46s130-92 118-110c-7-11-34-8-70 6"/></g>';
+// not from Phosphor: a side-panel glyph (IO's own) for the sidebar toggle
+PATHS.sidebar = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><rect x="32" y="48" width="192" height="160" rx="24"/><path d="M96 48v160"/></g>';
 PATHS.caretRight = PATHS.chevronRight;
 PATHS.caretLeft = PATHS.chevronLeft;
 PATHS.arrowLeft = PATHS.chevronLeft;

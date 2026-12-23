@@ -397,6 +397,14 @@ def boot_until_ready(boot, report, *, show_fail, retry: threading.Event,
             on_retry()
 
 
+def dialog_types(kind: str) -> tuple[str, ...]:
+    """File-dialog filters for the ask bar's "+" menu: pictures only, or any file.
+    Plain data, no model. (pywebview wants 'Label (*.a;*.b)' strings.)"""
+    if kind == "image":
+        return ("Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.heic;*.bmp)",)
+    return ("All files (*.*)",)
+
+
 def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
                 boot=None, ollama_url: str = "http://localhost:11434") -> None:
     """Open the IO window at `url`. With `boot(report)`, the window opens at
@@ -424,6 +432,16 @@ def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
             if not res:
                 return None
             return res[0] if isinstance(res, (list, tuple)) else res
+
+        def pick_files(self, kind="file"):
+            """Native multi-file dialog for the ask bar's "+" menu. Returns absolute
+            paths (the library's POST /files then registers them on send)."""
+            try:
+                res = window.create_file_dialog(
+                    webview.OPEN_DIALOG, allow_multiple=True, file_types=dialog_types(kind))
+            except Exception:
+                return []
+            return [str(p) for p in (res or [])]
 
         def minimize(self):
             try:
