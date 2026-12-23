@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from io_assistant import cancel
 from io_assistant.drive.client import DriveClient, DriveError, DriveFile, human, scan_tree
 from io_assistant.drive.connector import DriveUnavailable
 from io_assistant.drive.intent import DriveIntent
@@ -40,6 +41,21 @@ class DriveReply:
     message: str
     kind: str = "answer"                        # answer | gate | error
     pending: PendingDrive | None = None
+    cards: list[dict] = field(default_factory=list)   # a Connect card when Drive is unavailable
+
+
+def _unavailable(e) -> DriveReply:
+    from io_assistant.connect import connect_card
+
+    return DriveReply(e.message, "error", cards=[connect_card("drive", e.reason)])
+
+
+def _failed(prefix: str, e) -> DriveReply:
+    """A Drive error; auth/scope ones (expired or revoked access) get a Reconnect card."""
+    from io_assistant.connect import connect_card
+
+    cards = [connect_card("drive", "reconnect")] if e.kind in ("auth", "scope") else []
+    return DriveReply(f"{prefix}Drive: {e.message}", "error", cards=cards)
 
 
 def _n(k: int, word: str) -> str:
@@ -85,13 +101,13 @@ class DriveTurn:
         try:
             client = self._conn.client()
         except DriveUnavailable as e:
-            return DriveReply(e.message, "error")
+            return _unavailable(e)
         try:
             if i.action == "upload":
                 return self._upload(client, i, local)
             return getattr(self, "_" + i.action)(client, i, local)
         except DriveError as e:
-            return DriveReply(f"Drive: {e.message}", "error")
+            return _failed("", e)
         finally:
             client.close()
 
@@ -184,7 +200,7 @@ class DriveTurn:
         try:
             self._conn.client().close()
         except DriveUnavailable as e:
-            return DriveReply(e.message, "error")
+            return _unavailable(e)
         return self._propose([Path(p) for p in paths], folder)
 
     def _propose(self, paths: list[Path], folder: str | None) -> DriveReply:
@@ -230,17 +246,19 @@ class DriveTurn:
         try:
             client = self._conn.client()
         except DriveUnavailable as e:
-            return DriveReply(e.message, "error")
+            return _unavailable(e)
         cap = self._cfg.max_upload_mb * 1024 * 1024
         done, sent, links = 0, 0, []
+        tree = [0]                              # files of the folder being sent that are up
         try:
             root = client.ensure_folder_path("/".join(x for x in (self._cfg.upload_folder, p.dest) if x))
             for src in p.sources:
                 if src.is_dir():
                     res = client.upload_tree(
                         src, root.id, max_bytes=cap,
-                        progress=lambda rel, d, t: emit("Uploading to Drive", f"{rel} ({d}/{t})"))
-                    done, sent = done + res.files, sent + res.bytes
+                        progress=lambda rel, d, t: (tree.__setitem__(0, d),
+                                                    emit("Uploading to Drive", f"{rel} ({d}/{t})")))
+                    done, sent, tree[0] = done + res.files, sent + res.bytes, 0
                     links.append(f"[{res.folder.name}/]({res.folder.link})" if res.folder.link else res.folder.name)
                 else:
                     emit("Uploading to Drive", src.name)
@@ -250,9 +268,17 @@ class DriveTurn:
                     done, sent = done + 1, sent + (up.size or src.stat().st_size)
                     renamed = f" (saved as `{up.name}`: that name was taken)" if up.name != src.name else ""
                     links.append((f"[{up.name}]({up.link})" if up.link else up.name) + renamed)
+        except cancel.TurnCancelled:
+            n = done + tree[0]
+            total = sum(scan_tree(s).files if s.is_dir() else 1 for s in p.sources)
+            cancel.note(
+                f"Drive upload stopped after {n} of {_n(total, 'file')}; the file being sent when "
+                "I stopped was cut off, so check Drive if it matters." if n else
+                "Nothing was uploaded to Drive (only empty folders may have been created).")
+            raise
         except DriveError as e:
             got = f"Uploaded {_n(done, 'file')} before it stopped. " if done else ""
-            return DriveReply(f"{got}Drive: {e.message}", "error")
+            return _failed(got, e)
         finally:
             client.close()
         where = "/".join(x for x in (self._cfg.upload_folder, p.dest) if x)

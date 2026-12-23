@@ -71,3 +71,16 @@ def test_fresh_reuses_an_empty_conversation(db):
     c = store.fresh()
     assert c != b
     assert store.active_id() == c       # the fresh one is the active one
+
+
+@requires_db
+def test_resumable_includes_a_fresh_empty_chat(db):
+    # "New chat" makes an empty conversation (hidden from history). Restarting
+    # the app must resume THAT one, not the older chat that is listed.
+    store = ConversationStore(lambda: db)
+    old = store.ensure_active()
+    store.append(old, "user", "earlier today")
+    assert store.resumable(30) == old
+    new = store.fresh()
+    assert store.resumable(30) == new != old
+    assert store.resumable(0) is None or store.resumable(0) == new  # idle rule still applies

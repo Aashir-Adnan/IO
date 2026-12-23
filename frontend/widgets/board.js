@@ -1,4 +1,5 @@
 import { icon } from "../vendor/icons.js";
+import { flip } from "../fx.js";
 import { COLS, span, place, move, resize, remove, normalize } from "./layout.js";
 import { WIDGETS, TYPES, newId, defaultLayout } from "./index.js";
 import { debounce, esc } from "./util.js";
@@ -13,11 +14,11 @@ export function mountBoard(host, ctx) {
   host.classList.add("wb");
   host.innerHTML = `
     <div class="wb-bar" hidden>
-      <span class="wb-bar-l">Add</span>
-      ${TYPES.map((t) => `<button type="button" class="wb-add" data-type="${t}">${icon("plus", { size: 13 })}${esc(WIDGETS[t].title)}</button>`).join("")}
+      <span class="wb-bar-l" title="Add a widget" aria-label="Add a widget">${icon("plus", { size: 16 })}</span>
+      ${TYPES.map((t) => `<button type="button" class="wb-add" data-type="${t}" title="Add ${esc(WIDGETS[t].title)}" aria-label="Add ${esc(WIDGETS[t].title)}">${icon(WIDGETS[t].icon, { size: 18 })}</button>`).join("")}
       <span class="wb-spacer"></span>
-      <button type="button" class="wb-reset">Reset</button>
-      <button type="button" class="wb-done">Done</button>
+      <button type="button" class="wb-reset" title="Reset to the default layout" aria-label="Reset to the default layout">${icon("arrowCounterClockwise", { size: 16 })}</button>
+      <button type="button" class="wb-done" title="Done" aria-label="Done">${icon("check", { size: 16 })}</button>
     </div>
     <div class="wb-grid"></div>`;
   const bar = host.querySelector(".wb-bar"), grid = host.querySelector(".wb-grid");
@@ -45,7 +46,7 @@ export function mountBoard(host, ctx) {
       card.style.gridColumn = `${it.col + 1} / span ${w}`;
       card.style.gridRow = `${it.row + 1} / span ${h}`;
       card.innerHTML = `
-        <div class="wcard-h"><span class="wcard-t">${esc(def.title)}</span><span class="wcard-tools"></span></div>
+        <div class="wcard-h"><span class="wcard-t" role="img" title="${esc(def.title)}" aria-label="${esc(def.title)}">${icon(def.icon, { size: 18 })}</span><span class="wcard-tools"></span></div>
         <div class="wcard-b"></div>`;
       const tools = card.querySelector(".wcard-tools");
       if (def.action && !editing) {
@@ -82,7 +83,7 @@ export function mountBoard(host, ctx) {
     }
   };
 
-  const change = (next) => { layout = next; render(); save(); };
+  const change = (next) => { layout = next; flip(grid, render, (e) => e.dataset.id); save(); };
 
   // drop target: which grid cell is under the pointer
   const cellAt = (e) => {

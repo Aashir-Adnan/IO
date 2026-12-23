@@ -37,6 +37,12 @@ def _as_dt(v, now: datetime) -> datetime:
     return now
 
 
+def _is_overdue(obj, now: datetime) -> bool:
+    due = getattr(obj, "due_at", None)
+    return (getattr(obj, "status", None) == "open" and due is not None
+            and _as_dt(due, now) < now)
+
+
 def _merge(groups: list[list[RetrievedRow]]) -> list[RetrievedRow]:
     best: dict[tuple[str, int], RetrievedRow] = {}
     for group in groups:
@@ -63,10 +69,18 @@ def _merge(groups: list[list[RetrievedRow]]) -> list[RetrievedRow]:
 
 
 def rank(
-    groups: list[list[RetrievedRow]], now: datetime, *, top_n: int = 20
+    groups: list[list[RetrievedRow]], now: datetime, *, min_score: float = 0.0
 ) -> list[RankedRow]:
+    """Order rows best-first and keep every row that is confident enough: an
+    exact structured match (structured/both), an overdue task, or a semantic
+    match whose cosine similarity is >= `min_score`. No count cap. Similarity,
+    not the blended score, is the gate: the blend is dominated by recency, so a
+    perfect-but-old memory would score below an unrelated fresh one."""
     out: list[RankedRow] = []
     for r in _merge(groups):
+        if (r.provenance == "semantic" and (1.0 - (r.distance or 1.0)) < min_score
+                and not _is_overdue(r.obj, now)):
+            continue
         rv = _recency_value(r.obj)
         if rv is not None:
             age_days = max(0.0, (now - _as_dt(rv, now)).total_seconds() / 86400.0)
@@ -78,11 +92,7 @@ def rank(
         prov_bonus = 0.15 if r.provenance == "both" else 0.0
         # An open task past its due date is "overdue" — bump it so it surfaces
         # ahead of fresher but less urgent rows.
-        overdue = 0.0
-        due = getattr(r.obj, "due_at", None)
-        if getattr(r.obj, "status", None) == "open" and due is not None:
-            if _as_dt(due, now) < now:
-                overdue = 0.2
+        overdue = 0.2 if _is_overdue(r.obj, now) else 0.0
         score = (
             0.30 * recency
             + 0.30 * similarity
@@ -106,4 +116,4 @@ def rank(
             )
         )
     out.sort(key=lambda x: x.score, reverse=True)
-    return out[:top_n]
+    return out

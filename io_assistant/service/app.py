@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from fastapi import FastAPI, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import func, select, text
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +25,7 @@ from io_assistant.db import models as m
 from io_assistant.db.base import make_engine, make_session_factory
 from io_assistant.orchestrator import Orchestrator, PendingComplete, PendingStore
 from io_assistant.service.schemas import (
+    WakeIn,
     PhoneCompleteIn,
     CaptionConfirmIn,
     CaptionIn,
@@ -68,6 +69,24 @@ __all__ = ["create_app"]
 # logged); cap it so a stuck client can't grow it forever. 16 kHz mono PCM16.
 MAX_STREAM_SECONDS = 180
 MAX_STREAM_BYTES = MAX_STREAM_SECONDS * 16_000 * 2
+# Listen-back: the last utterance (raw mic + what Whisper was given) lives in this
+# process's memory only, is replaced by the next one and forgotten after this long.
+# Never written to disk, logged, synced or sent anywhere.
+LAST_AUDIO_TTL_S = 300
+
+
+def _quiet(fn):
+    try:
+        fn()
+    except Exception:  # noqa: BLE001 — a failed warm-up surfaces on the first real pass
+        pass
+
+
+def _chunk_rms(b: bytes) -> float:
+    import numpy as np
+
+    x = np.frombuffer(b[: len(b) // 2 * 2], dtype="<i2").astype("float32") / 32768.0
+    return float(np.sqrt((x ** 2).mean())) if x.size else 0.0
 
 
 def _summary_backend(config, orchestrator):
@@ -129,6 +148,9 @@ def create_app(
     app.state.voice = voice or VoiceModels(config)
     app.state.pending: dict[str, PendingStore | PendingComplete] = {}
     app.state.recall_ms = 0
+    from io_assistant.cancel import TurnRegistry
+
+    app.state.turns = TurnRegistry()
     from io_assistant.importer.worker import TurnGate
 
     # chat turns in flight; the import worker waits for them (resource budget)
@@ -175,6 +197,38 @@ def create_app(
         return pend, None
 
     def _run(body: UtteranceIn, on_progress=None) -> TurnResponse:
+        with app.state.turns.turn() as tok:      # Stop cancels this token (POST /stop)
+            return _run_turn(body, on_progress, tok)
+
+    def _close_pending(p) -> None:
+        """A discarded gate: close the agent session a paused run kept open."""
+        for q in (p, getattr(p, "head", None), *getattr(p, "queued", ())):
+            sess = getattr(q, "session", None)
+            if sess is not None:
+                try:
+                    sess.rollback()
+                finally:
+                    sess.close()
+
+    @app.post("/stop")
+    def stop():
+        """Stop the running turn (model call, tools, file/Drive/mail work) and
+        forget any approval it was waiting on. Safe to call twice or after the
+        turn finished: then it stops nothing."""
+        import logging
+
+        n = app.state.turns.stop()
+        gates = list(app.state.pending.values())
+        app.state.pending.clear()
+        for g in gates:
+            _close_pending(g)
+        for conv_id in list(app.state.token_for):
+            ctxm.set_pending(conv_id, None)
+        app.state.token_for.clear()
+        logging.getLogger("io.stop").info("stop: %d turn(s) cancelled, %d gate(s) dropped", n, len(gates))
+        return {"stopped": n, "gates_dropped": len(gates)}
+
+    def _run_turn(body: UtteranceIn, on_progress, tok) -> TurnResponse:
         import time
 
         t0 = time.perf_counter()
@@ -224,6 +278,11 @@ def create_app(
             prev = app.state.recall_ms
             app.state.recall_ms = ms if prev == 0 else (prev * 3 + ms) // 4
 
+        if result.pending is not None and tok.is_set():     # stopped as it finished: no gate
+            from io_assistant.cancel import stopped_text
+            _close_pending(result.pending)
+            result.pending, result.message = None, stopped_text(tok.notes)
+            result.intent_kind = "answer"
         msg_id = store.append(
             conv_id, "assistant", result.message,
             kind=result.intent_kind, intent=result.intent, source=body.source,
@@ -247,6 +306,7 @@ def create_app(
             cards=[c.model_dump(mode="json") for c in result.cards],
             pending_token=token,
             gate_kind=result.gate_kind if token else None,
+            ask_open=result.ask is not None,
             conversation_id=conv_id,
             conversation_title=store.title(conv_id),
             message_id=msg_id,
@@ -380,6 +440,22 @@ def create_app(
     def voice_health():
         return app.state.voice.health()
 
+    def _transcribe(transcriber, audio: UploadFile):
+        """Speech-to-text of an upload. Stop (POST /stop) ends it between
+        segments: 409 "stopped", and the temp file is always removed."""
+        from io_assistant import cancel
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp.write(audio.file.read())
+            path = tmp.name
+        try:
+            with app.state.turns.turn():
+                return transcriber.transcribe(path)
+        except cancel.TurnCancelled:
+            raise HTTPException(status_code=409, detail="stopped")
+        finally:
+            os.unlink(path)
+
     @app.post("/voice", response_model=VoiceOut)
     def voice_turn(
         audio: UploadFile,
@@ -391,10 +467,7 @@ def create_app(
         except VoiceUnavailable as e:
             raise HTTPException(status_code=503, detail=e.reason)
 
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio.file.read())
-            path = tmp.name
-        tr = transcriber.transcribe(path)
+        tr = _transcribe(transcriber, audio)
         if not tr.text.strip():
             raise HTTPException(status_code=422, detail="no speech")
 
@@ -431,13 +504,95 @@ def create_app(
             transcriber = app.state.voice.transcriber()
         except VoiceUnavailable as e:
             raise HTTPException(status_code=503, detail=e.reason)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio.file.read())
-            tmp_name = tmp.name
-        tr = transcriber.transcribe(tmp_name)
+        tr = _transcribe(transcriber, audio)
         if not tr.text.strip():
             raise HTTPException(status_code=422, detail="no speech")
         return {"transcript": tr.text, "confidence": tr.confidence}
+
+    def _wav16(x) -> bytes:
+        import io as _io
+        import wave as _wave
+
+        import numpy as _np
+
+        b = _io.BytesIO()
+        w = _wave.open(b, "wb")
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes((_np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+        w.close()
+        return b.getvalue()
+
+    app.state.last_audio = None            # (monotonic time, raw float32, heard float32)
+
+    def _remember(raw, heard):
+        import time as _time
+
+        app.state.last_audio = (_time.monotonic(), raw, heard)
+
+    @app.get("/voice/last/{which}")
+    def voice_last(which: str):
+        import time as _time
+
+        from fastapi.responses import Response
+
+        got = app.state.last_audio
+        if which not in ("raw", "heard") or got is None or _time.monotonic() - got[0] > LAST_AUDIO_TTL_S:
+            app.state.last_audio = None if got and which in ("raw", "heard") else app.state.last_audio
+            raise HTTPException(status_code=404, detail="Nothing recorded to play back.")
+        return Response(_wav16(got[1] if which == "raw" else got[2]), media_type="audio/wav",
+                        headers={"cache-control": "no-store"})
+
+    @app.post("/voice/mictest")
+    async def voice_mictest(request: Request):
+        """Settings → Voice → Test my mic: a short WAV from the page goes through the
+        same checks and suppression as a live utterance, and is kept for playback."""
+        import io as _io
+        import wave as _wave
+
+        import numpy as _np
+
+        from io_assistant.transcribe.denoise import denoise as _denoise
+        from io_assistant.transcribe.diagnose import analyze as _analyze
+
+        body = await request.body()
+        try:
+            w = _wave.open(_io.BytesIO(body))
+            if w.getsampwidth() != 2 or w.getnchannels() != 1 or w.getframerate() != 16000 or w.getnframes() > 16000 * 30:
+                raise ValueError("expected 16 kHz mono 16-bit audio, up to 30 s")
+            raw = _np.frombuffer(w.readframes(w.getnframes()), "<i2").astype("float32") / 32768.0
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=f"Not a usable recording: {e}") from e
+        heard = _denoise(raw) if config.voice.denoise else raw
+        _remember(raw, heard)
+        return {"raw": _analyze(raw), "heard": _analyze(heard), "denoise": config.voice.denoise}
+
+    @app.post("/voice/warm")
+    async def voice_warm():
+        """The page is about to record (a wake word fired): load the speech model now."""
+        import asyncio as _asyncio
+
+        try:
+            warm = getattr(app.state.voice.streamer(), "warm", None)
+        except VoiceUnavailable:
+            return {"warming": False}
+        if warm:
+            _asyncio.create_task(_asyncio.to_thread(_quiet, warm))
+        return {"warming": bool(warm)}
+
+    @app.get("/voice/input")
+    def voice_input_get():
+        return {"denoise": config.voice.denoise}
+
+    @app.put("/voice/input")
+    def voice_input_put(body: dict):
+        from io_assistant.service import settings_edit as _se
+
+        v = body.get("denoise")
+        if not isinstance(v, bool):
+            raise HTTPException(status_code=400, detail="denoise must be true or false")
+        _se.write_values(app.state.settings_path, {("voice", "denoise"): v})
+        config.voice.denoise = v
+        return {"denoise": v}
 
     @app.get("/voice/stt")
     def voice_stt_mode():
@@ -451,7 +606,8 @@ def create_app(
         else:
             provider = "whisper"
         return {"provider": provider, "streaming": streaming,
-                "silence_stop_s": config.voice.silence_stop_s}
+                "silence_stop_s": config.voice.silence_stop_s,
+                "auto_send": config.voice.auto_send, "denoise": config.voice.denoise}
 
     @app.post("/voice/stream-token")
     def voice_stream_token():
@@ -486,6 +642,13 @@ def create_app(
     @app.post("/conversation", response_model=NewConversationOut)
     def conversation_new():
         return NewConversationOut(conversation_id=store.fresh())
+
+    @app.get("/conversation/active")
+    def conversation_active():
+        # what a (re)started app resumes: same 30-min rule as a send with no id,
+        # and it counts an empty "New chat" that /conversations hides
+        cid = store.resumable(idle_min=30)
+        return {"conversation_id": cid, "title": store.title(cid) if cid else None}
 
     @app.get("/conversation", response_model=ConversationOut)
     def conversation_get(id: int | None = None, before: int | None = None):
@@ -710,7 +873,48 @@ def create_app(
 
     @app.put("/ui/prefs")
     def ui_prefs_put(prefs: UiPrefs):
-        return ui_prefs.save(app.state.ui_prefs_path, prefs.model_dump())
+        # merge: a PUT of {tour_seen: true} must not reset the wake-word switch
+        cur = ui_prefs.load(app.state.ui_prefs_path)
+        cur.update(prefs.model_dump(exclude_unset=True))
+        return ui_prefs.save(app.state.ui_prefs_path, cur)
+
+    # --- "Hey IO" wake word: local detector, only while IO runs (wake/service.py).
+    # Built here, started only in production (create_app owns its engine), so a
+    # test app never opens a microphone.
+    from io_assistant.wake.service import WakeService
+
+    wake = WakeService(config, prefs_path=app.state.ui_prefs_path)
+    app.state.wake = wake
+    if engine is None and config.wake.enabled:
+        wake.start()
+    stoppers.append(wake.stop)
+
+    @app.get("/wake")
+    def wake_state():
+        return app.state.wake.state()
+
+    @app.put("/wake")
+    def wake_set(body: WakeIn):
+        return app.state.wake.set_enabled(body.enabled)
+
+    @app.post("/wake/download")
+    def wake_download():
+        return app.state.wake.download()
+
+    @app.post("/wake/takeover")
+    def wake_takeover():
+        """The page is starting its own microphone for the spoken command:
+        returns the audio since the wake phrase (raw int16, 16 kHz; may be
+        empty) and releases the detector's microphone."""
+        from fastapi import Response
+
+        pre = app.state.wake.takeover()
+        return Response(content=pre, media_type="application/octet-stream",
+                        headers={"x-sample-rate": "16000"})
+
+    @app.post("/wake/intro-seen")
+    def wake_intro_seen():
+        return app.state.wake.mark_intro_seen()
 
     # --- galaxy map: everything IO knows, as planets (read-only) + themes ---
     from io_assistant.galaxy.build import build_galaxy
@@ -935,6 +1139,13 @@ def create_app(
         u = app.state.updater
         st = u.check_now() if refresh else u.status
         return {"enabled": True, "repo": u.repo is not None, **st.as_dict()}
+
+    @app.get("/update/notice")
+    def update_notice():
+        """What launch-time auto-update did ('Updated to …'); handed out once."""
+        from io_assistant.updates.auto import read_notice
+        u = app.state.updater
+        return (read_notice(u.repo) if u.repo is not None else None) or {}
 
     @app.post("/update/apply")
     def update_apply():
@@ -1240,6 +1451,40 @@ def create_app(
         except WebSocketDisconnect:
             return
 
+    @app.websocket("/ws/wake")
+    async def ws_wake(sock: WebSocket):
+        """State + wake events out; {"type":"hold"|"release","reason":...} in.
+        Holds belong to this socket, so a closed page frees the microphone."""
+        import asyncio
+
+        await sock.accept()
+        svc = app.state.wake
+        loop = asyncio.get_running_loop()
+        out: asyncio.Queue = asyncio.Queue()
+        owner = secrets.token_urlsafe(6)
+        off = svc.subscribe(lambda ev: loop.call_soon_threadsafe(out.put_nowait, ev))
+        await sock.send_json(svc.state())
+
+        async def pump():
+            while True:
+                await sock.send_json(await out.get())
+
+        task = asyncio.create_task(pump())
+        try:
+            while True:
+                msg = await sock.receive_json()
+                reason = str(msg.get("reason") or "")[:16]
+                if msg.get("type") == "hold" and reason:
+                    await asyncio.to_thread(svc.hold, owner, reason)
+                elif msg.get("type") == "release" and reason:
+                    await asyncio.to_thread(svc.release, owner, reason)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            task.cancel()
+            off()
+            await asyncio.to_thread(svc.drop_owner, owner)
+
     @app.websocket("/ws/transcribe")
     async def ws_transcribe(sock: WebSocket):
         """Local real-time STT. Client streams 16 kHz mono PCM16 as binary
@@ -1250,25 +1495,33 @@ def create_app(
 
         await sock.accept()
         try:
-            session = app.state.voice.streamer().session()
+            engine = app.state.voice.streamer()
+            session = engine.session()
         except VoiceUnavailable as e:
             await sock.send_json({"type": "error", "message": e.reason})
             await sock.close()
             return
+        warm = getattr(engine, "warm", None)
+        if warm:                    # load the model while the first words are being said
+            asyncio.create_task(asyncio.to_thread(_quiet, warm))
+
+        heard_rms = [0.0]           # loudest chunk since the last report: the honest "audio is arriving" signal
+        got = 0
 
         async def emit_partials():
             while True:
                 await asyncio.sleep(0.4)
                 try:
+                    await sock.send_json({"type": "level", "rms": round(heard_rms[0], 4), "bytes": got})
+                    heard_rms[0] = 0.0
                     text = await asyncio.to_thread(session.poll)
                 except Exception as e:  # noqa: BLE001
-                    await sock.send_json({"type": "error", "message": str(e)})
+                    await sock.send_json({"type": "error", "message": f"transcription failed: {e}"})
                     return
                 if text:
                     await sock.send_json({"type": "partial", "text": text})
 
         pump = asyncio.create_task(emit_partials())
-        got = 0
         limit = cancelled = False
         try:
             while True:
@@ -1282,6 +1535,7 @@ def create_app(
                         limit = True
                         break
                     session.feed(b)
+                    heard_rms[0] = max(heard_rms[0], _chunk_rms(b))
                 elif (t := msg.get("text")) is not None:
                     if '"cancel"' in t:
                         cancelled = True
@@ -1293,9 +1547,27 @@ def create_app(
         finally:
             pump.cancel()
         if not cancelled:
+            final, err = "", None
             try:
                 final = await asyncio.to_thread(session.finish)
-                await sock.send_json({"type": "final", "text": final, **({"limit": True} if limit else {})})
+            except Exception as e:  # noqa: BLE001
+                err = f"transcription failed: {e}"
+                try:
+                    await sock.send_json({"type": "error", "message": err})
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                stats = None
+                audio = getattr(session, "audio", None)
+                if audio:
+                    from io_assistant.transcribe.diagnose import analyze
+
+                    raw, heard = await asyncio.to_thread(audio)
+                    stats = analyze(raw)
+                    _remember(raw, heard)
+                await sock.send_json({"type": "final", "text": final, "stats": stats,
+                                      "denoise": config.voice.denoise,
+                                      **({"limit": True} if limit else {}), **({"failed": err} if err else {})})
             except Exception:  # noqa: BLE001
                 pass
         try:

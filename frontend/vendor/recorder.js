@@ -42,7 +42,7 @@ function downsample(data, inRate, outRate) {
 
 export class WavRecorder {
   async start() {
-    this._stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this._stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
     this._ctx = new (window.AudioContext || window.webkitAudioContext)();
     this._src = this._ctx.createMediaStreamSource(this._stream);
     this._proc = this._ctx.createScriptProcessor(4096, 1, 1);
@@ -54,12 +54,14 @@ export class WavRecorder {
       let s = 0;
       for (let i = 0; i < ch.length; i++) s += ch[i] * ch[i];
       this._level = Math.min(1, Math.sqrt(s / ch.length) * 4);
+      this._lastAudio = performance.now();
     };
     this._src.connect(this._proc);
     this._proc.connect(this._ctx.destination);
   }
 
-  level() { return this._level || 0; }
+  // honest: when no audio frames arrive any more the meter reads 0, not the last value
+  level() { return this._lastAudio && performance.now() - this._lastAudio < 600 ? (this._level || 0) : 0; }
 
   async stop() {
     this._proc && this._proc.disconnect();

@@ -21,7 +21,8 @@ _LINK = {
     "item": (m.RecordItem.item_id, m.RecordItem.record_id),
     "occasion": (m.RecordOccasion.occasion_id, m.RecordOccasion.record_id),
 }
-_LIMIT = 200
+_LIMIT = 5000   # a runaway guard; recall is bounded by the filters, not a count
+_UNFILTERED_LIMIT = 200   # no filter at all = "recent stuff", not a match set
 
 
 def recency_column(target_type: str):
@@ -104,7 +105,7 @@ def compile_structured(
     stmt = select(model)
     if conds:
         stmt = stmt.where(and_(*conds))
-    return stmt.order_by(recency.desc()).limit(_LIMIT)
+    return stmt.order_by(recency.desc()).limit(_LIMIT if conds else _UNFILTERED_LIMIT)
 
 
 def compile_count(

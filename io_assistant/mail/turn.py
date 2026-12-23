@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
+from io_assistant import cancel
 from io_assistant.backend.interface import BackendParseError
 from io_assistant.mail import attachments as att
 from io_assistant.mail.client import Draft, MailMeta, MailQuery
@@ -30,7 +31,19 @@ UNAVAILABLE = {
     "not_connected": "Gmail isn't connected. Connect it in Account → Settings → Account & sync.",
     "reconnect": ("Gmail needs reconnecting before I can read or send mail: "
                   "Account → Settings → Account & sync → Reconnect Gmail."),
+    "expired": ("Google ended IO's Gmail access (it expired or was revoked), so I can't read "
+                "or send mail. Reconnect Gmail below. (A consent screen left in \"Testing\" "
+                "makes Google do this every 7 days.)"),
 }
+
+
+def unavailable(e) -> "MailReply":
+    """The reply for a MailUnavailable: its words plus a Connect/Reconnect card."""
+    from io_assistant.connect import connect_card
+
+    text = UNAVAILABLE["expired"] if e.why == "expired" else UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"])
+    state = e.reason if e.reason in ("not_set_up", "reconnect") else "not_connected"
+    return MailReply(text, "error", cards=[connect_card("gmail", state, e.why)])
 
 
 @dataclass
@@ -104,10 +117,16 @@ def _gate_text(d: Draft, what: str) -> str:
             f"{_quote(d.body)}\n\nAllow to send it, or Don't allow to drop it.")
 
 
-def _error(e: Exception) -> MailReply:
+def _error(e: Exception, conn=None) -> MailReply:
+    from io_assistant.widgets.gmail import MailUnavailable, is_auth_failure
+
     s = str(e) or type(e).__name__
     if "insufficient" in s.lower() and "scope" in s.lower():
-        return MailReply(UNAVAILABLE["reconnect"], "error")
+        return unavailable(MailUnavailable("reconnect", "scope"))
+    if is_auth_failure(e):
+        if hasattr(conn, "note_failure"):
+            conn.note_failure(e)          # Settings stops saying "connected"
+        return unavailable(MailUnavailable("reconnect", "expired"))
     return MailReply(f"Gmail error: {s}", "error")
 
 
@@ -124,13 +143,13 @@ class MailTurn:
         try:
             client = self._conn.client()
         except MailUnavailable as e:
-            return MailReply(UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]), "error")
+            return unavailable(e)
         try:
             return getattr(self, "_" + i.action)(client, i, text)
         except BackendParseError:
             return MailReply("I couldn't write that email. Try rephrasing what it should say.", "error")
         except Exception as e:  # noqa: BLE001 — quota, revoked token, network
-            return _error(e)
+            return _error(e, self._conn)
 
     # --- read ------------------------------------------------------------------
     def _query(self, i: MailIntent, **over) -> MailQuery:
@@ -299,11 +318,17 @@ class MailTurn:
         items, lines, warns, saved = [], [], [], 0
         for m, a in picked:
             try:
+                cancel.check()
                 s = att.fetch_attachment(c, m.id, a.attachment_id, dest, filename=a.filename)
             except (att.TooLarge, att.AttachmentError) as e:
                 items.append(self._item(a, note=str(e)))
                 lines.append(f"- {a.filename}: {e}")
                 continue
+            except cancel.TurnCancelled:
+                cancel.note(f"Saved {saved} of {_n(len(picked), 'attachment')} to {_short(dest)} "
+                            "before I stopped; no partial file was left." if saved else
+                            "No attachment was saved; no partial file was left.")
+                raise
             saved += 1
             note = f"already had {a.filename}, saved as {s.path.name}" if s.renamed else None
             items.append(self._item(a, saved_path=str(s.path), note=note, size=s.size))
@@ -404,8 +429,11 @@ class MailTurn:
         try:
             c = self._conn.client()
         except MailUnavailable as e:
-            return MailReply(UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]), "error")
+            return unavailable(e)
+        started = False
         try:
+            cancel.check()
+            started = True
             if p.kind == "send":
                 try:
                     c.send(p.draft)
@@ -417,5 +445,11 @@ class MailTurn:
                 return MailReply(f"Archived {p.label}. They're still in All Mail.")
             c.modify(p.ids, remove=["UNREAD"])
             return MailReply(f"Marked {p.label} as read.")
+        except cancel.TurnCancelled:
+            what = "email" if p.kind == "send" else "change"
+            cancel.note(f"The {what} was being sent to Gmail when I stopped, so I can't tell whether "
+                        "it went through. Check Gmail." if started else
+                        f"Stopped before the {what} was sent: nothing was sent or changed.")
+            raise
         except Exception as e:  # noqa: BLE001
-            return _error(e)
+            return _error(e, self._conn)

@@ -10,9 +10,12 @@ import datetime as dt
 import hashlib
 import html
 import re
+import socket
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
+
+from io_assistant import cancel
 
 MEDIA_MIN = 4 * 1024 * 1024   # above this, send as a media upload
 BODY_CAP = 6000          # characters of one message body handed to a summary
@@ -190,6 +193,16 @@ def body_text(payload: dict) -> str:
 _META_HEADERS = ["From", "To", "Cc", "Subject", "Date", "Message-ID", "References"]
 
 
+def _abort_http(http) -> None:
+    for conn in list(getattr(http, "connections", {}).values()):
+        sock = getattr(conn, "sock", None)
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
 class GmailClient:
     def __init__(self, service):
         self._s = service
@@ -197,44 +210,55 @@ class GmailClient:
     def _msgs(self):
         return self._s.users().messages()
 
+    def _exec(self, req):
+        """req.execute() that a Stop can interrupt: it shuts the open sockets,
+        which wakes the blocked read; the failure then reads as a stop."""
+        cancel.check()
+        http = getattr(self._s, "_http", None)
+        with cancel.on_cancel(lambda: _abort_http(http)):
+            try:
+                return req.execute()
+            except Exception:
+                cancel.check()
+                raise
+
     def search(self, q: MailQuery | str, n: int = 10) -> list[MailMeta]:
         query = q if isinstance(q, str) else build_query(q)
-        refs = self._msgs().list(userId="me", q=query, maxResults=n).execute().get("messages", [])
+        refs = self._exec(self._msgs().list(userId="me", q=query, maxResults=n)).get("messages", [])
         out = []
         for ref in refs[:n]:
-            m = self._msgs().get(userId="me", id=ref["id"], format="metadata",
-                                 metadataHeaders=_META_HEADERS).execute()
+            m = self._exec(self._msgs().get(userId="me", id=ref["id"], format="metadata",
+                                            metadataHeaders=_META_HEADERS))
             out.append(meta_from(m))
         return out
 
     def body(self, msg_id: str) -> str:
-        m = self._msgs().get(userId="me", id=msg_id, format="full").execute()
+        m = self._exec(self._msgs().get(userId="me", id=msg_id, format="full"))
         return body_text(m.get("payload") or {})
 
     def attachments(self, msg_id: str):
         from io_assistant.mail.attachments import list_parts
 
-        m = self._msgs().get(userId="me", id=msg_id, format="full").execute()
+        m = self._exec(self._msgs().get(userId="me", id=msg_id, format="full"))
         return list_parts(msg_id, m.get("payload") or {})
 
     def attachment_bytes(self, msg_id: str, attachment_id: str) -> bytes:
-        r = self._msgs().attachments().get(userId="me", messageId=msg_id, id=attachment_id).execute()
+        r = self._exec(self._msgs().attachments().get(userId="me", messageId=msg_id, id=attachment_id))
         return base64.urlsafe_b64decode(r.get("data", "") + "=" * (-len(r.get("data", "")) % 4))
 
     def send(self, d: Draft) -> str:
         body, media = d.request()
         kw = {"media_body": media} if media is not None else {}
-        return self._msgs().send(userId="me", body=body, **kw).execute().get("id", "")
+        return self._exec(self._msgs().send(userId="me", body=body, **kw)).get("id", "")
 
     def create_draft(self, d: Draft) -> str:
         body, media = d.request()
         kw = {"media_body": media} if media is not None else {}
-        return (self._s.users().drafts()
-                .create(userId="me", body={"message": body}, **kw).execute().get("id", ""))
+        return self._exec(self._s.users().drafts()
+                          .create(userId="me", body={"message": body}, **kw)).get("id", "")
 
     def modify(self, ids: list[str], *, add: list[str] = (), remove: list[str] = ()) -> None:
         if not ids:
             return
-        self._msgs().batchModify(userId="me", body={
-            "ids": list(ids), "addLabelIds": list(add), "removeLabelIds": list(remove)}).execute()
-
+        self._exec(self._msgs().batchModify(userId="me", body={
+            "ids": list(ids), "addLabelIds": list(add), "removeLabelIds": list(remove)}))

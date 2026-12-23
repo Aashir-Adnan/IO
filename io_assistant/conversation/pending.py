@@ -89,7 +89,8 @@ _NUM = re.compile(r"^(?:(?:number|no\.?|num|option|choice|#)\s*)?(\d{1,2})\s*[.)
 _ORD_RE = re.compile(r"\b(" + "|".join(sorted((k for k in _ORD if k not in
                        ("one", "two", "three", "four", "five", "six")),
                        key=len, reverse=True)) + r")\b")
-_NUMWORD = re.compile(r"^(?:number|option|choice|no\.?)\s+(one|two|three|four|five|six)\b")
+# "number two", and a bare "two" (what speech-to-text gives for a spoken answer)
+_NUMWORD = re.compile(r"^(?:(?:number|option|choice|no\.?)\s+)?(one|two|three|four|five|six)\s*[.)]?$|^(?:number|option|choice|no\.?)\s+(one|two|three|four|five|six)\b")
 _THAT = re.compile(r"^(?:that|this|the|it)(?:\s+one)?$|^that one$|^this one$")
 _YES = re.compile(r"^(?:y|yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|go for it|"
                   r"please do|confirm(?:ed)?|correct|right|allow|that'?s right|exactly)\b")
@@ -133,7 +134,7 @@ def match_answer(pq: PendingQuestion, text: str) -> Answer | None:
         return None
     m = _NUMWORD.match(t)
     if m:
-        i = _ORD[m.group(1)]
+        i = _ORD[m.group(1) or m.group(2)]
         return Answer("choice", i - 1) if i <= n else None
     if _LAST.search(t) and len(t.split()) <= 4:
         return Answer("choice", n - 1)

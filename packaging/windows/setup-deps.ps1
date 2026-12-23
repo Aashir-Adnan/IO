@@ -192,6 +192,9 @@ if ($Extras) {
   Info "IO's voice, Kokoro (~327 MB, huggingface.co)"
   & $IoExe doctor --fetch-voice *> $null
   if (Test-Path (Join-Path $IoData "kokoro\model.onnx")) { Ok "voice ready" } else { Warn "voice download failed; Settings -> Voice has a Download button" }
+  Info "the small speech check for Hey IO (~78 MB, huggingface.co)"
+  & $IoExe doctor --fetch-wake *> $null
+  if (Test-Path (Join-Path $IoData "models\wake\faster-whisper-tiny.en\model.bin")) { Ok "Hey IO ready" } else { Warn "download failed; IO offers it again when it opens" }
 }
 
 Step "Done"

@@ -1,0 +1,8 @@
+melspectrogram.onnx and embedding_model.onnx are the frozen audio feature models
+from openWakeWord (https://github.com/dscripka/openWakeWord, v0.4.0 wheel),
+Apache-2.0, see LICENSE-openWakeWord.txt. The embedding model is derived from
+Google's speech_embedding (TF Hub, Apache-2.0).
+
+hey_io.npz is IO's own small classifier head (a 1536-64-1 MLP), trained from
+synthetic speech (Kokoro, Apache-2.0) and LibriSpeech (CC BY 4.0) read speech.
+It contains no recording of any real person's voice; see tools/wake/README.md.

@@ -116,3 +116,22 @@ def test_ws_turn_failure_sends_an_error_frame_and_keeps_the_socket(config, fake_
         while frame["type"] == "progress":
             frame = ws.receive_json()
         assert frame["type"] == "answer"
+
+
+@requires_db
+def test_active_conversation_after_new_chat_is_the_new_empty_one(config, fake_backend, db):
+    # Regression: New chat, then the app restarts. /conversations hides the
+    # empty chat, so startup used to fall back to the previous one.
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    app = create_app(config, orchestrator=o, engine=db.get_bind(),
+                     conversations=ConversationStore(lambda: db))
+    with TestClient(app) as c:
+        old = c.post("/conversation").json()["conversation_id"]
+        c.post("/utterance", json={"text": "hello there", "conversation_id": old})
+        new = c.post("/conversation").json()["conversation_id"]
+        assert new != old
+        assert [cv["id"] for cv in c.get("/conversations").json()] == [old]
+        assert c.get("/conversation/active").json() == {"conversation_id": new, "title": None}
+        # a message with no id (phone, wake) also lands in the new chat
+        r = c.post("/utterance", json={"text": "and this"}).json()
+        assert r["conversation_id"] == new

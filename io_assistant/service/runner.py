@@ -184,7 +184,14 @@ window.ioRetrying = () => {{
 
 def _prepare_qt() -> None:
     """Create the QApplication pywebview will reuse, named "io". WebEngine must
-    be imported before any QApplication exists, or Qt refuses to load it."""
+    be imported before any QApplication exists, or Qt refuses to load it.
+    IO's own window may play its own voice without a click first: a spoken
+    "Hey IO" command has no gesture, and Chromium would keep the AudioContext
+    suspended (the reply would never be heard)."""
+    flag = "--autoplay-policy=no-user-gesture-required"
+    cur = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    if flag not in cur:
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (cur + " " + flag).strip()
     try:
         import qtpy.QtWebEngineWidgets  # noqa: F401  (order matters)
         from qtpy.QtWidgets import QApplication

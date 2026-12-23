@@ -2,6 +2,7 @@ import { icon } from "../vendor/icons.js";
 import { WavRecorder } from "../vendor/recorder.js";
 import { Lightbox } from "../components/lightbox.js";
 import { mountPeople } from "./people.js";
+import { holdToConfirm, collapse } from "../fx.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -246,18 +247,15 @@ export function mount(root, ctx) {
       b.onclick = () => { if (mode !== "files") setMode("files"); openFolder(b.dataset.path); };
     });
     nav.querySelectorAll(".lib-nav-forget[data-path]").forEach((b) => {
-      b.onclick = async (e) => {
-        e.stopPropagation();
-        if (!b.classList.contains("confirm")) {
-          b.classList.add("confirm"); b.textContent = "forget?";
-          setTimeout(() => { b.classList.remove("confirm"); b.innerHTML = icon("x", { size: 12 }); }, 2500);
-          return;
-        }
+      b.title = "Hold to stop tracking this folder";
+      b.onclick = (e) => e.stopPropagation();
+      holdToConfirm(b, async () => {
         try { await ctx.api.forgetFile(b.dataset.path); } catch { /* ignore */ }
         if (open && open.folder_path === b.dataset.path) { open = null; selected = null; ctx.store.set({ gallery: null }); }
         await loadRoots();
-        renderAll();
-      };
+        const row = b.closest(".lib-nav-item");
+        row ? collapse(row, renderAll) : renderAll();
+      });
     });
     nav.querySelectorAll(".lib-nav-sub[data-sub]").forEach((b) => {
       b.onclick = () => browse(b.dataset.sub);
@@ -284,7 +282,7 @@ export function mount(root, ctx) {
       grid.innerHTML = `<div class="lib-empty">Couldn't add that folder — ${
         e.status === 404
           ? "file indexing is off in config.toml ([files] enabled)"
-          : (e.detail || "not allowed or not found")
+          : (e.detail || `IO hit an error adding it (${e.message}). Check the IO log`)
       }.</div>`;
     }
   }
@@ -544,86 +542,4 @@ export function mount(root, ctx) {
     if (peopleView) peopleView.cleanup();
     if (rec) { try { rec.stop(); } catch { /* ignore */ } }
   };
-}
-
-// ── compact folder manager, mounted inside the settings sheet ────────────
-export function mountFolders(host, ctx) {
-  let timer = null;
-
-  host.innerHTML = `
-    <div class="lib-folders">
-      <button type="button" class="lib-nav-pick">${icon("folderOpen", { size: 14 })} Choose folder…</button>
-      <form class="lib-folders-add">
-        <input type="text" name="path" placeholder="…or paste a file / folder path" />
-        <button type="submit" class="btn">Add</button>
-      </form>
-      <div class="lib-folders-msg" hidden></div>
-      <div class="lib-folders-list"></div>
-    </div>`;
-
-  const listEl = host.querySelector(".lib-folders-list");
-  const msg = host.querySelector(".lib-folders-msg");
-  const pathInput = host.querySelector('input[name="path"]');
-
-  async function addPath(path) {
-    if (!path) return;
-    try {
-      const r = await ctx.api.registerFile(path);
-      msg.hidden = false; msg.textContent = `Added — ${r.discovered} file(s), indexing…`;
-      poll();
-    } catch (e) {
-      msg.hidden = false;
-      msg.textContent = e.status === 404
-        ? "File indexing is turned off in config.toml ([files] enabled)."
-        : `Couldn't add that path — ${e.detail || "not allowed or not found"}.`;
-    }
-  }
-
-  host.querySelector(".lib-nav-pick").onclick = async () => {
-    const picker = window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder;
-    if (!picker) { pathInput.focus(); return; }
-    try {
-      const chosen = await window.pywebview.api.pick_folder();
-      if (chosen) addPath(chosen);
-    } catch { pathInput.focus(); }
-  };
-  host.querySelector(".lib-folders-add").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const p = pathInput.value.trim();
-    if (!p) return;
-    pathInput.value = "";
-    addPath(p);
-  });
-
-  async function render() {
-    let roots = [];
-    try { roots = (await ctx.api.files()).roots || []; } catch { /* offline */ }
-    let s = {};
-    try { s = await ctx.api.filesStatus(); } catch { /* ignore */ }
-    listEl.innerHTML = roots.length
-      ? roots.map((r) => `
-          <div class="lib-folder-row">
-            <span class="lf-name">${icon(r.kind === "dir" ? "folder" : "fileText", { size: 15 })} ${esc(r.path)}</span>
-            <span class="lf-stats">${s.indexed ?? 0}/${s.total ?? 0}${s.stale ? ` · ${s.stale} stale` : ""}</span>
-            <button class="lf-reindex" data-path="${esc(r.path)}">Reindex</button>
-            <button class="lf-remove" data-path="${esc(r.path)}">Remove</button>
-          </div>`).join("")
-      : `<div class="lib-msg">No folders registered yet.</div>`;
-    listEl.querySelectorAll(".lf-reindex").forEach((b) => {
-      b.onclick = async () => { await ctx.api.reindexFiles(b.dataset.path); poll(); };
-    });
-    listEl.querySelectorAll(".lf-remove").forEach((b) => {
-      b.onclick = async () => { await ctx.api.forgetFile(b.dataset.path); render(); };
-    });
-  }
-
-  async function poll() {
-    let s = {};
-    try { s = await ctx.api.filesStatus(); } catch { /* ignore */ }
-    await render();
-    clearTimeout(timer);
-    if (s.queue_depth) timer = setTimeout(poll, 2500);
-  }
-
-  render();
 }

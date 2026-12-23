@@ -54,6 +54,7 @@ class TurnResponse(BaseModel):
     cards: list[dict] = Field(default_factory=list)
     pending_token: str | None = None
     gate_kind: str | None = None       # "confirm_done" = yes/no "Did you finish X?"
+    ask_open: bool = False             # IO asked a question and the next message answers it (the voice flow listens again)
     conversation_id: int
     conversation_title: str | None = None
     message_id: int
@@ -180,6 +181,8 @@ class CaptionOut(BaseModel):
     pending_token: str | None = None
 
 
+class WakeIn(BaseModel):
+    enabled: bool
 class PhoneCompleteIn(BaseModel):
     """POST /phone/complete: one prompt the paired phone rendered."""
     system: str = Field(max_length=50_000)

@@ -152,7 +152,15 @@ export function enterView(view) {
 export function panelIn(el) {
   anim(el, [{ transform: "translateX(-100%)" }, { transform: "none" }], { duration: 380, easing: ease.out, fill: "none" });
   cascade(el.querySelector(".settings-head h2"), { delay: 100 });
-  rise(el.querySelectorAll(".settings-body:not([hidden]) .settings-sec, .acct-tabs"), { delay: 120, cap: 6 });
+  rise(el.querySelectorAll(".set-list > *"), { delay: 120, cap: 8 });
+}
+// The scrim fades with the panel instead of popping (opacity only).
+export function fadeScrim(scrim, show) {
+  scrim.hidden = false;
+  if (reduced()) return Promise.resolve();
+  const f = [{ opacity: 0 }, { opacity: 1 }];
+  return scrim.animate(show ? f : f.slice().reverse(),
+    { duration: show ? DUR.base : DUR.fast, easing: show ? ease.out : ease.in, fill: "none" }).finished.catch(() => {});
 }
 export function panelOut(el) {
   return anim(el, [{ transform: "none" }, { transform: "translateX(-100%)" }], { duration: 240, easing: ease.in, fill: "forwards" });

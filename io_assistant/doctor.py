@@ -118,6 +118,17 @@ def fetch_voice(config: Config) -> str:
     return "Voice ready." if assets.ready() else "Voice download did not complete."
 
 
+def fetch_wake(config: Config) -> str:
+    """Download the "Hey IO" confirm model now (~78 MB; installers' optional step)."""
+    from io_assistant.wake.assets import ConfirmModel
+
+    m = ConfirmModel(config.wake.models_dir)
+    if m.ready():
+        return "Hey IO speech check already downloaded."
+    m.download()
+    return "Hey IO speech check ready." if m.ready() else "Hey IO download did not complete."
+
+
 def _check_voice(config: Config) -> Check:
     if importlib.util.find_spec("kokoro_onnx") is None:
         return Check("Voice (Kokoro)", False, "kokoro-onnx not installed")

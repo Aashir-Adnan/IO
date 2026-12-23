@@ -18,6 +18,7 @@ import { createNav, HOME } from "./nav.js";
 import { paintNav } from "./navbar.js";
 import { mountSidebar } from "./sidebar.js";
 import { startTour, shouldStart } from "./tour.js";
+import { createWake } from "./wake.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -42,7 +43,8 @@ const store = createStore({
   voiceOk: false,
   voiceReason: null,
   sttStreaming: false,
-  silenceStopS: 2.5,
+  silenceStopS: 1.2,
+  autoSend: true,
   sttProvider: "whisper",
   connection: "connecting",
   typingCps: 45,
@@ -54,7 +56,9 @@ const nav = createNav(store.get().view);
 const api = Api("");
 let ws;
 let currentAudio = null;
+let audioHeld = false;
 let settings;
+function releaseAudio() { if (audioHeld && ctx.wake) { audioHeld = false; ctx.wake.release("tts"); } }
 const speech = createSpeechPlayer();
 
 function speak(audioB64) {
@@ -64,7 +68,8 @@ function speak(audioB64) {
   const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
   currentAudio = new Audio(url);
   currentAudio.play().catch(() => {});
-  currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; };
+  if (ctx.wake) { ctx.wake.hold("tts"); audioHeld = true; }     // "Hey IO" ignores IO's own voice
+  currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; releaseAudio(); };
 }
 // A reply spoken sentence by sentence: playback starts after the first one.
 // Before the one-time voice download the server says 409 and IO simply stays
@@ -76,6 +81,7 @@ function speakStream(text) {
 function stopAudio() {
   speech.stop();
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  releaseAudio();
 }
 
 // in-flight chat turns; a reply for a chat the user has left is "stale"
@@ -91,13 +97,16 @@ const ctx = {
   goto: (v) => { nav.go(v); store.set({ view: v }); },
   back: () => { const r = nav.back(); if (r === "view") store.set({ view: nav.view }); return r; },
   home: () => ctx.goto(HOME),
-  openSettings: () => settings && settings.open(),
+  openSettings: (section) => settings && settings.open(section),
   showSettingsTab: (t) => settings && settings.show(t),
   closeSettings: () => settings && settings.close(),
   startTour: () => startTour(ctx),
   setUpdate: (u) => paintUpdate(u),
   setSync: (s) => paintSync(s),
 };
+
+ctx.wake = createWake(ctx);              // "Hey IO": indicator, holds, wake handling
+ctx.wake.attachSpeech(speech);
 
 // Memory-sync dot in the topbar; Settings → Account has the detail.
 function paintSync(s) {
@@ -122,6 +131,19 @@ function paintUpdate(u) {
   pill.hidden = !on;
   if (on) pill.textContent = `Update available · ${u.behind}`;
 }
+// One-shot note after a launch-time auto-update (✓ Updated to abc1234), or a
+// plain "couldn't update" if it rolled back; the pill takes over after 8 s.
+async function showUpdateNotice() {
+  try {
+    const n = await api.updateNotice();
+    const pill = document.getElementById("update-pill");
+    if (!n || !n.kind || !pill) return;
+    pill.hidden = false;
+    pill.textContent = n.kind === "updated" ? `✓ Updated to ${n.sha}` : "Update didn't apply · running the previous version";
+    pill.title = n.kind === "updated" ? (n.subjects || []).join(" · ") : (n.detail || "");
+    setTimeout(() => paintUpdate(store.get().update), 8000);
+  } catch { /* an older server */ }
+}
 async function checkUpdate() {
   try { paintUpdate(await api.update()); } catch { /* offline, or an older server */ }
 }
@@ -143,6 +165,7 @@ function handleTurn(frame, turn) {
   for (const c of frame.cards || []) {
     if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
   }
+  if (ctx.wake) ctx.wake.onReply(frame);     // a spoken command's reply is spoken back
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
   ctx.onTurn && ctx.onTurn(frame);
@@ -313,18 +336,16 @@ window.addEventListener("DOMContentLoaded", async () => {
     store.set({
       sttStreaming: !!stt.streaming,
       sttProvider: stt.provider || "whisper",
-      silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 2.5,
+      silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 1.2,
+      autoSend: stt.auto_send !== false,
       voiceOk: store.get().voiceOk || !!stt.streaming,
     });
   } catch { /* keep defaults */ }
   try {
-    const convs = await api.conversations();
-    // continue the last conversation only if it was active in the last 30
-    // min (the service applies the same rule); otherwise start fresh
-    const c = convs[0];
-    if (c && Date.now() - Date.parse(c.last_at) < 30 * 60 * 1000) {
-      store.set({ conversationId: c.id, conversationTitle: c.title || null });
-    }
+    // resume the service's active chat (same 30-min rule as a send with no id);
+    // not the history head: that list hides an empty "New chat"
+    const a = await api.activeConversation();
+    if (a.conversation_id) store.set({ conversationId: a.conversation_id, conversationTitle: a.title || null });
   } catch { /* fresh */ }
   route();
   // first launch: the walkthrough (Account → Settings replays it)
@@ -332,6 +353,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("update-pill").onclick = () => settings.open();
   checkSync();
   setInterval(checkSync, 30 * 1000);
+  showUpdateNotice();
   setTimeout(checkUpdate, 20000);           // after the service's first fetch
   setInterval(checkUpdate, 10 * 60 * 1000);
 });

@@ -214,7 +214,7 @@ export function mountPeople(host, ctx, { onPage } = {}) {
     lastSig = signature();
     if (!st) { host.innerHTML = `<div class="lib-empty">People needs file indexing on ([files] enabled in config.toml).</div>`; return; }
     host.innerHTML = `<div class="pp-wrap">${
-      !st.enabled ? explainer() : page ? personPage() : `<div class="pp-title-row"><h2>People</h2></div>${grid()}`}</div>`;
+      !st.enabled ? explainer() : page ? personPage() : `<div class="pp-title-row"><h2 title="People" aria-label="People">${icon("usersThree", { size: 24 })}</h2></div>${grid()}`}</div>`;
     wire();
   }
 

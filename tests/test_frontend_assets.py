@@ -9,7 +9,7 @@ FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 _EXT_URL = re.compile(r"https?://(?!(127\.0\.0\.1|localhost))", re.I)
 # The only sanctioned external URL: a plain "Get the phone app" navigation link
 # the user clicks (frontend/pair.js). Never an asset; IO makes no request to it.
-_ALLOWED_LINKS = ("https://github.com/Aashir-Adnan/IO/releases",)
+_ALLOWED_LINKS = ("https://github.com/Aashir-Adnan/IO/releases", "https://tailscale.com/download")
 _IMPORT_URL = re.compile(r"@import\s+url\(\s*['\"]?https?:", re.I)
 
 _CORE = [

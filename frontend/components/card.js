@@ -1,4 +1,5 @@
 import { icon } from "../vendor/icons.js";
+import { checkSvg } from "../fx.js";
 
 const KIND_GLYPH = { event: "◆", task: "○", chore: "↻", note: "·" };
 
@@ -20,15 +21,49 @@ function wireChecks(root, ctx) {
       const next = btn.getAttribute("aria-pressed") === "true" ? "open" : "done";
       row.querySelector(".task-t").classList.toggle("done", next === "done");
       btn.setAttribute("aria-pressed", String(next === "done"));
-      btn.innerHTML = icon(next === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" });
       try { await ctx.api.editRecord(id, { status: next }); }
       catch {
         btn.setAttribute("aria-pressed", String(next !== "done"));
-        btn.innerHTML = icon(next !== "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" });
         row.querySelector(".task-t").classList.toggle("done", next !== "done");
       }
     });
   });
+}
+
+// "Connect Gmail" / "Reconnect Drive files": shown under a reply that says the
+// feature is unavailable. Connects in place (browser sign-in), or, when there is
+// no Google OAuth client yet, opens the Settings place with the setup steps.
+function connectCard(card, ctx, el) {
+  const feat = card.feature;
+  const ic = feat === "gmail" ? "envelope" : "folder";
+  const lead = card.state === "reconnect" ? "warning" : ic;
+  el.innerHTML = `
+    <span class="cn-ico">${icon(lead, { size: 18 })}</span>
+    <span class="cn-t"><b>${escape(card.label)}</b><span class="cn-note"></span></span>
+    <button type="button" class="btn cn-go">${icon(card.act === "settings" ? "gear" : "arrowSquareOut", { size: 14 })}
+      <span>${card.act === "settings" ? "Open setup" : escape(card.state === "reconnect" ? "Reconnect" : "Connect")}</span></button>`;
+  const note = el.querySelector(".cn-note"), go = el.querySelector(".cn-go");
+  go.onclick = async () => {
+    if (card.act === "settings") { ctx.openSettings(feat); return; }
+    go.disabled = true;
+    note.textContent = "Finish signing in in your browser…";
+    try {
+      await (feat === "gmail" ? ctx.api.gmailConnect() : ctx.api.driveConnect());
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!el.isConnected) return;
+        const s = await (feat === "gmail" ? ctx.api.gmail() : ctx.api.drive());
+        if (s.connecting) continue;
+        if (s.error) { note.textContent = s.error; go.disabled = false; return; }
+        if (s.state ? s.state === "connected" : s.connected && !s.needs_reconsent) {
+          note.textContent = "Connected. Ask me again.";
+          el.querySelector(".cn-ico").innerHTML = icon("checkCircle", { size: 18 });
+          go.hidden = true;
+        } else { note.textContent = "Not connected yet."; go.disabled = false; }
+        return;
+      }
+    } catch { note.textContent = "Couldn't reach IO."; go.disabled = false; }
+  };
 }
 
 export function renderCard(card, ctx) {
@@ -49,6 +84,7 @@ export function renderCard(card, ctx) {
     };
     return el;
   }
+  if (card.type === "connect") { connectCard(card, ctx, el); return el; }
   if (card.type === "coding") return codingCard(card, ctx, el);
   if (card.type === "record") {
     const meta = [card.kind, card.domain].filter(Boolean).join(" · ").toUpperCase();
@@ -72,23 +108,23 @@ export function renderCard(card, ctx) {
     el.innerHTML = `<div class="tasklist">${card.items.map((it) => `
       <div class="task-row" data-id="${it.record_id}">
         <button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle done">
-          ${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14, cls: "task-i" })}
+          ${checkSvg(15)}
         </button>
         <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
         <span class="lbl task-due">${it.due ? when(it.due).toUpperCase() : (it.status || "").toUpperCase()}</span>
-      </div>`).join("")}</div>`;
+      </div>`).join("")}${card.more ? `<div class="lbl task-more">+${card.more} MORE</div>` : ""}</div>`;
     if (ctx) {
       wireChecks(el, ctx);
     }
   } else if (card.type === "collection") {
     el.className = "card card-collection";
     el.innerHTML = `
-      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length}</span></div>
+      <div class="cc-head">${escape(card.name)}<span class="lbl">${card.items.length + (card.more || 0)}</span></div>
       <div class="cc-list">${card.items.map((it) => `
         <div class="task-row" data-id="${it.record_id}">
-          ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${icon(it.status === "done" ? "checkCircle" : "circle", { size: 14 })}</button>` : `<span class="cc-dot"></span>`}
+          ${card.checkable ? `<button class="task-check" aria-pressed="${it.status === "done"}" aria-label="Toggle">${checkSvg(15)}</button>` : `<span class="cc-dot"></span>`}
           <span class="task-t${it.status === "done" ? " done" : ""}">${escape(it.title)}</span>
-        </div>`).join("")}</div>
+        </div>`).join("")}${card.more ? `<div class="lbl task-more">+${card.more} MORE</div>` : ""}</div>
       <form class="cc-add"><input type="text" placeholder="Add ${escape(card.item_noun || "item")}" /></form>`;
     if (ctx) {
       wireChecks(el, ctx);

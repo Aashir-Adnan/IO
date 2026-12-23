@@ -49,6 +49,10 @@ def _sha256(p: Path) -> str:
     return _cache[key]
 
 
+def apk_sha256(p: Path) -> str:
+    return _sha256(Path(p))
+
+
 def check_apk(d: Path) -> ApkStatus:
     apk = Path(d) / APK_NAME
     if not apk.is_file():

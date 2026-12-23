@@ -29,7 +29,7 @@ def test_the_tour_has_six_to_eight_short_steps():
     for s in steps:
         assert s["id"] and s["title"] and s["body"]
         assert len(s["title"]) <= 40 and len(s["body"]) <= 220, s["id"]
-        assert s.get("panel") in (None, "settings", "import")
+        assert s.get("panel") in (None, "settings", "import", "phone")
 
 
 def test_the_tour_covers_what_a_new_user_needs():

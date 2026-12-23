@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from io_assistant import cancel
 from io_assistant.backend.embed import Embedder
 from io_assistant.backend.factory import build_backend
 from io_assistant.config import Config
@@ -499,6 +501,20 @@ def _folder_not_one(res, verb: str, *, handler: str = "", original: str = "",
             "(three levels down). If it's somewhere else, give me its path."), None
 
 
+@contextlib.contextmanager
+def _closing_on_stop(session):
+    """An agent run has its own session (a paused run outlives the turn): a
+    Stop keeps its audit rows and closes it, so nothing stays open."""
+    try:
+        yield
+    except cancel.TurnCancelled:
+        try:
+            session.commit()
+        finally:
+            session.close()
+        raise
+
+
 class Orchestrator:
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
@@ -506,7 +522,8 @@ class Orchestrator:
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
         self._planner = DecidePlanner(self._backend, config)
-        self._query = QueryPipeline(self._backend, self._embedder, config.resolver)
+        self._query = QueryPipeline(self._backend, self._embedder, config.resolver,
+                                    config.query, config.agent.num_ctx)
         from io_assistant.galaxy.themes import ThemeStore
         self._galaxy_themes = ThemeStore(config.ui.galaxy_themes)
 
@@ -567,6 +584,10 @@ class Orchestrator:
                 )
                 session.commit()
                 return result
+            except cancel.TurnCancelled:
+                session.rollback()        # nothing of a stopped turn is kept
+                return HandleResult("unknown", None, cancel.stopped_text(),
+                                    intent_kind="answer")
             except Exception:
                 session.rollback()
                 raise
@@ -601,10 +622,11 @@ class Orchestrator:
             always = bool(_ALWAYS.match(text or ""))
             approve = always or bool(_YES.match(text or ""))
             _emit("Working on your computer", "approved" if approve else "declined")
-            return self._agent_outcome(
-                pending.loop, pending.session,
-                pending.loop.resume(approve=approve, scope="always" if always else "task"),
-                finish=pending.finish)
+            with _closing_on_stop(pending.session):
+                return self._agent_outcome(
+                    pending.loop, pending.session,
+                    pending.loop.resume(approve=approve, scope="always" if always else "task"),
+                    finish=pending.finish)
         from io_assistant.coding.turn import PendingCodingChoice, PendingCodingMerge
         if isinstance(pending, (PendingCodingChoice, PendingCodingMerge)):
             _emit("Claude Code", "answer")
@@ -642,6 +664,9 @@ class Orchestrator:
 
         if captured_at is None:
             captured_at = local_now()
+        if not confirmed:
+            from io_assistant.wake.phrases import strip_wake
+            text = strip_wake(text) or text      # "Hey IO, ..." by voice or typed
         return self._handle_fresh(session, text, source=source,
                                   captured_at=captured_at, now=captured_at,
                                   confirmed=confirmed, history=history)
@@ -650,6 +675,7 @@ class Orchestrator:
                       confirmed: bool, history, split: bool = True) -> HandleResult:
         """One message (or one part of a compound message): deterministic
         prechecks, then the split gate, then plan + dispatch."""
+        cancel.check()
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -667,6 +693,10 @@ class Orchestrator:
                                           captured_at=captured_at)
             if reg is not None:
                 return reg
+            opened = self._open_precheck(session, text, source=source,
+                                         captured_at=captured_at)
+            if opened is not None:
+                return opened
         compound = split and not confirmed and _may_be_compound(text)
         completion = not confirmed and self._complete_precheck(text)
         reuse_uid = None     # utterance a missed completion already flushed
@@ -837,6 +867,7 @@ class Orchestrator:
         try:
             results = []
             for i, part in enumerate(parts):
+                cancel.check()
                 _emit(f"Part {i + 1} of {len(parts)}", part)
                 results.append(self._handle_fresh(
                     session, part, source=source, captured_at=captured_at,
@@ -909,6 +940,7 @@ class Orchestrator:
         self, session, step: Step, *, text, source, captured_at, now, confirmed, history,
         reuse_utterance_id: int | None = None,
     ) -> HandleResult:
+        cancel.check()
         if step.kind == "unknown" and self._config.agent.enabled:
             return self._agent_turn(text, history)
         if step.kind == "unknown":
@@ -1105,6 +1137,23 @@ class Orchestrator:
                                     gate=self._gate, context=history)
         return HandleResult("file", None, answer.text, cards=[files_card(answer)],
                             intent_kind="files", shape=answer.shape)
+
+    def _open_precheck(self, session, text, *, source, captured_at):
+        """"Open / pull up / show my work folder": the verb table is
+        files/aliases.py OPEN_ALIASES; resolves with files/folders.py and
+        opens it in the file explorer. No model call at all."""
+        from io_assistant.files.command import open_precheck
+
+        cmd = open_precheck(text)
+        if cmd is None or not self._config.files.enabled:
+            return None
+        res = self._file_open(session, cmd)
+        if res.miss:                  # nothing found: the normal route may hand it to the agent
+            return None
+        _emit("Opening", cmd.phrase or cmd.path or "")
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="file")
+        return res
 
     def _register_precheck(self, session, text, *, source, captured_at):
         """"Organise/index/catalogue my Documents folder (and rename it all)":
@@ -1842,7 +1891,10 @@ class Orchestrator:
 
     @staticmethod
     def _drive_result(r) -> HandleResult:
+        from io_assistant.models_domain import ConnectCard
+
         return HandleResult("drive", None, r.message, pending=r.pending,
+                            cards=[ConnectCard(**c) for c in r.cards],
                             intent_kind=r.kind, shape="markdown")
 
     # ── Gmail: deterministic first (mail/intent.py, mail/turn.py) ─────────
@@ -1876,10 +1928,11 @@ class Orchestrator:
 
     @staticmethod
     def _mail_result(r) -> HandleResult:
-        from io_assistant.models_domain import MailFilesCard
+        from io_assistant.models_domain import ConnectCard, MailFilesCard
 
         return HandleResult("mail", None, r.message, pending=r.pending,
-                            cards=[MailFilesCard(**c) for c in r.cards],
+                            cards=[ConnectCard(**c) if c.get("type") == "connect"
+                                   else MailFilesCard(**c) for c in r.cards],
                             intent_kind=r.kind, shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────
@@ -1905,7 +1958,8 @@ class Orchestrator:
         goal = text if not history else (
             f"Earlier conversation (context only; don't repeat or redo it):\n"
             f"{history}\n\nThe user's message now: {text}")
-        res = loop.run(goal)
+        with _closing_on_stop(session):
+            res = loop.run(goal)
         if (res.status == "done" and not res.steps and res.grants in (None, [], ())
                 and _CANNED_REFUSAL.search(res.answer or "")):
             # the agent looked at nothing and refused: it has no tool for this,
@@ -2007,7 +2061,8 @@ class Orchestrator:
         call = ToolCall(id="copy1", name="copy", args={
             "src": src.raw or str(src.path),
             **({"dst": dst.raw or str(dst.path)} if dst is not None else {})})
-        res = loop.run_calls(text, [call])
+        with _closing_on_stop(session):
+            res = loop.run_calls(text, [call])
         label = src.raw or str(src.path)
         return self._agent_outcome(
             loop, session, res,
@@ -2092,7 +2147,7 @@ class Orchestrator:
                                 intent_kind="error")
         return HandleResult(
             "file", None,
-            f"Opening {target.name} — {card.count} item(s).",
+            f"Opening {target.name} ({target}) — {card.count} item(s).",
             cards=[gallery_card(card)], intent_kind="gallery", shape="text")
 
     def _file_register(self, session, cmd) -> HandleResult:

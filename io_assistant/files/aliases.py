@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["REGISTER_ALIASES", "register_verb_re", "after_verb_re",
+__all__ = ["OPEN_ALIASES", "open_verb_re", "REGISTER_ALIASES", "register_verb_re", "after_verb_re",
            "rearrange_requested", "ORGANISE_VERBS", "REARRANGE_WORDS", "verb_in"]
 
 # alias -> needs a folder/directory word or a path in the sentence. Bare verbs
@@ -22,6 +22,13 @@ REGISTER_ALIASES: dict[str, bool] = {
     "organise": False, "organize": False,
     "catalogue": True, "catalog": True, "scan": True, "add": True,
 }
+# Spoken or typed ways to ask IO to open a folder in its own file explorer.
+# ADD A SYNONYM HERE (one line). Matched case-insensitively, longest first.
+OPEN_ALIASES: tuple[str, ...] = (
+    "open", "pull up", "show me", "show", "bring up", "go to", "take me to",
+    "browse", "launch", "display", "let me see",
+)
+
 # the aliases whose reply carries the "I index and tag, never move" note
 ORGANISE_VERBS = {"organise", "organize"}
 
@@ -30,6 +37,10 @@ _FOLDER_WORD = re.compile(r"\b(folders?|director(?:y|ies))\b", re.I)
 
 def _alt(names) -> str:
     return "|".join(sorted((re.escape(n) for n in names), key=len, reverse=True))
+
+
+def open_verb_re() -> re.Pattern:
+    return re.compile(rf"\b({_alt(OPEN_ALIASES)})\b\s+(.*)", re.I)
 
 
 def register_verb_re() -> re.Pattern:

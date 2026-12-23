@@ -136,6 +136,7 @@ export async function mount(root, ctx) {
     placeholder: "Reply, or keep talking",
     onSend: (text) => sendTurn(ctx, text),
     onMic: () => ctx.store.get().voiceOk && ctx.goto("talk"),
+    onStop: () => stopTurn(ctx),
   });
   composer.focus();
   ctx._composer = composer;
@@ -148,6 +149,13 @@ export async function mount(root, ctx) {
     const t = ctx._pending; ctx._pending = null;
     requestAnimationFrame(() => sendTurn(ctx, t));
   }
+}
+
+// Stop: silence any speech and tell the service to cancel the running turn.
+// Its "Stopped…" answer arrives like any reply and clears the busy state.
+export function stopTurn(ctx) {
+  if (ctx.stopAudio) ctx.stopAudio();
+  return ctx.api.stop().catch(() => {});
 }
 
 export function sendTurn(ctx, text, { confirmToken } = {}) {

@@ -265,3 +265,82 @@ def test_remember_a_slash_is_not_a_folder_command(db, orch, fake_backend):
     fake_backend.set_intent("query")
     res = _handle(orch, db, "remember to ask mum/dad about it")
     assert res.intent_kind != "ack" or "Indexed" not in res.message
+
+
+# ---- voice: "pull up my work folder" ---------------------------------------
+from io_assistant.files.aliases import OPEN_ALIASES                       # noqa: E402
+from io_assistant.files.command import open_precheck                      # noqa: E402
+
+
+def test_open_alias_table_is_central():
+    assert {"open", "pull up", "show me", "bring up", "go to"} <= set(OPEN_ALIASES)
+
+
+@pytest.mark.parametrize("text,phrase", [
+    ("pull up my work folder", "work folder"),
+    ("Open my Documents folder", "Documents folder"),
+    ("show me the invoices folder", "invoices folder"),
+    ("bring up my tax returns directory", "tax returns directory"),
+    ("take me to my Downloads folder", "Downloads folder"),
+    ("Hey IO, pull up my work folder", "work folder"),
+])
+def test_open_precheck_hits(text, phrase):
+    from io_assistant.wake.phrases import strip_wake
+    cmd = open_precheck(strip_wake(text))
+    assert cmd is not None and cmd.action == "open" and cmd.phrase == phrase
+
+
+@pytest.mark.parametrize("text", [
+    "show me my tasks", "open the window", "what's in my work folder and who emailed me",
+    "pull up my work", "bring up the lights",
+])
+def test_open_precheck_leaves_everything_else(text):
+    assert open_precheck(text) is None
+
+
+@pytest.fixture
+def vorch(db, config, fake_backend, tree, monkeypatch):
+    """Like `orch`, but the whole home is allowed, as for a user who let IO look there."""
+    monkeypatch.setattr("pathlib.Path.home", classmethod(lambda cls: tree))
+    config.files = FilesConfig(enabled=True, allowlist_roots=[str(tree)])
+    (tree / "Documents" / "a.txt").write_text("hello")
+    return Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+
+
+@requires_db
+def test_voice_open_one_folder_names_the_path_and_returns_a_gallery(db, vorch, tree, fake_backend):
+    fake_backend.set_intent("query")                   # the router would get this wrong
+    res = _handle(vorch, db, "Hey IO, pull up my Documents folder")
+    assert res.intent_kind == "gallery" and res.cards[0].type == "gallery"
+    assert str(tree / "Documents") in res.message
+    assert "route" not in fake_backend.calls and "split_message" not in fake_backend.calls
+
+
+@requires_db
+def test_voice_open_many_asks_then_the_second_one_opens_it(db, vorch, tree, fake_backend):
+    fake_backend.set_intent("query")
+    res = _handle(vorch, db, "open the Clients folder")
+    assert res.ask is not None and len(res.ask.candidates) == 2        # the kept-open question
+    assert "1." in res.message and "2." in res.message
+    out = vorch.handle("the second one", ask=res.ask)
+    assert out.intent_kind == "gallery" and str(tree / "Work/Clients") in out.message
+    assert "route" not in fake_backend.calls
+
+
+@requires_db
+@pytest.mark.parametrize("reply", ["two", "2", "number two", "the one in Work"])
+def test_numbered_answers_by_voice(db, vorch, tree, reply):
+    res = _handle(vorch, db, "pull up the Clients folder")
+    out = vorch.handle(reply, ask=res.ask)
+    assert out.intent_kind == "gallery" and str(tree / "Work/Clients") in out.message
+
+
+@requires_db
+def test_voice_open_none_offers_closest(db, vorch, tree):
+    res = vorch._file_open(db, open_precheck("pull up my Documnts folder"))
+    assert "Documents" in res.message and res.intent_kind == "unknown" and res.miss
+
+
+@pytest.mark.parametrize("phrase", ["the client's folder", "my clients’ folder", "Clients"])
+def test_possessives_from_speech_to_text(phrase):
+    assert parse_folder_phrase(phrase) == ["client"]

@@ -34,7 +34,7 @@ function make(opts = {{}}) {{
     input, createMic: mkMic, clock: () => now,
     submit: (t) => submitted.push(t),
     onState: (s) => states.push(s),
-    silenceMs: 2500, noSpeechMs: 8000, ...opts,
+    silenceMs: 2500, noSpeechMs: 8000, autoSend: false, ...opts,
   }});
 }}
 """
@@ -140,6 +140,7 @@ def test_silence_stops_only_after_speech():
 
 def test_no_speech_for_a_long_while_stops_with_notice():
     got = run("""
+      micLevel = 0.03;                     // a live mic, just nobody talking
       const v = make(); await v.start();
       for (now = 0; now <= 9000; now += 100) await v.tick();
       console.log(JSON.stringify({ st: v.state, last: states[states.length - 1], val: input.value }));
@@ -171,3 +172,145 @@ def test_batch_mode_shows_listening_placeholder_then_fills_after_stop():
       console.log(JSON.stringify({ ph, live, after: input.value, ph2: input.placeholder }));
     """)
     assert got == {"ph": "Listening…", "live": "", "after": "batch words", "ph2": "Ask IO anything"}
+
+
+def test_wake_recording_sends_itself_after_the_silence_stop_but_a_manual_one_does_not():
+    got = run("""
+      micFinal = "pull up my work folder";
+      const w = make(); await w.start({ autoSend: true });
+      micText("pull up my work folder"); micLevel = 0.5; await w.tick();
+      micLevel = 0; now += 2600; await w.tick();
+      const a = [...submitted];
+      submitted.length = 0; input.value = "";
+      const m = make(); await m.start();
+      micText("hello"); micLevel = 0.5; await m.tick();
+      micLevel = 0; now += 2600; await m.tick();
+      console.log(JSON.stringify({ a, b: submitted }));
+    """)
+    assert got == {"a": ["pull up my work folder"], "b": []}
+
+
+def test_silence_after_speech_sends_by_itself_when_auto_send_is_on():
+    got = run("""
+      micFinal = "buy milk";
+      const v = make({ autoSend: true }); await v.start();
+      micLevel = 0.5; for (; now <= 1000; now += 100) await v.tick();
+      micText("buy milk"); micLevel = 0;
+      for (; now <= 6000; now += 100) await v.tick();
+      console.log(JSON.stringify({ sub: submitted, st: v.state, last: states[states.length - 1].state }));
+    """)
+    assert got == {"sub": ["buy milk"], "st": "idle", "last": "sent"}
+
+
+def test_manual_stop_is_an_override_and_never_sends():
+    got = run("""
+      micFinal = "buy milk";
+      const v = make({ autoSend: true }); await v.start(); micText("buy milk");
+      await v.stop();
+      micLevel = 0; for (; now <= 9000; now += 100) await v.tick();
+      console.log(JSON.stringify({ sub: submitted, val: input.value }));
+    """)
+    assert got == {"sub": [], "val": "buy milk"}
+
+
+def test_nothing_heard_never_sends_even_with_auto_send():
+    got = run("""
+      const v = make({ autoSend: true }); await v.start();
+      for (now = 0; now <= 9000; now += 100) await v.tick();
+      console.log(JSON.stringify({ sub: submitted }));
+    """)
+    assert got["sub"] == []
+
+
+def test_states_say_listening_then_hearing_then_processing():
+    got = run("""
+      micFinal = "hi";
+      const v = make({ autoSend: true }); await v.start();
+      const a = states[states.length - 1];
+      micLevel = 0.5; await v.tick(); const b = states[states.length - 1];
+      micLevel = 0; for (now = 100; now <= 4000; now += 100) await v.tick();
+      console.log(JSON.stringify({ a: [a.state, a.hearing], b: [b.state, b.hearing],
+        seq: states.map((s) => s.state).filter((x, i, arr) => x !== arr[i - 1]) }));
+    """)
+    assert got["a"] == ["recording", False] and got["b"] == ["recording", True]
+    assert got["seq"] == ["starting", "recording", "transcribing", "idle", "sent"]
+
+
+def test_repeated_identical_partials_do_not_hold_the_silence_open():
+    got = run("""
+      micFinal = "hello there";
+      const v = make({ autoSend: true }); await v.start();
+      micLevel = 0.5; for (; now <= 1000; now += 100) await v.tick();
+      micLevel = 0;
+      for (; now <= 6000; now += 100) { micText("hello there"); await v.tick(); }   // the server re-polls the pause
+      console.log(JSON.stringify({ sub: submitted }));
+    """)
+    assert got["sub"] == ["hello there"]
+
+
+def test_a_dead_mic_says_so_instead_of_didnt_catch_anything():
+    got = run("""
+      const v = make({ autoSend: true }); await v.start();
+      for (now = 0; now <= 9000; now += 100) await v.tick();
+      const last = states[states.length - 1];
+      console.log(JSON.stringify({ n: last.notice, code: last.failure && last.failure.code, sub: submitted }));
+    """)
+    assert got == {"n": "No audio from the microphone.", "code": "no_audio", "sub": []}
+
+
+def test_the_page_hears_about_a_start_at_once_and_the_steps_follow_the_audio():
+    got = run("""
+      const v = make(); const p = v.start();
+      const first = states[0].state;               // before the mic has opened
+      await p; micLevel = 0.4; await v.tick(); micText("hello");
+      const s = states[states.length - 1].steps;
+      console.log(JSON.stringify({ first, mic: s.mic, speech: s.speech, tr: s.transcript }));
+    """)
+    assert got == {"first": "starting", "mic": "ok", "speech": "ok", "tr": "ok"}
+
+
+def test_an_empty_result_from_a_working_mic_blames_transcription():
+    got = run("""
+      micFinal = "";
+      const v = make(); await v.start();
+      micLevel = 0.5; for (; now <= 1500; now += 100) await v.tick();
+      await v.stop();
+      console.log(JSON.stringify(states[states.length - 1].failure));
+    """)
+    assert got["code"] == "empty" and "transcription returned nothing" in got["text"]
+
+
+def test_a_service_error_is_shown_with_its_reason():
+    got = run("""
+      const v = createVoiceInput({ input, clock: () => now, submit() {}, onState: (s) => states.push(s),
+        createMic: () => ({ start: async () => {}, stop: async () => ({ transcript: "", error: "model exploded" }), level: () => 0.4, streaming: true }),
+        silenceMs: 2500, noSpeechMs: 8000, autoSend: false });
+      await v.start(); for (; now <= 600; now += 100) await v.tick(); await v.stop();
+      console.log(JSON.stringify(states[states.length - 1].failure));
+    """)
+    assert got["text"] == "Transcription failed: model exploded"
+
+
+def test_a_second_start_while_the_mic_is_opening_is_ignored():
+    got = run("""
+      let opened = 0;
+      const slow = () => ({ start: () => new Promise((r) => setTimeout(() => { opened++; r(); }, 30)),
+        stop: async () => ({ transcript: "" }), level: () => 0, streaming: true });
+      const v = createVoiceInput({ input, clock: () => now, submit() {}, onState() {}, createMic: slow });
+      const a = v.start(), b = v.start();
+      console.log(JSON.stringify({ a: await a, b: await b, opened }));
+    """)
+    assert got == {"a": True, "b": False, "opened": 1}
+
+
+def test_after_a_failure_the_strip_marks_the_step_that_failed():
+    got = run("""
+      const v = make(); await v.start();
+      for (now = 0; now <= 9000; now += 100) await v.tick();      // dead mic
+      const dead = states[states.length - 1].steps;
+      micFinal = ""; micLevel = 0.5;
+      const v2 = make(); await v2.start(); for (let i = 0; i < 15; i++) { now += 100; await v2.tick(); } await v2.stop();
+      const empty = states[states.length - 1].steps;
+      console.log(JSON.stringify({ dead: [dead.mic, dead.transcribing], empty: [empty.mic, empty.speech, empty.transcribing] }));
+    """)
+    assert got == {"dead": ["fail", "wait"], "empty": ["ok", "ok", "fail"]}

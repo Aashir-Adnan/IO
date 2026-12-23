@@ -110,6 +110,8 @@ def test_not_connected_says_how_to_fix_it(config, fake_backend, db):
                           ("not_set_up", "config.local.toml")]:
         r = ask(orch(config, fake_backend, db, FakeConnector(reason=reason)), "any email from Sana?")
         assert words in r.message and r.intent_kind == "error"
+        assert [c.type for c in r.cards] == ["connect"] and r.cards[0].feature == "gmail"
+        assert r.cards[0].state == reason
 
 
 def test_gmail_errors_surface(config, fake_backend, db):

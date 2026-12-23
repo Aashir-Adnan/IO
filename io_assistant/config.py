@@ -42,6 +42,17 @@ class ResolverConfig(BaseModel):
     vector_similarity_threshold: float
     confidence_gate_threshold: float
 
+class QueryConfig(BaseModel):
+    # Recall is by confidence, not by count: every memory whose match is at
+    # least this strong is recalled (cosine similarity, 0-1, of the question
+    # to the memory). Structured matches and overdue tasks are always kept.
+    # Measured with nomic-embed-text: relevant rows sit at 0.33-0.80 (median
+    # 0.51), unrelated ones at 0.21-0.61 (median 0.36, p95 0.44).
+    min_score: float = 0.45
+    # Share of agent.num_ctx (x ~3 chars/token) the recalled rows may take in
+    # the phrasing prompt; a safety ceiling only, applied after the threshold.
+    ctx_fraction: float = 0.5
+
 class ServiceConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8765
@@ -69,7 +80,11 @@ class VoiceConfig(BaseModel):
     kokoro_dir: str = "~/.local/share/io/kokoro"
     # Voice input stops by itself after this many seconds of quiet once you have
     # spoken (the text waits in the ask box for you to send). 0 = never.
-    silence_stop_s: float = 2.5
+    silence_stop_s: float = 1.2
+    # Hands-free: that silence also sends what you said. Stop/Send/Cancel stay as overrides.
+    auto_send: bool = True
+    # Spectral-gate noise suppression on the speech-to-text audio (numpy, no model).
+    denoise: bool = True
 
     @field_validator("kokoro_voice", mode="before")
     @classmethod
@@ -98,7 +113,7 @@ class VoiceConfig(BaseModel):
     #                    rules/local-first.md). Falls back to "whisper" if unset.
     stt_provider: Literal["whisper", "whisper-stream", "soniox"] = "whisper"
     soniox_model: str = "stt-rt-v5"
-    whisper_stream_model: str = "large-v3-turbo"
+    whisper_stream_model: str = "small"
 
     @property
     def soniox_api_key(self) -> str | None:
@@ -176,6 +191,20 @@ class FacesConfig(BaseModel):
     threads: int = 0                   # 0 = (physical cores - 2), at least 1
 
 
+class WakeConfig(BaseModel):
+    """The "Hey IO" wake word: a small local detector that listens only while IO
+    is running (see .claude/knowledge/wake-word.md, rules/local-first.md case 14).
+    The on/off switch the user flips lives in ui.json; ``enabled`` here is the
+    install-wide master (False = never opens the microphone)."""
+    enabled: bool = True
+    threshold: float = 0.5             # loose trigger; the confirm step does the rest
+    confirm: bool = True               # Whisper tiny.en checks the last ~2 s on a trigger
+    models_dir: str = "~/.local/share/io/models/wake"
+    silence_ms: int = 2500             # a wake command auto-sends after this much quiet
+    idle_unload_s: int = 300           # free the confirm model after this long unused
+    threads: int = 2                   # cpu threads for the confirm model (bursts only)
+
+
 class WebConfig(BaseModel):
     # Opt-in web-backed answers. Default engine is a self-hosted SearXNG in
     # IO's own Docker stack (localhost). A cloud provider is a deliberate
@@ -197,6 +226,9 @@ class UpdatesConfig(BaseModel):
     remote: str = "origin"
     branch: str = ""          # "" = the branch currently checked out
     interval_h: float = 6.0
+    # Checkouts only: at launch, fast-forward a clean `main` (never anything
+    # else) before the window opens. See updates/auto.py.
+    auto_apply: bool = True
     repo_dir: str = ""        # "" = auto (source checkout, else CWD)
     # Installed builds (install.json present) check this release manifest
     # instead of git; "" = the URL the installer recorded in install.json.
@@ -288,6 +320,7 @@ class Config(BaseModel):
     embedding_dim: int
     backend: BackendConfig
     resolver: ResolverConfig
+    query: QueryConfig = QueryConfig()
     service: ServiceConfig = ServiceConfig()
     voice: VoiceConfig = VoiceConfig()
     capture: CaptureConfig = CaptureConfig()
@@ -301,6 +334,7 @@ class Config(BaseModel):
     importer: ImporterConfig = ImporterConfig()
     coding: CodingConfig = CodingConfig()
     faces: FacesConfig = FacesConfig()
+    wake: WakeConfig = WakeConfig()
     context: ContextConfig = ContextConfig()
 
     @property
