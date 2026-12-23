@@ -27,9 +27,17 @@ _WIDGET_HEADERS = ["From", "Subject", "Date", "List-Unsubscribe", "List-Id",
 class MailUnavailable(Exception):
     """reason: not_set_up | not_connected | reconnect"""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, why: str | None = None):
         super().__init__(reason)
         self.reason = reason
+        self.why = why          # for reason "reconnect": scope | expired
+
+
+def is_auth_failure(e: Exception) -> bool:
+    """Google refused the stored refresh token (revoked, or a Testing-mode
+    consent screen's 7-day expiry): only signing in again fixes it."""
+    s = f"{type(e).__name__} {e}".lower()
+    return "invalid_grant" in s or "refresherror" in s or "invalid credentials" in s
 
 
 def _sender(raw: str) -> str:
@@ -46,6 +54,7 @@ class GmailConnector:
         self._thread: threading.Thread | None = None
         self.connecting = False
         self.error: str | None = None
+        self.expired = False                 # Google refused the token (see note_failure)
 
     @property
     def _a(self):
@@ -60,13 +69,35 @@ class GmailConnector:
         return list(g) if g is not None else [READONLY_SCOPE]   # pre-tracking token
 
     def _connected(self) -> bool:
-        if self._creds is None:
-            self._creds = self._a.load(self._cfg.client_id, self._cfg.client_secret,
-                                       scopes=self._granted(), account=GMAIL_ACCOUNT)
+        # re-read the keychain each time: a token removed elsewhere must not look connected
+        self._creds = self._a.load(self._cfg.client_id, self._cfg.client_secret,
+                                   scopes=self._granted(), account=GMAIL_ACCOUNT)
         return self._creds is not None
 
+    def note_failure(self, e: Exception) -> bool:
+        """Record a failed Gmail call; True if it means the token must be replaced."""
+        if is_auth_failure(e):
+            self.expired = True
+        return self.expired
+
+    def state(self) -> tuple[str, str | None]:
+        """The one answer Settings, the widget and chat all use:
+        (not_set_up | not_connected | reconnect | connected, why)."""
+        if not self.configured:
+            return "not_set_up", None
+        return self._token_state()
+
+    def _token_state(self) -> tuple[str, str | None]:
+        if not self._connected():
+            return "not_connected", None
+        if MODIFY_SCOPE not in self._granted():
+            return "reconnect", "scope"
+        if self.expired:
+            return "reconnect", "expired"
+        return "connected", None
+
     def needs_reconsent(self) -> bool:
-        return self._connected() and MODIFY_SCOPE not in self._granted()
+        return self._token_state()[0] == "reconnect"
 
     @property
     def configured(self) -> bool:
@@ -74,10 +105,11 @@ class GmailConnector:
         return bool(self._cfg.client_id and self._cfg.client_secret)
 
     def status(self) -> dict:
-        connected = self._connected()
-        return {"connected": connected, "connecting": self.connecting,
+        state, why = self.state()
+        tstate = self._token_state()[0]          # a token can exist without a configured client
+        return {"connected": tstate != "not_connected", "connecting": self.connecting,
                 "error": self.error, "configured": self.configured,
-                "needs_reconsent": connected and MODIFY_SCOPE not in self._granted()}
+                "state": state, "reason": why, "needs_reconsent": tstate == "reconnect"}
 
     def connect(self) -> dict:
         """Browser consent in the background; poll status()."""
@@ -87,6 +119,7 @@ class GmailConnector:
 
         def run():
             try:
+                self.expired = False
                 self._creds = self._a.sign_in(self._cfg.client_id, self._cfg.client_secret,
                                               scopes=GMAIL_SCOPES, account=GMAIL_ACCOUNT)
                 if MODIFY_SCOPE not in self._granted():
@@ -103,16 +136,13 @@ class GmailConnector:
 
     def disconnect(self) -> None:
         self._a.clear(account=GMAIL_ACCOUNT)
-        self._creds, self.error = None, None
+        self._creds, self.error, self.expired = None, None, False
 
     def client(self):
         """A GmailClient for chat, or MailUnavailable(reason)."""
-        if not self.configured:
-            raise MailUnavailable("not_set_up")
-        if not self._connected():
-            raise MailUnavailable("not_connected")
-        if MODIFY_SCOPE not in self._granted():
-            raise MailUnavailable("reconnect")
+        state, why = self.state()
+        if state != "connected":
+            raise MailUnavailable(state, why)
         from io_assistant.mail.client import GmailClient
 
         return GmailClient(self._service())
@@ -149,5 +179,6 @@ class GmailConnector:
             return {"connected": True, "items": items, "error": None,
                     "needs_reconsent": self.needs_reconsent()}
         except Exception as e:  # noqa: BLE001 — quota, revoked token, network
+            self.note_failure(e)
             return {"connected": True, "items": [], "error": str(e) or type(e).__name__,
                     "needs_reconsent": self.needs_reconsent()}

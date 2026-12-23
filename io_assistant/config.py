@@ -42,6 +42,17 @@ class ResolverConfig(BaseModel):
     vector_similarity_threshold: float
     confidence_gate_threshold: float
 
+class QueryConfig(BaseModel):
+    # Recall is by confidence, not by count: every memory whose match is at
+    # least this strong is recalled (cosine similarity, 0-1, of the question
+    # to the memory). Structured matches and overdue tasks are always kept.
+    # Measured with nomic-embed-text: relevant rows sit at 0.33-0.80 (median
+    # 0.51), unrelated ones at 0.21-0.61 (median 0.36, p95 0.44).
+    min_score: float = 0.45
+    # Share of agent.num_ctx (x ~3 chars/token) the recalled rows may take in
+    # the phrasing prompt; a safety ceiling only, applied after the threshold.
+    ctx_fraction: float = 0.5
+
 class ServiceConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8765
@@ -69,7 +80,11 @@ class VoiceConfig(BaseModel):
     kokoro_dir: str = "~/.local/share/io/kokoro"
     # Voice input stops by itself after this many seconds of quiet once you have
     # spoken (the text waits in the ask box for you to send). 0 = never.
-    silence_stop_s: float = 2.5
+    silence_stop_s: float = 1.2
+    # Hands-free: that silence also sends what you said. Stop/Send/Cancel stay as overrides.
+    auto_send: bool = True
+    # Spectral-gate noise suppression on the speech-to-text audio (numpy, no model).
+    denoise: bool = True
 
     @field_validator("kokoro_voice", mode="before")
     @classmethod
@@ -98,7 +113,7 @@ class VoiceConfig(BaseModel):
     #                    rules/local-first.md). Falls back to "whisper" if unset.
     stt_provider: Literal["whisper", "whisper-stream", "soniox"] = "whisper"
     soniox_model: str = "stt-rt-v5"
-    whisper_stream_model: str = "large-v3-turbo"
+    whisper_stream_model: str = "small"
 
     @property
     def soniox_api_key(self) -> str | None:
@@ -211,6 +226,9 @@ class UpdatesConfig(BaseModel):
     remote: str = "origin"
     branch: str = ""          # "" = the branch currently checked out
     interval_h: float = 6.0
+    # Checkouts only: at launch, fast-forward a clean `main` (never anything
+    # else) before the window opens. See updates/auto.py.
+    auto_apply: bool = True
     repo_dir: str = ""        # "" = auto (source checkout, else CWD)
     # Installed builds (install.json present) check this release manifest
     # instead of git; "" = the URL the installer recorded in install.json.
@@ -302,6 +320,7 @@ class Config(BaseModel):
     embedding_dim: int
     backend: BackendConfig
     resolver: ResolverConfig
+    query: QueryConfig = QueryConfig()
     service: ServiceConfig = ServiceConfig()
     voice: VoiceConfig = VoiceConfig()
     capture: CaptureConfig = CaptureConfig()

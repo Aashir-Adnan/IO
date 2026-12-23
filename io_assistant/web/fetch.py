@@ -10,6 +10,8 @@ from html.parser import HTMLParser
 
 import httpx
 
+from io_assistant import cancel
+
 __all__ = ["PageText", "fetch_and_extract", "extract_text", "WebFetchError"]
 
 _TIMEOUT = httpx.Timeout(8.0, connect=3.0)
@@ -84,8 +86,10 @@ def extract_text(html: str) -> tuple[str, str]:
 def fetch_and_extract(url: str, *, max_bytes: int = 400_000,
                       max_chars: int = 4_000) -> PageText:
     headers = {"User-Agent": "Mozilla/5.0 (compatible; IO/1.0; local assistant)"}
+    cancel.check()
     try:
-        with httpx.Client(timeout=_TIMEOUT, follow_redirects=True, headers=headers) as client:
+        with httpx.Client(timeout=_TIMEOUT, follow_redirects=True, headers=headers) as client, \
+                cancel.on_cancel(lambda: cancel.abort_httpx(client)):
             with client.stream("GET", url) as resp:
                 resp.raise_for_status()
                 ctype = resp.headers.get("content-type", "")
@@ -97,6 +101,7 @@ def fetch_and_extract(url: str, *, max_bytes: int = 400_000,
                     if len(buf) >= max_bytes:
                         break
     except httpx.HTTPError as e:
+        cancel.check()
         raise WebFetchError(f"fetch failed: {e}") from e
 
     html = buf.decode("utf-8", errors="replace")

@@ -103,3 +103,13 @@ def test_apply_release_failure_keeps_io_running(config):
         r = c.post("/update/apply")
     assert r.status_code == 502 and "checksum" in r.json()["detail"]
     assert exited == []
+
+
+def test_update_notice_is_shown_once(config, tmp_path):
+    from io_assistant.updates.auto import NOTICE
+    (tmp_path / NOTICE).parent.mkdir()
+    (tmp_path / NOTICE).write_text('{"kind": "updated", "sha": "abc1234", "subjects": ["x"]}')
+    c, *_ = _client(config, UpdateStatus(), repo=tmp_path)
+    with c:
+        assert c.get("/update/notice").json()["sha"] == "abc1234"
+        assert c.get("/update/notice").json() == {}

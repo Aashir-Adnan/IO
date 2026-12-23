@@ -5,6 +5,8 @@ import time
 
 import httpx
 
+from io_assistant import cancel
+
 from io_assistant.config import Config
 
 log = logging.getLogger(__name__)
@@ -51,8 +53,9 @@ class Embedder:
         return self.embed([text])[0]
 
     def _embed_ollama(self, texts: list[str]) -> list[list[float]]:
+        cancel.check()
         try:
-            with httpx.Client(timeout=60) as client:
+            with httpx.Client(timeout=60) as client, cancel.on_cancel(lambda: cancel.abort_httpx(client)):
                 resp = client.post(
                     self._url,
                     json={
@@ -64,6 +67,7 @@ class Embedder:
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.HTTPError as e:
+            cancel.check()
             raise OllamaUnavailable(f"ollama embed failed: {e}") from e
         return self._check(data.get("embeddings") or [], texts)
 

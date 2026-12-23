@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 import io_assistant
+from io_assistant import cancel
 from io_assistant.agent.tools import TOOLS_BY_NAME, ToolError, validate_args
 from io_assistant.agent.write import WriteMixin, WriteOutcome
 from io_assistant.config import AgentConfig, FilesConfig
@@ -275,6 +276,7 @@ class FsTools(WriteMixin):
         rx = glob_regex(file_glob.lstrip("/")) if file_glob else None
         by_name = bool(file_glob) and "/" not in file_glob
         for d, dirs, files in os.walk(root):
+            cancel.check()
             dp = Path(d)
             dirs[:] = sorted(x for x in dirs if self._visible(dp / x))
             for f in sorted(files):
@@ -342,6 +344,7 @@ class FsTools(WriteMixin):
         cap = self._agent.max_matches
         hits: list[str] = []
         for fp in files:
+            cancel.check()
             text = self._text_of(fp)
             if text is None:
                 continue

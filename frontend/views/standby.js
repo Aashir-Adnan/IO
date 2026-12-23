@@ -3,6 +3,7 @@ import { personaState, voiceLevel } from "../motion.js";
 import { icon } from "../vendor/icons.js";
 import { createMic } from "../mic.js";
 import { createVoiceInput } from "../voiceinput.js";
+import { playLast, stopPlayback, paintBars } from "../voiceui.js";
 import { mountBoard } from "../widgets/board.js";
 import { mountAttach } from "../attach.js";
 
@@ -55,14 +56,23 @@ export function mount(root, ctx) {
         <form class="askbar">
           <button type="button" class="askbar-mic" aria-label="Voice input" title="Voice input">${icon("mic", { size: 18 })}</button>
           <textarea class="askbar-in" rows="1" placeholder="Ask IO anything" autocomplete="off"></textarea>
+          <button type="button" class="askbar-play" hidden aria-label="Hear what IO heard" title="Hear what IO heard (after noise suppression)">${icon("play", { size: 15 })}</button>
           <button type="button" class="askbar-act" data-act="widgets" aria-label="Edit widgets" title="Edit widgets">${icon("squaresFour", { size: 17 })}</button>
           <button type="button" class="askbar-cancel" aria-label="Cancel recording" title="Cancel — discard this recording">${icon("x", { size: 16 })}</button>
           <button type="submit" class="askbar-send" aria-label="Send">${icon("arrowUp", { size: 17 })}</button>
-          <div class="askbar-live" aria-hidden="true">
-            <span class="askbar-bars">${"<i></i>".repeat(6)}</span>
-            <span class="askbar-elapsed lbl">0:00</span>
+          <div class="askbar-live">
+            <span class="askbar-bars" aria-hidden="true">${"<i></i>".repeat(14)}</span>
+            <span class="askbar-state" role="status" aria-live="polite" data-s="listening">Listening…</span>
+            <span class="askbar-elapsed lbl" aria-hidden="true">0:00</span>
           </div>
         </form>
+        <div class="voice-steps" hidden role="status" aria-live="polite">
+          <span class="vstep" data-step="mic" data-st="wait">Microphone</span>
+          <span class="vstep" data-step="speech" data-st="wait">Speech</span>
+          <span class="vstep" data-step="transcribing" data-st="wait">Transcribing</span>
+          <span class="vstep" data-step="transcript" data-st="wait">Transcript</span>
+          <p class="voice-fail" hidden></p>
+        </div>
       </div>
     </section>`;
 
@@ -156,7 +166,10 @@ export function mount(root, ctx) {
   const stopIcon = icon("stop", { size: 16 });
   let noticeT = null;
   // "Hey IO": a wake word starts a recording that sends itself after the silence stop (wake.js)
-  const wk = ctx.wake.wireStandby({ start: () => voice.start({ autoSend: true }) });
+  const wk = ctx.wake.wireStandby({
+    start: () => voice.start({ autoSend: true }),
+    pending: () => onVoiceState({ state: "starting", steps: { mic: "wait", speech: "wait", transcribing: "wait", transcript: "wait", failure: null } }),
+  });
 
   const loop = async () => {
     if (!voice.recording) { raf = null; return; }
@@ -164,18 +177,51 @@ export function mount(root, ctx) {
     orb.setLevel(0.2 + lv * 0.8);
     voiceLevel(lv);                      // the status word's weight follows the voice
     elapsedEl.textContent = mmss(Math.floor(voice.elapsedMs / 1000));
+    hist.push(lv); if (hist.length > 14) hist.shift();
+    paintBars(bars, hist);               // the real level, not an animation: flat when no audio arrives
     await voice.tick();                  // silence auto-stop (deterministic, level-based)
     raf = voice.recording ? requestAnimationFrame(loop) : null;
   };
 
-  const onVoiceState = ({ state, notice, error }) => {
-    const rec = state === "recording", busy = state === "transcribing";
+  const stateEl = root.querySelector(".askbar-state");
+  const bars = [...root.querySelectorAll(".askbar-bars i")];
+  const hist = [];
+  const playBtn = root.querySelector(".askbar-play");
+  const stepsEl = root.querySelector(".voice-steps");
+  const failEl = root.querySelector(".voice-fail");
+  let stepsT = null;
+  const showSteps = (steps, failure, keep) => {
+    clearTimeout(stepsT);
+    stepsEl.hidden = false;
+    for (const k of ["mic", "speech", "transcribing", "transcript"]) {
+      stepsEl.querySelector(`[data-step="${k}"]`).dataset.st = steps[k];
+    }
+    failEl.hidden = !failure;
+    failEl.textContent = failure ? failure.text : "";
+    if (keep) stepsT = setTimeout(() => { stepsEl.hidden = true; }, keep);
+  };
+  const STATE_LABEL = { starting: "Starting microphone…", listening: "Listening…", hearing: "Hearing you", processing: "Processing…", sent: "Sent" };
+  const setStateLabel = (k) => { stateEl.dataset.s = k; stateEl.textContent = STATE_LABEL[k]; };
+
+  const onVoiceState = ({ state, hearing, notice, error, steps, failure, hasAudio }) => {
+    if (state === "starting") setStateLabel("starting");
+    else if (state === "recording") setStateLabel(hearing ? "hearing" : "listening");
+    else if (state === "transcribing") setStateLabel("processing");
+    else if (state === "sent") { setStateLabel("sent"); form.classList.add("sent"); }
+    const rec = state === "recording" || state === "starting", busy = state === "transcribing";
+    if (state === "starting") { stopPlayback(); hist.length = 0; paintBars(bars, hist); playBtn.hidden = true; }
+    if (steps && (rec || busy)) showSteps(steps, failure, 0);
+    else if (steps && state === "idle") { if (failure || notice) showSteps(steps, failure, 9000); else stepsEl.hidden = true; }
+    else if (state === "sent") stepsEl.hidden = true;
+    playBtn.hidden = !(state === "idle" && hasAudio && input.value.trim());
     form.classList.toggle("recording", rec);
     form.classList.toggle("transcribing", busy);
+    form.classList.toggle("sent", state === "sent");
     micBtn.disabled = busy;
     micBtn.innerHTML = rec ? stopIcon : micIcon;
     micBtn.setAttribute("aria-label", rec ? "Stop recording" : "Voice input");
-    micBtn.title = rec ? "Stop — keep the text so you can edit and send" : "Voice input";
+    playBtn.hidden = playBtn.hidden || rec || busy;
+    micBtn.title = rec ? "Stop — keep the text so you can edit it, then press Send" : "Voice input";
     if (rec) {
       freezePlaceholder();
       orb.setMode("listening"); personaState("listening");
@@ -204,7 +250,8 @@ export function mount(root, ctx) {
     createMic: ({ onText }) => createMic(ctx, { onText, preroll: wk.takePreroll() }),
     submit: (t) => { wk.voiceSubmit(); submit(t); },
     onState: onVoiceState,
-    silenceMs: Math.round((ctx.store.get().silenceStopS ?? 2.5) * 1000),
+    silenceMs: Math.round((ctx.store.get().silenceStopS ?? 1.2) * 1000),
+    autoSend: ctx.store.get().autoSend !== false,
   });
 
   micBtn.addEventListener("click", () => {
@@ -214,6 +261,10 @@ export function mount(root, ctx) {
     voice.start();
   });
   cancelBtn.addEventListener("click", () => { wk.ended(); voice.cancel(); });
+  playBtn.addEventListener("click", () => {
+    playBtn.disabled = true;
+    playLast("heard").catch(() => { playBtn.hidden = true; }).finally(() => { playBtn.disabled = false; });
+  });
 
   // ── data ──────────────────────────────────────────────────────────────
   let data = { greeting_name: "there", stats: {}, chips: [] };
@@ -253,7 +304,7 @@ export function mount(root, ctx) {
     attach.destroy();
     wk.destroy();
     if (raf) cancelAnimationFrame(raf);
-    clearTimeout(noticeT);
+    clearTimeout(noticeT); clearTimeout(stepsT); stopPlayback();
     if (voice.recording) { voice.cancel(); }
     board.destroy();
     orb.destroy();

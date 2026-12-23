@@ -6,15 +6,15 @@ import { mountAlerts } from "./alerts.js";
 // The premade widgets. `action` adds a small button to the card header.
 export const WIDGETS = {
   todo: {
-    title: "To-do", mount: mountTodo,
+    title: "To-do", icon: "listChecks", mount: mountTodo,
     action: {
       icon: "arrowSquareOut", title: "Open in a small window",
       run: () => { try { window.pywebview.api.open_tasks(); } catch { /* not in the desktop shell */ } },
     },
   },
-  weather: { title: "Weather", mount: mountWeather },
-  timezones: { title: "Time zones", mount: mountTimezones },
-  alerts: { title: "Important", mount: mountAlerts },
+  weather: { title: "Weather", icon: "cloudSun", mount: mountWeather },
+  timezones: { title: "Time zones", icon: "clock", mount: mountTimezones },
+  alerts: { title: "Important", icon: "warning", mount: mountAlerts },
 };
 
 export const TYPES = Object.keys(WIDGETS);

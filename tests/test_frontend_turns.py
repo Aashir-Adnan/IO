@@ -113,3 +113,16 @@ def test_error_line_is_short_and_calm(msg, calm):
     out = _run(f"return errorLine({json.dumps(msg)});")
     fallback = "Something went wrong on my side. Try that again in a moment."
     assert out == (msg if calm else fallback)
+
+
+def test_startup_resumes_the_services_active_chat_not_the_history_head():
+    # the history list hides an empty "New chat"; startup must ask the service
+    js = (f"import {{ Api }} from {json.dumps((FRONTEND / 'api.js').as_uri())};\n"
+          "const seen = [];\n"
+          "globalThis.fetch = async (u) => { seen.push(String(u)); "
+          "return { ok: true, json: async () => ({ conversation_id: 9, title: null }) }; };\n"
+          "const a = await Api('').activeConversation();\n"
+          "console.log(JSON.stringify([a.conversation_id, seen[0].endsWith('/conversation/active')]));")
+    r = subprocess.run([node, "--input-type=module", "-e", js], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [9, True]

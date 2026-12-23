@@ -6,7 +6,7 @@ export function gmailMessage(s) {
   if (s.configured === false) {
     return {
       text: "Gmail isn't set up: add your Google OAuth desktop client ([sync] client_id and client_secret) to config.local.toml.",
-      canConnect: false, canDisconnect: false, busy: false,
+      canConnect: false, canDisconnect: false, busy: false, showGuide: true,
     };
   }
   if (s.connecting) {
@@ -14,6 +14,12 @@ export function gmailMessage(s) {
   }
   if (!s.connected) {
     return { text: `Gmail not connected.${err}`, canConnect: true, connectLabel: "Connect Gmail", canDisconnect: false, busy: false };
+  }
+  if (s.reason === "expired") {
+    return {
+      text: `Google ended IO's Gmail access (expired or revoked). Reconnect to read and send mail.${err}`,
+      canConnect: true, connectLabel: "Reconnect Gmail", canDisconnect: true, busy: false,
+    };
   }
   if (s.needs_reconsent) {
     return {

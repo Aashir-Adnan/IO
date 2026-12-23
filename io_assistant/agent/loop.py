@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from io_assistant import cancel
 from io_assistant.agent.fs import FsTools, HardStop, NeedAccess, WriteOutcome
 from io_assistant.agent.grants import TaskGrants
 from io_assistant.agent.tools import READ_TOOLS, TOOLS_BY_NAME, WRITE_TOOLS, ToolError, ToolSpec
@@ -235,7 +236,9 @@ class AgentLoop:
         status, answer = "budget", ""
         try:
             while True:
+                cancel.check()
                 while self._queue:
+                    cancel.check()
                     c = self._queue[0]
                     if len(self._steps) >= self._cfg.max_steps:
                         self._queue.pop(0)
@@ -259,6 +262,7 @@ class AgentLoop:
                         return self._result("paused", "")
                     self._queue.pop(0)
                     self._execute(c)
+                cancel.check()           # a stop during the last call still ends the turn
                 if self._scripted:
                     status, answer = "done", ""
                     break
@@ -294,12 +298,30 @@ class AgentLoop:
                     status, answer = "done", (turn.text or "").strip() or "(no answer)"
                     break
                 self._queue = list(turn.tool_calls)
+        except cancel.TurnCancelled:
+            self._stopped()
+            raise
         except Exception as e:  # backend down / unparseable: end cleanly
             status, answer = "failed", f"I couldn't finish that: {e}"
         if self._audit and self._run is not None:
             self._audit.finish(self._run, status=status, answer=answer,
                                grants=self.grants.as_list())
         return self._result(status, answer)
+
+    def _stopped(self) -> None:
+        """The user pressed Stop: drop what was queued or waiting for approval,
+        say what was already changed (it stays journalled and undoable), and
+        close the audit row as stopped."""
+        self._queue, self._pending = [], None
+        done = [o for o in self.outcomes
+                if o.ok and o.call.name in TOOLS_BY_NAME and TOOLS_BY_NAME[o.call.name].kind == "write"]
+        for o in done:
+            cancel.note((o.text.splitlines() or [""])[0])
+        if done and self._run is not None:
+            cancel.note(f"Undo it any time: `io agent-undo {self._run.id}`.")
+        if self._audit and self._run is not None:
+            self._audit.finish(self._run, status="stopped", answer="stopped by the user",
+                               grants=self.grants.as_list())
 
     def _result(self, status: str, answer: str) -> AgentResult:
         return AgentResult(status=status, answer=answer, steps=list(self._steps),

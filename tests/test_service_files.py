@@ -97,3 +97,33 @@ def test_text_endpoint_opens_odd_files_by_content_and_refuses_binary(client_file
     (d / "big.txt").write_text("x" * 5000)
     r = client_files.get("/files/text", params={"path": str(d / "big.txt"), "max_bytes": 1000})
     assert r.json()["truncated"] is True
+
+
+@requires_db
+def test_register_big_folder_still_adds_and_lists(client_files, config):
+    # a picked folder over the per-registration cap must not 500: the root is
+    # added and listed, the first `cap` files are indexed.
+    config.files.max_files_per_registration = 2
+    for i in range(5):
+        (client_files.tmp / f"n{i}.md").write_text("x")
+    r = client_files.post("/files", json={"path": str(client_files.tmp)})
+    assert r.status_code == 200, r.text
+    assert r.json()["discovered"] == 2
+    assert str(client_files.tmp) in [x["path"] for x in client_files.get("/files").json()["roots"]]
+
+
+@requires_db
+@pytest.mark.parametrize("make", ["dot", "trail", "unicode", "symlink", "excluded_name"])
+def test_picked_folder_variants_register(client_files, make):
+    t = client_files.tmp
+    d = {"dot": t / ".hidden dir", "trail": t / "plain", "unicode": t / "Fotos ünï 写真",
+         "symlink": t / "real", "excluded_name": t / ".venv"}[make]
+    d.mkdir()
+    (d / "a.md").write_text("x")
+    path = str(d) + ("/" if make == "trail" else "")
+    if make == "symlink":
+        (t / "link").symlink_to(d)
+        path = str(t / "link")
+    r = client_files.post("/files", json={"path": path})
+    assert r.status_code == 200, r.text
+    assert str(d) in [x["path"] for x in client_files.get("/files").json()["roots"]]

@@ -18,6 +18,8 @@ export function Api(base = "") {
 
   return {
     async health() { return j(await fetch(`${b}/health`)); },
+    // Stop the running turn (safe to call twice or after it finished)
+    async stop() { return j(await fetch(`${b}/stop`, { method: "POST" })); },
     async voiceHealth() {
       try { return j(await fetch(`${b}/voice/health`)); }
       catch (e) { return { whisper: false, tts: false, voice: "?", reason: String(e) }; }
@@ -47,6 +49,7 @@ export function Api(base = "") {
       if (before) q.set("before", before);
       return j(await fetch(`${b}/conversation?${q}`));
     },
+    async activeConversation() { return j(await fetch(`${b}/conversation/active`)); },
     async conversations() { return j(await fetch(`${b}/conversations`)); },
     async newConversation() { return j(await fetch(`${b}/conversation`, { method: "POST" })); },
     async entity(etype, id) { return j(await fetch(`${b}/entity/${etype}/${id}`)); },
@@ -193,6 +196,7 @@ export function Api(base = "") {
     async importResume(id) { return j(await fetch(`${b}/import/${id}/resume`, { method: "POST" })); },
     async importUndo(id) { return j(await fetch(`${b}/import/${id}/undo`, { method: "POST" })); },
     async update(refresh = false) { return j(await fetch(`${b}/update${refresh ? "?refresh=1" : ""}`)); },
+    async updateNotice() { return j(await fetch(`${b}/update/notice`)); },
     async applyUpdate() { return j(await fetch(`${b}/update/apply`, { method: "POST" })); },
 
     // People (offline face library)

@@ -1,7 +1,8 @@
+import json
 import datetime as dt
 import types
 
-from io_assistant.query.respond import Responder, rows_to_json, section_for
+from io_assistant.query.respond import fit_rows, Responder, rows_to_json, section_for
 from io_assistant.query.rank import RankedRow
 
 NOW = dt.datetime(2026, 9, 10, 12, 0, tzinfo=dt.timezone.utc)
@@ -132,3 +133,15 @@ def test_rows_to_json_omits_section_for_status_less_records():
     )
     d = rows_to_json([row], NOW)[0]
     assert "section" not in d
+
+
+def test_fit_rows_bounds_the_prompt_in_ranked_order():
+    rows = [RankedRow(types.SimpleNamespace(title=f"movie {i} " + "x" * 100, kind="note",
+                      domain="media", status=None, occurred_at=None, due_at=None,
+                      created_at=None, name=None, date=None),
+                      "record", "semantic", 1.0 - i / 1000) for i in range(500)]
+    kept = fit_rows(rows, NOW, 5000)
+    assert 0 < len(kept) < 500
+    assert kept == rows[:len(kept)]                      # best first, a prefix
+    assert len(json.dumps(rows_to_json(kept, NOW), default=str)) <= 5000
+    assert fit_rows(rows[:3], NOW, 5000) == rows[:3]     # small sets pass whole

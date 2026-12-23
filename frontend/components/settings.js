@@ -1,6 +1,6 @@
 import { icon } from "../vendor/icons.js";
-import { panelIn, panelOut } from "../motion.js";
-import { mountFolders } from "../views/library.js";
+import { panelIn, panelOut, fadeScrim } from "../motion.js";
+import { CATEGORIES, toggle, rowDot } from "../settingsmap.js";
 import { updateMessage } from "../updates.js";
 import { syncMessage } from "../sync.js";
 import { mountPair } from "./pair.js";
@@ -8,17 +8,19 @@ import { gmailMessage } from "../gmail.js";
 import { driveMessage, DRIVE_STEPS } from "../drive.js";
 import { mountImport } from "./importer.js";
 import { mountVoiceStudio } from "./voicestudio.js";
+import { mountVoiceTest } from "./voicetest.js";
 import { mountWakeSettings } from "../wake.js";
 
 function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function mountAccount(box, ctx) {
+function mountAccount(box, ctx, report = () => {}) {
   let timer = null;
   const load = () => ctx.api.sync().then(paint).catch(() => paint(null));
   const paint = (s) => {
     const m = syncMessage(s);
+    report(m);
     box.innerHTML = `
       ${m.where ? `<p class="settings-note">${esc(m.where)}</p>` : ""}
       <p class="settings-note upd-msg">${esc(m.text)}</p>
@@ -45,17 +47,21 @@ function mountAccount(box, ctx) {
   load();
 }
 
-function mountGmail(box, ctx) {
+function mountGmail(box, ctx, report = () => {}) {
   let timer = null;
   const load = () => ctx.api.gmail().then(paint).catch(() => paint(null));
   const paint = (s) => {
     const m = gmailMessage(s);
+    report(m);
     box.innerHTML = `
       <p class="settings-note upd-msg">${esc(m.text)}</p>
       <div class="upd-actions">
         ${m.canConnect ? `<button type="button" class="upd-btn primary" data-act="connect">${esc(m.connectLabel)}</button>` : ""}
         ${m.canDisconnect ? '<button type="button" class="upd-btn" data-act="disconnect">Disconnect Gmail</button>' : ""}
-      </div>`;
+      </div>
+      ${m.showGuide ? `<details class="drive-guide" open><summary>One-time setup (5 steps, free; the same client also serves Drive)</summary>
+        <ol class="drive-steps">${DRIVE_STEPS.map((x, i) => `<li><span class="drive-n">${i + 1}</span>
+          <div><b>${esc(x.title)}</b><span>${esc(x.body)}</span></div></li>`).join("")}</ol></details>` : ""}`;
     const on = (act, fn) => {
       const b = box.querySelector(`[data-act="${act}"]`);
       if (b) b.onclick = async () => {
@@ -72,11 +78,12 @@ function mountGmail(box, ctx) {
   load();
 }
 
-function mountDrive(box, ctx) {
+function mountDrive(box, ctx, report = () => {}) {
   let timer = null;
   const load = () => ctx.api.drive().then(paint).catch(() => paint(null));
   const paint = (s) => {
     const m = driveMessage(s);
+    report(m);
     box.innerHTML = `
       <div class="drive-head"><span class="drive-dot drive-${m.state}" aria-hidden="true"></span>
         <span class="drive-title">Google Drive files</span></div>
@@ -104,9 +111,10 @@ function mountDrive(box, ctx) {
   load();
 }
 
-function mountUpdates(box, ctx) {
+function mountUpdates(box, ctx, report = () => {}) {
   const paint = (u, note = "") => {
     const m = updateMessage(u);
+    report(m);
     const where = u && u.branch ? `${esc(u.branch)} @ ${esc(u.sha)} · ` : "";
     const when = u && u.checked_at ? new Date(u.checked_at * 1000).toLocaleString() : "not yet";
     const subjects = ((u && u.subjects) || []).map((s) => `<li>${esc(s)}</li>`).join("");
@@ -144,6 +152,19 @@ function mountUpdates(box, ctx) {
     }
   };
   ctx.api.update().then((u) => { ctx.setUpdate(u); paint(u); }).catch(() => paint(null));
+}
+
+// "Keep IO up to date automatically" (updates.auto_apply): applies at the next launch.
+function mountAutoUpdate(box, ctx) {
+  ctx.api.settingsConfig().then((b) => {
+    const f = b.fields.find((x) => x.key === "updates.auto_apply");
+    if (!f) return;
+    box.innerHTML = `<label class="cfg-row"><span class="cfg-l">${esc(f.label)}<small>${esc(f.help)}</small></span>
+      <input type="checkbox" class="cfg-switch" ${f.value ? "checked" : ""} /></label>`;
+    box.querySelector("input").onchange = (e) => {
+      ctx.api.saveSettingsConfig({ "updates.auto_apply": e.target.checked }).catch(() => { e.target.checked = !e.target.checked; });
+    };
+  }).catch(() => {});
 }
 
 // IO configuration: whitelisted config options (server-checked), saved to
@@ -195,132 +216,155 @@ function mountConfig(box, ctx) {
     .catch(() => { box.innerHTML = '<p class="settings-note">Couldn\'t load the configuration.</p>'; });
 }
 
-// Account panel (bottom-left button): settings + IO configuration.
+// Settings: a short list of collapsed categories (settingsmap.js); one open at a
+// time. Heavy parts mount the first time their category opens (the pairing QR
+// only exists while Phone is open); the status sources (sync, Gmail, Drive,
+// updates) load up front so a closed row can show its dot.
 export function Settings(el, scrim, ctx) {
-  let unpair = null;                  // hides a showing pairing QR on close
-  let tab = "settings";
-  let pendingFile = null;   // an export dropped into chat, handed to the Import tab
+  let unpair = null;                  // hides a showing pairing QR when Phone closes
+  let openId = null;
+  let pendingFile = null;   // an export dropped into chat, handed to Import
+  let mounted = new Set();
+  let dots = {};            // category id -> { source: status message }
+  const report = (id, src) => (m) => {
+    (dots[id] ||= {})[src] = m;
+    const d = el.querySelector(`[data-cat="${id}"] .set-dot`);
+    if (d) d.dataset.s = rowDot(Object.values(dots[id]));
+  };
+
+  const content = {
+    account: () => `
+      <div class="settings-account"></div>
+      <div class="set-sub">Gmail</div><div class="settings-gmail"></div>
+      <div class="settings-drive"></div>`,
+    voice: (s) => `
+      <label class="settings-row"><span>Speak replies aloud</span>
+        <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} /></label>
+      ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Speech input isn't ready.")}</p>`}
+      <div class="settings-voice-test"></div>
+      <div class="settings-voice-studio"></div>
+      <div class="set-sub">Hey IO</div><div class="settings-wake"></div>`,
+    import: () => '<div class="settings-import"></div>',
+    phone: () => '<div class="settings-pair"></div>',
+    updates: () => '<div class="settings-autoupdate"></div><div class="settings-updates"></div>',
+    advanced: () => '<div class="settings-config"></div>',
+  };
+  // Mounted on first open (cheap to open, no work for rows nobody looks at).
+  const lazy = {
+    voice: (b) => {
+      b.querySelector("#set-speak").onchange = (e) => {
+        ctx.store.set({ autoSpeak: e.target.checked ? "always" : "never" });
+      };
+      mountVoiceStudio(b.querySelector(".settings-voice-studio"), ctx);
+      mountVoiceTest(b.querySelector(".settings-voice-test"), ctx);
+      mountWakeSettings(b.querySelector(".settings-wake"), ctx);
+    },
+    import: (b) => { mountImport(b.querySelector(".settings-import"), ctx, { file: pendingFile }); pendingFile = null; },
+    advanced: (b) => mountConfig(b.querySelector(".settings-config"), ctx),
+  };
+
+  function setOpen(id) {
+    const prev = openId;
+    openId = id;
+    if (prev === "phone" && id !== "phone" && unpair) { unpair(); unpair = null; }
+    el.querySelectorAll(".set-cat").forEach((c) => {
+      const on = c.dataset.cat === id;
+      c.classList.toggle("open", on);
+      c.querySelector(".set-row").setAttribute("aria-expanded", on);
+      c.querySelector(".set-collapse").inert = !on;
+    });
+    if (!id) return;
+    const b = el.querySelector(`[data-cat="${id}"] .set-content`);
+    if (id === "phone" && !unpair) unpair = mountPair(b.querySelector(".settings-pair"), ctx);
+    if (lazy[id] && !mounted.has(id)) { mounted.add(id); lazy[id](b); }
+  }
+
   function render() {
     const s = ctx.store.get();
+    mounted = new Set();
+    dots = {};
     el.innerHTML = `
       <header class="settings-head">
-        <h2>Account</h2>
+        <h2>Settings</h2>
         <button class="settings-close" aria-label="Close">${icon("x", { size: 16 })}</button>
       </header>
-      <div class="acct-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="settings" class="${tab === "settings" ? "on" : ""}">Settings</button>
-        <button type="button" role="tab" data-tab="config" class="${tab === "config" ? "on" : ""}">IO configuration</button>
-        <button type="button" role="tab" data-tab="import" class="${tab === "import" ? "on" : ""}">Import</button>
-      </div>
-      <div class="settings-body settings-config" ${tab === "config" ? "" : "hidden"}></div>
-      <div class="settings-body settings-import" ${tab === "import" ? "" : "hidden"}></div>
-      <div class="settings-body" ${tab === "settings" ? "" : "hidden"}>
-        <section class="settings-sec">
-          <div class="settings-sec-h">Voice</div>
-          <label class="settings-row">
-            <span>Speak replies aloud</span>
-            <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
-          </label>
-          ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Speech input isn't ready.")}</p>`}
-          <div class="settings-voice-studio"></div>
-        </section>
-        <section class="settings-sec">
-          <div class="settings-sec-h">Hey IO</div>
-          <div class="settings-wake"></div>
-        </section>
-        <section class="settings-sec">
-          <div class="settings-sec-h">Account &amp; sync</div>
-          <div class="settings-account"></div>
-          <div class="settings-gmail"></div>
-          <div class="settings-drive"></div>
-        </section>
-        <section class="settings-sec" data-tour="pair">
-          <div class="settings-sec-h">Pair phone</div>
-          <div class="settings-pair"></div>
-        </section>
-        <section class="settings-sec">
-          <div class="settings-sec-h">Updates</div>
-          <div class="settings-updates"></div>
-        </section>
-        <section class="settings-sec">
-          <div class="settings-sec-h">Folders IO can read</div>
-          <div class="settings-folders"></div>
-        </section>
-        <section class="settings-sec">
-          <div class="settings-sec-h">Walkthrough</div>
-          <p class="settings-note">A short tour of what IO can do.</p>
-          <div class="upd-actions">
-            <button type="button" class="upd-btn" data-act="tour">Replay walkthrough</button>
-          </div>
-        </section>
+      <div class="settings-body set-list">
+        ${CATEGORIES.map((c) => `
+          <section class="set-cat" data-cat="${c.id}" ${c.id === "phone" ? 'data-tour="pair"' : ""}>
+            <button type="button" class="set-row" aria-expanded="false" aria-controls="set-p-${c.id}">
+              <span class="set-ico">${icon(c.icon, { size: 20 })}</span>
+              <span class="set-name">${esc(c.label)}</span>
+              <span class="set-dot" data-s="" aria-hidden="true"></span>
+              <span class="set-chev mo-chev">${icon("chevronRight", { size: 16 })}</span>
+            </button>
+            <div class="mo-collapse set-collapse" id="set-p-${c.id}" inert>
+              <div class="mo-collapse-in"><div class="set-content">${content[c.id](s)}</div></div>
+            </div>
+          </section>`).join("")}
+        <button type="button" class="set-row set-action" data-act="tour">
+          <span class="set-ico">${icon("play", { size: 20 })}</span>
+          <span class="set-name">Replay walkthrough</span>
+        </button>
       </div>`;
-
     el.querySelector(".settings-close").onclick = close;
-    el.querySelector("#set-speak").onchange = (e) => {
-      ctx.store.set({ autoSpeak: e.target.checked ? "always" : "never" });
-    };
-
-
     el.querySelector('[data-act="tour"]').onclick = () => {
       close();
       ctx.goto("standby");
       ctx.startTour && ctx.startTour();
     };
-    el.querySelectorAll("[data-tab]").forEach((b) => {
-      b.onclick = () => { tab = b.dataset.tab; render(); };
+    el.querySelectorAll(".set-cat .set-row").forEach((b) => {
+      b.onclick = () => setOpen(toggle(openId, b.closest(".set-cat").dataset.cat));
     });
-    if (tab === "config") mountConfig(el.querySelector(".settings-config"), ctx);
-    if (tab === "import") {
-      mountImport(el.querySelector(".settings-import"), ctx, { file: pendingFile });
-      pendingFile = null;
-    }
-    mountVoiceStudio(el.querySelector(".settings-voice-studio"), ctx);
-    mountWakeSettings(el.querySelector(".settings-wake"), ctx);
-    mountFolders(el.querySelector(".settings-folders"), ctx);
-    mountAccount(el.querySelector(".settings-account"), ctx);
-    mountGmail(el.querySelector(".settings-gmail"), ctx);
-    mountDrive(el.querySelector(".settings-drive"), ctx);
-    mountUpdates(el.querySelector(".settings-updates"), ctx);
-    unpair = mountPair(el.querySelector(".settings-pair"), ctx);
+    const q = (cls) => el.querySelector(cls);
+    mountAccount(q(".settings-account"), ctx, report("account", "sync"));
+    mountGmail(q(".settings-gmail"), ctx, report("account", "gmail"));
+    mountDrive(q(".settings-drive"), ctx, report("account", "drive"));
+    mountAutoUpdate(q(".settings-autoupdate"), ctx);
+    mountUpdates(q(".settings-updates"), ctx, report("updates", "update"));
+    if (!s.voiceOk) { const d = q('[data-cat="voice"] .set-dot'); if (d) d.dataset.s = "attn"; }
+    setOpen(openId);
   }
 
-  // Kinetic-type motion (motion.js): slides in, the heading cascades, the
-  // sections rise; closing slides it back out.
+  // Motion: shared helpers in motion.js (panel slide, scrim fade, row rise).
   let seq = 0;
-  function open() {
+  function open(section) {
     seq++;
     el.getAnimations().forEach((a) => a.cancel());
+    if (typeof section === "string") tab = "settings";    // "gmail" | "drive": the Account & sync block
     render();
     el.hidden = false;
     scrim.hidden = false;
     el.classList.add("in");
+    fadeScrim(scrim, true);
     panelIn(el);
+    if (typeof section === "string") el.querySelector(`.settings-${section}`)?.scrollIntoView({ block: "center" });
   }
   function close() {
     if (unpair) { unpair(); unpair = null; }
     const mine = ++seq;
-    scrim.hidden = true;
+    fadeScrim(scrim, false).then(() => { if (mine === seq) scrim.hidden = true; });
     panelOut(el).then(() => {
       if (mine !== seq) return;            // reopened meanwhile
       el.classList.remove("in");
       el.hidden = true;
+      openId = null;
     });
   }
-  function toggle() { el.hidden ? open() : close(); }
+  function toggleSheet() { el.hidden ? open() : close(); }
   // Open straight on Import, optionally with a file dropped elsewhere.
   function openImport(file = null) {
-    tab = "import";
     pendingFile = file;
-    open();
+    openId = "import";
+    if (el.hidden) open(); else { render(); }
   }
 
-  // Show a tab: opens the panel, or just switches tab if it's already open
-  // (the walkthrough steps through tabs without replaying the slide-in).
+  // Open a category ("settings" = the plain list). Opens the sheet if closed,
+  // otherwise just switches (the walkthrough steps through without re-sliding).
   function show(t) {
-    tab = t;
-    if (el.hidden) open(); else render();
+    openId = CATEGORIES.some((c) => c.id === t) ? t : null;
+    if (el.hidden) open(); else setOpen(openId);
   }
 
   scrim.addEventListener("click", close);
-  return { open, close, toggle, openImport, show };
+  return { open, close, toggle: toggleSheet, openImport, show };
 }

@@ -45,6 +45,8 @@ EDITABLE: tuple[Field, ...] = (
           "Searches through your own SearXNG; result pages are fetched directly."),
     Field("sync.enabled", "Memory sync", "bool", "Online", "Sync memory to your own Google Drive."),
     Field("updates.enabled", "Check for updates", "bool", "Online"),
+    Field("updates.auto_apply", "Keep IO up to date automatically", "bool", "Online",
+          "Checkout installs: updates main when IO opens, only if you have no local changes."),
     Field("voice.stt_provider", "Speech to text", "choice", "Voice",
           "soniox streams audio to Soniox and needs SONIOX_API_KEY.",
           ("whisper", "whisper-stream", "soniox")),

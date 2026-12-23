@@ -13,6 +13,7 @@
 import { icon } from "./vendor/icons.js";
 import { createMic } from "./mic.js";
 import { sendTurn } from "./views/conversation.js";
+import { paintBars } from "./voiceui.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const mb = (b) => Math.max(1, Math.round((b || 0) / 1e6));
@@ -42,7 +43,6 @@ export function createWake(ctx) {
   let ws = null, retry = 0, state = { state: "off" };
   const holds = new Map();               // reason -> count
   let introShown = false, followUp = null;
-  const chip = document.getElementById("wake-chip");
 
   // ── connection ────────────────────────────────────────────────────────
   function connect() {
@@ -96,29 +96,9 @@ export function createWake(ctx) {
   });
 
   // ── indicator + switch ────────────────────────────────────────────────
-  const LABEL = {
-    listening: ["Hey IO", "Listening for “Hey IO” on this computer. Click to turn off."],
-    paused: ["Hey IO", "Paused while IO is using the microphone or speaking."],
-    off: ["Hey IO off", "Hey IO is off. Click to turn it on."],
-    needs_download: ["Set up Hey IO", "Hey IO needs a one-time download. Click to set it up."],
-    unavailable: ["Hey IO off", ""],
-  };
-  function paint() {
-    if (!chip) return;
-    const st = state.state || "off";
-    let [text, title] = LABEL[st] || LABEL.off;
-    if (st === "downloading") {
-      const d = state.download || {};
-      text = d.total ? `Hey IO ${Math.round(100 * d.done / d.total)}%` : "Hey IO…";
-      title = "Downloading Hey IO’s speech check…";
-    }
-    if (st === "unavailable") title = `${state.reason || "No microphone"} — Hey IO stays off.`;
-    chip.hidden = false;
-    chip.dataset.state = st;
-    chip.title = title;
-    chip.setAttribute("aria-label", title);
-    chip.innerHTML = `<i class="wake-dot"></i><span>${esc(text)}</span>`;
-  }
+  // The state has no text of its own: it rides on <html data-wake> and shows as a ring on the
+  // ask-bar mic (wake.css). The Settings toggle is where it is switched.
+  function paint() { document.documentElement.dataset.wake = state.state || "off"; }
   async function put(enabled) {
     try {
       const r = await fetch("/wake", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }) });
@@ -126,14 +106,6 @@ export function createWake(ctx) {
     } catch { /* offline */ }
   }
   const post = (p) => fetch(p, { method: "POST" }).then((r) => r.json()).catch(() => null);
-  function chipClick() {
-    const st = state.state;
-    if (st === "needs_download") showIntro();
-    else if (st === "off" || st === "unavailable") put(true);
-    else if (st === "listening" || st === "paused") put(false);
-  }
-  if (chip) chip.onclick = chipClick;
-
   // ── first-run explanation (once) ──────────────────────────────────────
   function maybeIntro() {
     if (introShown || state.intro_seen !== false || state.state === "off" && state.enabled === false) return;
@@ -167,6 +139,7 @@ export function createWake(ctx) {
   function onWake() {
     if (followUp) return;
     fetch("/window/raise", { method: "POST" }).catch(() => {});
+    fetch("/voice/warm", { method: "POST" }).catch(() => {});      // load the speech model while the window comes up
     ctx._wakeNext = true;
     if (ctx.store.get().view !== "standby") ctx.goto("standby");
     else window.dispatchEvent(new CustomEvent("io:wake"));
@@ -180,11 +153,12 @@ export function createWake(ctx) {
     } catch { return null; }
   }
   // standby calls this once; returns the hooks it needs (see views/standby.js)
-  function wireStandby({ start }) {
+  function wireStandby({ start, pending }) {
     let armed = false, pre = null;
     const begin = async () => {
       if (!ctx.store.get().voiceOk) return;
       armed = true;
+      pending && pending();                 // the ask bar shows "Starting microphone…" before anything is fetched
       pre = await takeover();               // what was said right after "Hey IO"
       let r;
       try { r = await start(); } catch { r = false; }
@@ -219,11 +193,13 @@ export function createWake(ctx) {
     if (followUp || !ctx.store.get().voiceOk) return;
     const pill = document.createElement("div");
     pill.className = "wake-pill";
-    pill.innerHTML = `<i class="wake-dot"></i><span>Listening… say the number</span><button type="button" aria-label="Cancel">Cancel</button>`;
+    pill.innerHTML = `<i class="wake-dot"></i><span class="askbar-bars" aria-hidden="true">${"<i></i>".repeat(10)}</span><span>Listening… say the number</span><button type="button" aria-label="Cancel">Cancel</button>`;
     document.body.appendChild(pill);
     let lastT = null;      // only new words count as speech (the service repeats partials)
     const mic = createMic(ctx, { onText: (t) => { if (t !== lastT) { lastT = t; followUp && followUp.guard && followUp.guard.touch(); } } });   // no wake word here: nothing to hand over
-    const end = () => { pill.remove(); followUp = null; };
+    const hist = [], bars = [...pill.querySelectorAll(".askbar-bars i")];
+    const meter = setInterval(() => { hist.push(mic.level()); if (hist.length > 10) hist.shift(); paintBars(bars, hist); }, 60);   // the real level
+    const end = () => { clearInterval(meter); pill.remove(); followUp = null; };
     try { await mic.start(); } catch { end(); return; }
     followUp = { guard: null };
     let finished = false;

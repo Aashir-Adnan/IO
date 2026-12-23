@@ -18,7 +18,7 @@ from io_assistant.query.plan import SubQuery
 __all__ = ["Provenance", "RetrievedRow", "retrieve_subquery", "pop_count"]
 
 Provenance = Literal["structured", "semantic", "both"]
-_SEMANTIC_LIMIT = 50
+_SEMANTIC_LIMIT = 5000   # a runaway guard, not a recall cap: the threshold decides
 
 
 @dataclass
@@ -65,6 +65,7 @@ def retrieve_subquery(
     sq: SubQuery,
     entity_ids: dict[str, list[int]],
     now: datetime,
+    min_score: float = 0.0,
 ) -> list[RetrievedRow]:
     if sq.aggregation == "count":
         n = session.execute(compile_count(sq, entity_ids, now)).scalar_one()
@@ -82,7 +83,8 @@ def retrieve_subquery(
     vec = embed_or_none(embedder, sq.semantic_hint) if sq.semantic_hint else None
     if vec is not None:
         dist = model.embedding.cosine_distance(vec).label("dist")
-        stmt = select(model, dist).where(model.embedding.isnot(None))
+        stmt = select(model, dist).where(model.embedding.isnot(None),
+                                         dist <= 1.0 - min_score)
         if sq.time_window is not None:
             recency = recency_column(sq.target_type)
             if sq.time_window.start is not None:
@@ -97,5 +99,17 @@ def retrieve_subquery(
                 rows[obj.id].distance = d
             else:
                 rows[obj.id] = RetrievedRow(obj, sq.target_type, "semantic", d)
+        # Only entities / a status / a time window make a structured hit an
+        # exact match. With just a broad kind/domain filter plus a topic, the
+        # topic decides: an embedded row the distance filter left out is not
+        # relevant. (No embedding = cannot be judged, so it stays.)
+        if not (any(entity_ids.values()) or sq.status_filter or sq.time_window):
+            for k in [k for k, r in rows.items()
+                      if r.provenance == "structured"
+                      and getattr(r.obj, "embedding", None) is not None
+                      and not (getattr(r.obj, "status", None) == "open"
+                               and getattr(r.obj, "due_at", None) is not None
+                               and r.obj.due_at < now)]:
+                del rows[k]
 
     return list(rows.values())

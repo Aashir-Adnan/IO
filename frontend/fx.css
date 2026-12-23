@@ -1,0 +1,52 @@
+/* Shared micro-interactions; helpers in fx.js. Durations/easings from tokens.css. */
+
+/* hold-to-confirm: a red fill sweeps across while held (transform only); release snaps it back */
+.hold { position: relative; overflow: hidden; touch-action: none; user-select: none; }
+.hold::after {
+  content: ""; position: absolute; inset: 0; background: var(--rec); opacity: .35; pointer-events: none;
+  transform: scaleX(0); transform-origin: left; transition: transform var(--dur-fast) var(--ease-out);
+}
+.hold.holding::after { transform: scaleX(1); transition: transform var(--hold-ms, 600ms) linear; }
+
+/* odometer */
+.dg { display: inline-block; height: 1.2em; line-height: 1.2em; overflow: hidden; vertical-align: bottom; text-align: center; }
+.dg i { display: block; font-style: normal; white-space: pre; font-variant-numeric: tabular-nums;
+  transform: translateY(calc(var(--d) * -1.2em)); transition: transform var(--dur-slow) var(--ease-out); }
+
+/* check mark draw: the ring lights up and the tick draws itself (paint-only stroke on a 16px icon) */
+.chk circle { opacity: .55; transition: opacity var(--dur-base); }
+.chk path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--dur-base) var(--ease-out); }
+[aria-pressed="true"] > .chk circle { opacity: 1; }
+[aria-pressed="true"] > .chk path { stroke-dashoffset: 0; transition-delay: 90ms; }
+/* a confirmation drawn once, on arrival (paired, sent) */
+.chk.on circle { opacity: 1; } .chk.on path { stroke-dashoffset: 0; transition: none; animation: fx-draw var(--dur-slow) var(--ease-out) 90ms backwards; }
+@keyframes fx-draw { from { stroke-dashoffset: 1; } }
+
+/* skeleton: a soft sheen sweeps across placeholder rows */
+.skel-list { display: contents; }
+.skel { position: relative; overflow: hidden; background: var(--fill); border-radius: var(--r-sm); height: var(--sp-10); margin: var(--sp-2) 0; }
+.skel.tile { height: 120px; margin: 0; }
+.skel::after {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--sheen-2), transparent);
+  transform: translateX(-100%); animation: fx-sweep 1.2s linear infinite;
+}
+@keyframes fx-sweep { to { transform: translateX(100%); } }
+
+/* empty states and notices arrive instead of popping in */
+.records-empty, .lib-empty, .w-empty, .thread-empty, .gx-empty, .gx-toast:not([hidden]) { animation: fx-in var(--dur-slow) var(--ease-out) both; }
+@keyframes fx-in { from { opacity: 0; transform: translateY(var(--sp-2)); } }
+
+/* connected progress: a line between voice steps fills as each one completes */
+.vstep:not([data-step="transcript"]) { position: relative; }
+.vstep:not([data-step="transcript"])::after {
+  content: ""; position: absolute; left: calc(100% + var(--sp-1)); top: 50%; width: calc(var(--sp-4) - var(--sp-2)); height: 1px;
+  background: var(--color-accent-600); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-base) var(--ease-out);
+}
+.vstep[data-st="ok"]:not([data-step="transcript"])::after { transform: scaleX(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dg i, .chk circle, .chk path, .vstep::after { transition: none; }
+  .chk.on path { animation: none; }
+  .skel::after { animation: none; }
+  .records-empty, .lib-empty, .w-empty, .thread-empty, .gx-empty, .gx-toast { animation: none; }
+}

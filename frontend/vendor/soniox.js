@@ -15,7 +15,7 @@ export class SonioxStream {
     this._level = 0;
     this._err = null;
 
-    this._stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this._stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
     this._ctx = new (window.AudioContext || window.webkitAudioContext)();
     const inRate = this._ctx.sampleRate;
     this._src = this._ctx.createMediaStreamSource(this._stream);
@@ -49,6 +49,7 @@ export class SonioxStream {
       let s = 0;
       for (let i = 0; i < ch.length; i++) s += ch[i] * ch[i];
       this._level = Math.min(1, Math.sqrt(s / ch.length) * 4);
+      this._lastAudio = performance.now();
       if (this._ws && this._ws.readyState === 1) {
         this._ws.send(pcm16(downsample(ch, inRate, 16000)));
       }
@@ -57,7 +58,8 @@ export class SonioxStream {
     this._proc.connect(this._ctx.destination);
   }
 
-  level() { return this._level || 0; }
+  // honest: when no audio frames arrive any more the meter reads 0, not the last value
+  level() { return this._lastAudio && performance.now() - this._lastAudio < 600 ? (this._level || 0) : 0; }
 
   _onMessage(e) {
     let msg;
