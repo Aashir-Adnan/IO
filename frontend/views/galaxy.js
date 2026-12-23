@@ -58,7 +58,7 @@ export function mount(root, ctx) {
 
   // --- scene state -----------------------------------------------------------
   let data = { planets: [], edges: [] };
-  let layout = [], orbits = [], memberIndex = [], planetOf = new Map(), memberById = new Map();
+  let layout = [], orbits = [], memberIndex = [], planetOf = new Map(), memberById = new Map(), slotOf = new Map();
   let uniforms = [], targets = [];
   let posBuf = new Float32Array(0);
   const cam = { target: [0, 0, 0], dist: 120, yaw: 0.5, pitch: 0.62, minDist: 3, maxDist: 320 };
@@ -79,10 +79,10 @@ export function mount(root, ctx) {
     $(".gx-empty").hidden = (data.total || 0) > 0;
     layout = layoutPlanets(planets);
     orbits = planets.map((p, i) => layoutMembers(p, layout[i].radius));
-    memberIndex = []; planetOf = new Map(); memberById = new Map();
+    memberIndex = []; planetOf = new Map(); memberById = new Map(); slotOf = new Map();
     planets.forEach((p, pi) => p.members.forEach((m, mi) => {
       memberIndex.push({ pi, mi, id: m.id });
-      planetOf.set(m.id, pi); memberById.set(m.id, m);
+      planetOf.set(m.id, pi); memberById.set(m.id, m); slotOf.set(m.id, mi);
     }));
     posBuf = new Float32Array(memberIndex.length * 3);
     uniforms = planets.map((p) => themeUniforms(p.theme, p.id));
@@ -520,9 +520,8 @@ export function mount(root, ctx) {
       const lp = new Float32Array(lines.length * 6);
       lines.forEach(([a, b], i) => {
         for (const [j, id] of [[0, a], [1, b]]) {
-          const pi = planetOf.get(id); const mm = memberById.get(id);
-          if (pi === undefined || !mm) continue;
-          const mi = data.planets[pi].members.indexOf(mm);
+          const pi = planetOf.get(id), mi = slotOf.get(id);
+          if (pi === undefined || mi === undefined) continue;   // O(1): no indexOf per edge per frame
           memberPosition(orbits[pi][mi], layout[pi].center, simT, tmp);
           lp.set(tmp, i * 6 + j * 3);
         }
@@ -554,8 +553,7 @@ export function mount(root, ctx) {
     });
     const focus = hover && hover.kind === "member" ? hover.id : selMember;
     if (focus && memberById.has(focus)) {
-      const pi = planetOf.get(focus), m = memberById.get(focus);
-      const mi = data.planets[pi].members.indexOf(m);
+      const pi = planetOf.get(focus), m = memberById.get(focus), mi = slotOf.get(focus);
       const p = project(vp, memberPosition(orbits[pi][mi], layout[pi].center, simT, [0, 0, 0]), W, H);
       tipEl.hidden = !p.front;
       tipEl.innerHTML = `<b>${esc(m.label)}</b>${m.sub ? `<span>${esc(m.sub)}</span>` : ""}`;

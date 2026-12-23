@@ -69,9 +69,21 @@ export function mount(root, ctx) {
       listEl.innerHTML = `<div class="records-empty">Nothing stored${domain ? " in this domain" : " yet"}.</div>`;
       return;
     }
+    // First screenful now, the rest in idle-time batches: mounting 300 rows in
+    // one task stalled the view change by >100 ms.
     listEl.innerHTML = "";
-    for (const r of rows) listEl.appendChild(rowEl(r));
+    const mine = ++paintSeq;
+    let i = 0;
+    const batch = (n) => {
+      if (mine !== paintSeq) return;
+      const frag = document.createDocumentFragment();
+      for (const end = Math.min(rows.length, i + n); i < end; i++) frag.appendChild(rowEl(rows[i]));
+      listEl.appendChild(frag);
+      if (i < rows.length) (window.requestIdleCallback || setTimeout)(() => batch(50), { timeout: 200 });
+    };
+    batch(24);
   }
+  let paintSeq = 0;
 
   function rowEl(r) {
     const row = document.createElement("div");

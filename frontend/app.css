@@ -1117,6 +1117,7 @@ a:hover { color: var(--color-accent-300); }
   display: flex; align-items: flex-start; gap: 12px;
   padding: 12px 14px; border-radius: 12px;
   transition: background 0.12s ease;
+  content-visibility: auto; contain-intrinsic-size: auto 76px;   /* off-screen rows cost nothing */
 }
 .record-row:hover { background: var(--fill-2); }
 .record-row.confirm { background: color-mix(in srgb, var(--rec) 12%, transparent); }
