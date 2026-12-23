@@ -34,7 +34,6 @@ INSTALL_HINT = ("Claude Code isn't installed (IO doesn't bundle it). Install it 
                 "`npm install -g @anthropic-ai/claude-code` — then ask again.")
 
 RUNNING = "running"
-TERMINAL = {"done", "failed", "cancelled", "timeout", "merged", "discarded"}
 
 
 class Busy(RuntimeError):

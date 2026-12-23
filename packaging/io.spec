@@ -66,7 +66,7 @@ _EMBED_HIDDEN = ["fastembed", "tokenizers", "huggingface_hub"]
 # two ONNX models download on first enable (not bundled), see local-first.md case 13.
 _FACES_HIDDEN = ["cv2", "io_assistant.faces.engine"]
 
-EXCLUDES = ["reportlab", "pytest", "pyinstaller", "torch"]
+EXCLUDES = ["pytest", "pyinstaller", "torch"]
 HOOKSPATH = [str(ROOT / "packaging" / "hooks")]
 
 # The probe test imports this file with run_name="__spec_probe__" and reads only

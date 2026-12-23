@@ -36,7 +36,6 @@ __all__ = [
     "next_pending_batch", "preview", "run_batch", "undo_job",
 ]
 
-ACTIVE = ("running", "paused")
 _TODO_KINDS = {"task", "chore"}
 _SENSITIVE = re.compile(
     r"\b(?:diagnos\w*|medicat\w*|medicine|prescri\w*|therap\w*|depress\w*|anxiety|"

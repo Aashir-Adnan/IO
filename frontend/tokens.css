@@ -51,8 +51,6 @@
   /* accent ramp — shared by both themes (the blurple is the brand) */
   /* violet on black — the Nexus palette */
   --color-accent: #a78bfa;
-  --color-accent-2: #c4b5fd;
-  --color-accent-100: #f3efff;
   --color-accent-200: #e4dcff;
   --color-accent-300: #cdbdfd;
   --color-accent-400: #b69cfb;
@@ -62,15 +60,6 @@
   --color-accent-800: #4c3699;
   --color-accent-900: #2a1f55;
 
-  --color-neutral-100: #f3f5fe;
-  --color-neutral-200: #e4e7f5;
-  --color-neutral-300: #cfd3e5;
-  --color-neutral-400: #b2b6ca;
-  --color-neutral-500: #9397ab;
-  --color-neutral-600: #75798c;
-  --color-neutral-700: #595d6c;
-  --color-neutral-800: #3f424d;
-  --color-neutral-900: #292b31;
 
   --font-heading: "Unbounded", "Inter", system-ui, sans-serif;
   --font-body: "Sora", "Inter", system-ui, sans-serif;
@@ -137,15 +126,6 @@
   --shadow-window: 0 30px 70px var(--shadow-drop-2), inset 0 1px 0 var(--sheen);
 
   /* legacy aliases still referenced by app.css */
-  --color-bg: var(--pearl);
-  --color-surface: var(--fill);
-  --color-text: var(--ink);
-  --color-divider: var(--hair);
-  --color-page: var(--ground);
-  --color-panel: var(--pearl);
-  --color-panel-2: var(--pearl-2);
-  --color-hair: var(--hair);
-  --color-hair-2: var(--hair-strong);
   --glow: 0 0 26px rgba(167, 139, 250, 0.35);
   --orb-core: radial-gradient(circle at 36% 32%, #ffffff, var(--color-accent-400) 46%, var(--color-accent-600));
   --orb-halo: radial-gradient(circle, rgba(145, 132, 217, 0.34), transparent 70%);

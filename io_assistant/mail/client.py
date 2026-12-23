@@ -238,5 +238,3 @@ class GmailClient:
         self._msgs().batchModify(userId="me", body={
             "ids": list(ids), "addLabelIds": list(add), "removeLabelIds": list(remove)}).execute()
 
-    def my_address(self) -> str:
-        return (self._s.users().getProfile(userId="me").execute().get("emailAddress") or "").lower()

@@ -244,4 +244,3 @@ def describe(text: str, old: dict, new: dict) -> str:
     return bits[0] if len(bits) == 1 else ", ".join(bits[:-1]) + " and " + bits[-1]
 
 
-PRESET_LIST = ", ".join(PRESETS)
