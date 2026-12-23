@@ -8,7 +8,7 @@ __all__ = ["load_prompt", "persona", "VOICED"]
 
 # prompts that write text the user reads (answers, confirmations, the agent)
 VOICED = frozenset({"respond.txt", "acknowledge.txt", "file_answer.txt", "agent_system.txt",
-                    "mail_summary.txt", "mail_agent.txt"})
+                    "mail_summary.txt", "mail_agent.txt", "explain.txt"})
 
 
 def _read(name: str) -> str:

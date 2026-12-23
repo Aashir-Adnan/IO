@@ -183,6 +183,14 @@ class FakeBackend:
             raise BackendParseError("no decide plan set on FakeBackend")
         return plan
 
+    def set_explain(self, s: str):
+        self._explain = s
+
+    def explain(self, question: str, *, context: str | None = None) -> str:
+        self.calls.append("explain")
+        self.last_explain_context = context or ""
+        return getattr(self, "_explain", "")
+
     def set_ack(self, s: str):
         self._ack = s
 
