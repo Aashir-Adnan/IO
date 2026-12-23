@@ -47,7 +47,26 @@ def fetch(url: str, want: str, work: Path) -> Path:
     return dest
 
 
-def stage(dest: Path, *, apk: Path | None, pin: str | None, version: str, required: bool = False) -> bool:
+def _check_pinned_version(apk: Path, pin_doc: dict | None) -> None:
+    """If packaging/phone_apk.json records versionCode/versionName, the APK must
+    really carry them (a mistyped pin would make phones offer a non-update)."""
+    if not pin_doc or "versionCode" not in pin_doc:
+        return
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("apk_info", ROOT / "io_assistant" / "service" / "apk_info.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    got = mod.read_apk_version(apk)
+    if got.version_code != pin_doc["versionCode"] or (
+            pin_doc.get("versionName") and got.version_name != pin_doc["versionName"]):
+        raise SystemExit(f"stage_phone_apk: {apk} is {got.version_name}+{got.version_code}, but "
+                         f"packaging/phone_apk.json says {pin_doc.get('versionName')}+{pin_doc['versionCode']}")
+
+
+def stage(dest: Path, *, apk: Path | None, pin: str | None, version: str, required: bool = False,
+          pin_doc: dict | None = None) -> bool:
     if apk is None:
         if required:
             raise SystemExit("stage_phone_apk: a phone APK is required but none was found "
@@ -57,6 +76,7 @@ def stage(dest: Path, *, apk: Path | None, pin: str | None, version: str, requir
     got = sha256(apk)
     if pin and got != pin.lower():
         raise SystemExit(f"stage_phone_apk: {apk} does not match the pinned SHA-256")
+    _check_pinned_version(apk, pin_doc)
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(apk, dest / "io-phone.apk")
     (dest / "io-phone.json").write_text(json.dumps(
@@ -84,7 +104,7 @@ def main(argv: list[str]) -> None:
         apk = fetch(pin["url"], want, ROOT / "build" / "phone-apk")
     if apk is not None and not apk.is_file():
         raise SystemExit(f"stage_phone_apk: {apk} not found")
-    stage(a.dest, apk=apk, pin=want, version=a.version, required=required)
+    stage(a.dest, apk=apk, pin=want, version=a.version, required=required, pin_doc=pin)
 
 
 if __name__ == "__main__":

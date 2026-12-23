@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,8 @@ import 'package:io_phone/features/pair/pair_screen.dart';
 import 'package:io_phone/features/settings/settings_screen.dart';
 import 'package:io_phone/features/settings/sync_message.dart';
 import 'package:io_phone/features/tasks/tasks_state.dart';
+import 'package:io_phone/features/update/update_state.dart';
+import '../features/update/update_state_test.dart' show FakeInstaller, FakeSource, offer;
 import 'package:io_phone/sync/sync_manager.dart';
 
 class FakeKv implements KeyValueStore {
@@ -57,7 +60,7 @@ class FakeSync extends ChangeNotifier implements SyncState {
   Future<void> syncNow() async {}
 }
 
-AppServices services({FakeTasks? tasks, bool introSeen = true}) {
+AppServices services({FakeTasks? tasks, bool introSeen = true, UpdateState? update}) {
   final kv = FakeKv();
   if (introSeen) kv.data['intro_seen'] = '1';
   return AppServices(
@@ -67,6 +70,7 @@ AppServices services({FakeTasks? tasks, bool introSeen = true}) {
     sync: FakeSync(),
     home: HomeServerStore(FakeKv()),
     homeCheck: () async => 'Connected to your desktop.',
+    update: update,
     dispose: () async {},
   );
 }
@@ -87,6 +91,28 @@ const _tok = 'Zq3_fixture-token-not-a-secret-0123456789abcd';
 final _link = 'io-pair:v1?url=${Uri.encodeComponent('http://100.64.0.2:8765')}&token=$_tok';
 
 void main() {
+  group('phone update notice', () {
+    testWidgets('the home screen checks on start and shows the notice when the desktop is newer', (tester) async {
+      final tmp = Directory.systemTemp.createTempSync('app-upd');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final src = FakeSource()..next = offer(6, name: '0.2.0');
+      final u = UpdateState(source: src, installer: FakeInstaller(tmp), kv: FakeKv());
+      await tester.pumpWidget(app(services(update: u)));
+      await tester.pumpAndSettle();
+      expect(find.text('Update available · IO 0.2.0'), findsOneWidget);
+      expect(src.fetches, 1);
+    });
+
+    testWidgets('an unpaired phone (no offer) shows nothing', (tester) async {
+      final tmp = Directory.systemTemp.createTempSync('app-upd');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final u = UpdateState(source: FakeSource(), installer: FakeInstaller(tmp), kv: FakeKv());
+      await tester.pumpWidget(app(services(update: u)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('update-notice')), findsNothing);
+    });
+  });
+
   group('io-pair: links', () {
     testWidgets('a link that launched the app opens the confirm screen, then pairs', (tester) async {
       final s = services();

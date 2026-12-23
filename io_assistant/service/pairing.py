@@ -32,7 +32,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from io_assistant.service import phone_app
@@ -406,4 +406,40 @@ def register(app, config) -> None:
                                      status_code=403, headers=_NOSTORE)
         st.pair_fetches += 1
         return FileResponse(status.path, media_type="application/vnd.android.package-archive",
+                            filename="IO.apk", headers=_NOSTORE)
+
+    # ---- the paired phone's updater: bearer token (RemoteAuth), never the one-time code ----
+
+    def _bundled():
+        """(ApkStatus, ApkVersion) of the APK this desktop would hand out, or None."""
+        from io_assistant.service import apk_info
+
+        status = phone_app.check_apk(st.phone_dir)
+        if not status.ok:
+            return None
+        try:
+            return status, apk_info.read_apk_version(status.path)
+        except apk_info.ApkInfoError:
+            return None
+
+    @app.get("/phone/version", include_in_schema=False)
+    def phone_version():
+        """Which phone build this desktop carries. The phone compares it with
+        its own and, if newer, offers "Update available". 404 = nothing bundled
+        (or it failed its checksum): the phone then says nothing."""
+        b = _bundled()
+        if b is None:
+            raise HTTPException(status_code=404, detail="no phone app bundled")
+        status, v = b
+        return JSONResponse(
+            {"versionName": v.version_name, "versionCode": v.version_code, "size": status.size,
+             "sha256": phone_app.apk_sha256(status.path), "path": "/phone/app.apk"},
+            headers=_NOSTORE)
+
+    @app.get("/phone/app.apk", include_in_schema=False)
+    def phone_app_apk():
+        b = _bundled()
+        if b is None:
+            raise HTTPException(status_code=404, detail="no phone app bundled")
+        return FileResponse(b[0].path, media_type="application/vnd.android.package-archive",
                             filename="IO.apk", headers=_NOSTORE)

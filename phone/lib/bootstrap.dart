@@ -7,9 +7,11 @@ import 'core/home_server.dart';
 import 'core/web.dart';
 import 'core/llm.dart';
 import 'core/orchestrator.dart';
+import 'core/phone_update.dart';
 import 'core/secure_store.dart';
 import 'features/chat/chat_controller.dart';
 import 'features/tasks/tasks_controller.dart';
+import 'features/update/update_state.dart';
 import 'sync/auth.dart';
 import 'sync/drive_store.dart';
 import 'sync/sync_manager.dart';
@@ -37,6 +39,9 @@ Future<AppServices> bootstrapServices() async {
   return AppServices(
     secureStore: secure, chat: chat, tasks: tasks, sync: sync,
     home: home, homeCheck: web.check,
+    update: UpdateState(
+        source: DesktopUpdateSource(http.Client(), home.load),
+        installer: ChannelInstaller(), kv: secure.kv),
     voice: DesktopVoiceBackend(home.load, MicAudioSource()),
     dispose: () async {
       sync.dispose();

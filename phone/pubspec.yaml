@@ -46,6 +46,8 @@ dependencies:
   # Mic for dictation: streamed to the paired desktop's local Whisper (never a cloud).
   record: ^6.0.0
   zxing2: ^0.2.4
+  # SHA-256 of the downloaded phone update (pure Dart, Dart team).
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:

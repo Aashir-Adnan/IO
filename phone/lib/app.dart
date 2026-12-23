@@ -13,6 +13,8 @@ import 'core/home_server.dart';
 import 'core/pair_link.dart';
 import 'features/chat/voice_input.dart';
 import 'features/tasks/tasks_state.dart';
+import 'features/update/update_notice.dart';
+import 'features/update/update_state.dart';
 import 'sync/sync_manager.dart';
 
 /// Everything the screens need, built once at startup (see bootstrap.dart);
@@ -26,11 +28,13 @@ class AppServices {
   /// Live dictation through the paired desktop; null (tests) hides the mic.
   final VoiceBackend? voice;
   final Future<String> Function()? homeCheck;
+  /// The phone's own "Update available" (null in tests that don't need it).
+  final UpdateState? update;
   final Future<void> Function() dispose;
   AppServices({
     required this.secureStore, required this.chat,
     required this.tasks, required this.sync, required this.dispose,
-    this.home, this.homeCheck, this.voice,
+    this.home, this.homeCheck, this.voice, this.update,
   });
 
   /// The first-run intro flag.
@@ -147,19 +151,45 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.services.update?.check();           // throttled; silent when unpaired/unreachable
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState l) {
+    if (l == AppLifecycleState.resumed) widget.services.update?.check();
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.services;
     return Scaffold(
-      body: IndexedStack(index: _tab, children: [
-        ChatScreen(state: s.chat, voice: s.voice),
-        TasksScreen(state: s.tasks),
-        SettingsScreen(store: s.secureStore, sync: s.sync, home: s.home,
-            homeCheck: s.homeCheck,
-            onReplayIntro: widget.onReplayIntro),
+      body: Column(children: [
+        if (s.update != null) UpdateNotice(state: s.update!),
+        Expanded(
+          child: _BelowNotice(
+            update: s.update,
+            child: IndexedStack(index: _tab, children: [
+              ChatScreen(state: s.chat, voice: s.voice),
+              TasksScreen(state: s.tasks),
+              SettingsScreen(store: s.secureStore, sync: s.sync, home: s.home,
+                  homeCheck: s.homeCheck,
+                  onReplayIntro: widget.onReplayIntro),
+            ]),
+          ),
+        ),
       ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -174,5 +204,22 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+}
+
+/// While the update notice owns the status-bar inset, the screens below it must
+/// not pad for it a second time.
+class _BelowNotice extends StatelessWidget {
+  final UpdateState? update;
+  final Widget child;
+  const _BelowNotice({required this.update, required this.child});
+  @override
+  Widget build(BuildContext context) {
+    final u = update;
+    if (u == null) return child;
+    return ListenableBuilder(
+        listenable: u,
+        builder: (context, _) => MediaQuery.removePadding(
+            context: context, removeTop: u.noticeVisible, child: child));
   }
 }
