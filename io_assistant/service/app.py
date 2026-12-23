@@ -23,6 +23,7 @@ from io_assistant.db import models as m
 from io_assistant.db.base import make_engine, make_session_factory
 from io_assistant.orchestrator import Orchestrator, PendingComplete, PendingStore
 from io_assistant.service.schemas import (
+    PhoneCompleteIn,
     CaptionConfirmIn,
     CaptionIn,
     CaptionOut,
@@ -58,6 +59,12 @@ from io_assistant.resolve.dates import local_now as _local_now
 log = logging.getLogger(__name__)
 
 __all__ = ["create_app"]
+
+
+# One /ws/transcribe session keeps its audio in memory only (never on disk, never
+# logged); cap it so a stuck client can't grow it forever. 16 kHz mono PCM16.
+MAX_STREAM_SECONDS = 180
+MAX_STREAM_BYTES = MAX_STREAM_SECONDS * 16_000 * 2
 
 
 def create_app(
@@ -179,7 +186,7 @@ def create_app(
         except Exception:
             db_ok = False
         return HealthOut(
-            ok=db_ok, database=db_ok, backend_provider=config.backend.provider
+            ok=db_ok, database=db_ok, backend_provider="local"
         )
 
     @app.post("/utterance", response_model=TurnResponse)
@@ -364,7 +371,8 @@ def create_app(
             provider = "soniox"
         else:
             provider = "whisper"
-        return {"provider": provider, "streaming": streaming}
+        return {"provider": provider, "streaming": streaming,
+                "silence_stop_s": config.voice.silence_stop_s}
 
     @app.post("/voice/stream-token")
     def voice_stream_token():
@@ -505,6 +513,23 @@ def create_app(
         if runner.raise_window():
             return {"raised": True}
         raise HTTPException(status_code=404, detail="no desktop window in this process")
+
+    @app.post("/phone/complete")
+    def phone_complete(body: PhoneCompleteIn):
+        """The paired phone's model calls (decide / plan / phrase /
+        acknowledge, rendered on the phone from the desktop's own prompt
+        files) run on this machine's local model. The phone has no model of
+        its own and IO never calls a cloud AI; reaching this from the phone
+        needs the remote_token (rules/local-first.md case 11)."""
+        from io_assistant.backend.local import LocalBackendError
+
+        try:
+            text = orchestrator._backend.complete(body.system, body.user,
+                                                  json_mode=body.json_)
+        except LocalBackendError:
+            raise HTTPException(status_code=503,
+                                detail="the local model isn't available") from None
+        return {"text": text}
 
     @app.get("/web")
     def web_smoke(q: str, kind: str = "fact"):
@@ -1058,10 +1083,6 @@ def create_app(
         import asyncio
 
         await sock.accept()
-        if config.voice.stt_provider != "whisper-stream":
-            await sock.send_json({"type": "error", "message": "voice.stt_provider is not 'whisper-stream'"})
-            await sock.close()
-            return
         try:
             session = app.state.voice.streamer().session()
         except VoiceUnavailable as e:
@@ -1081,25 +1102,40 @@ def create_app(
                     await sock.send_json({"type": "partial", "text": text})
 
         pump = asyncio.create_task(emit_partials())
+        got = 0
+        limit = cancelled = False
         try:
             while True:
                 msg = await sock.receive()
                 if msg.get("type") == "websocket.disconnect":
+                    cancelled = True        # gone without "end": nobody wants a result
                     break
                 if (b := msg.get("bytes")) is not None:
+                    got += len(b)
+                    if got > MAX_STREAM_BYTES:      # memory-only buffer: cap it, answer what we have
+                        limit = True
+                        break
                     session.feed(b)
-                elif (t := msg.get("text")) is not None and '"end"' in t:
-                    break
+                elif (t := msg.get("text")) is not None:
+                    if '"cancel"' in t:
+                        cancelled = True
+                        break
+                    if '"end"' in t:
+                        break
         except WebSocketDisconnect:
-            pass
+            cancelled = True
         finally:
             pump.cancel()
+        if not cancelled:
+            try:
+                final = await asyncio.to_thread(session.finish)
+                await sock.send_json({"type": "final", "text": final, **({"limit": True} if limit else {})})
+            except Exception:  # noqa: BLE001
+                pass
         try:
-            final = await asyncio.to_thread(session.finish)
-            await sock.send_json({"type": "final", "text": final})
+            await sock.close()
         except Exception:  # noqa: BLE001
             pass
-        await sock.close()
 
     frontend = (
         Path(config.service.frontend_dir)

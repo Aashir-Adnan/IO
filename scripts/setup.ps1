@@ -11,15 +11,9 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     $env:Path = "$HOME\.local\bin;$env:Path"
 }
 
-$cfg = if (Test-Path config.toml) { Get-Content config.toml -Raw } else { "" }
-$needsOllama = ($cfg -notmatch '(?m)^\s*provider\s*=\s*"anthropic"') -or ($cfg -match '(?m)^\s*embedder\s*=\s*"ollama"')
-if ($needsOllama) {
-    Write-Host "2/5  Pulling Ollama models..."
-    ollama pull qwen3:4b-instruct-2507-q4_K_M
-    ollama pull nomic-embed-text
-} else {
-    Write-Host "2/5  Skipping Ollama (Anthropic provider + built-in embedder)."
-}
+Write-Host "2/5  Pulling Ollama models..."
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+ollama pull nomic-embed-text
 
 Write-Host "3/5  Starting PostgreSQL (Docker)..."
 docker compose up -d

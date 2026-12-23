@@ -39,9 +39,8 @@ class CommitIn(BaseModel):
 
 
 def make_import_backend(config):
-    """Imports always run on the local model (config [importer].model, else
-    the instruct model), even when chat uses the Anthropic backend: a whole
-    history of someone's chats never leaves the machine."""
+    """Imports run on the local model: config [importer].model, else the
+    instruct model."""
     from io_assistant.backend.local import LocalBackend
 
     return LocalBackend(config, model=config.importer.model or None)

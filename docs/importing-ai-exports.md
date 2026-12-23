@@ -3,10 +3,8 @@
 IO can read the official data exports of ChatGPT, Claude and Gemini and turn
 the personal facts in them (people, places, things, dates, facts about you)
 into IO memory. Everything happens on this machine: the file is parsed locally,
-the facts are extracted by IO's own model backend, and nothing is sent
-anywhere. (If `backend.provider` is `anthropic` or `hybrid`, extraction calls
-go to that backend exactly like a chat turn would. With the default local
-backend, the import makes no network calls at all.)
+the facts are extracted by IO's own local model, and nothing is sent
+anywhere: the import makes no network calls at all.
 
 Open **Account → Import**, pick or drop the export, wait for the scan, review
 the preview, untick anything you don't want, and press **Add to memory**. One
@@ -151,6 +149,5 @@ Why one model call remains: telling a person from a place from a product
 ("Deadlock" the game, "Dalton" the town, "Quo" the company) needs world
 knowledge a lookup table won't have.
 
-**Model.** Imports always use a local model, even when chat uses the Anthropic
-backend. `[importer] model` picks it ("" = the instruct model); `"qwen3:8b"`
+**Model.** Imports use the local model. `[importer] model` picks it ("" = the instruct model); `"qwen3:8b"`
 labels better and loads only while an import runs (unloaded 30 s after).

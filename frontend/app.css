@@ -400,14 +400,22 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .askbar-in::placeholder { color: var(--ink-3); transition: color 0.2s ease; }
 .askbar-in.ph-fade::placeholder { color: transparent; }
 
-/* recording state — waveform + elapsed replace the input row */
-.askbar-live { display: none; flex: 1; align-items: center; gap: var(--sp-3); min-width: 0; }
-.askbar.recording .askbar-in,
-.askbar.recording .askbar-act,
-.askbar.recording .askbar-send { display: none; }
+/* recording state — the real input stays visible and fills with the live
+   words; Stop (the mic button), Cancel and Send sit around it, the meter is
+   a small strip next to the mic. After Stop the text just waits in the box. */
+.askbar-live { display: none; align-items: center; gap: var(--sp-3); flex: none; order: 1; }
+.askbar-cancel { display: none; }
+.askbar-mic { order: 0; }
+.askbar-in { order: 2; }
+.askbar-cancel { order: 8; }
+.askbar-send { order: 9; }
+.askbar.recording .askbar-act { display: none; }
 .askbar.recording .askbar-live { display: flex; }
-.askbar.recording .askbar-mic { color: var(--rec); }
-.askbar.transcribing .askbar-mic { color: var(--color-accent-600); }
+.askbar.recording .askbar-cancel { display: grid; }
+.askbar.recording .askbar-in { cursor: default; }
+.askbar.recording .askbar-mic { color: var(--rec); background: color-mix(in srgb, var(--rec) 14%, transparent); }
+.askbar.transcribing .askbar-live { display: flex; }
+.askbar.transcribing .askbar-mic { color: var(--color-accent-600); opacity: 0.7; }
 .askbar-bars { display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; flex: none; }
 .askbar-bars i {
   width: 2px; height: 100%; border-radius: 2px;
@@ -418,22 +426,21 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .askbar-bars i:nth-child(3n) { animation-duration: 1.05s; }
 .askbar-bars i:nth-child(4n) { animation-duration: 1.35s; background: var(--color-accent-700); }
 .askbar.transcribing .askbar-bars i { animation-play-state: paused; opacity: 0.5; }
-.askbar-live-label {
-  flex: 1; min-width: 0; font: 400 var(--fs-md)/1.4 var(--font-body); color: var(--ink-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  direction: rtl; unicode-bidi: plaintext;   /* clip on the left — show the latest words */
-}
+@media (prefers-reduced-motion: reduce) { .askbar-bars i { animation: none; transform: scaleY(0.6); } }
 .askbar-elapsed { flex: none; color: var(--ink-3); }
-.askbar-mic, .askbar-send, .askbar-act {
-  flex: none; width: var(--hit); height: var(--hit); display: grid; place-items: center;
+.askbar-mic, .askbar-send, .askbar-act, .askbar-cancel {
+  flex: none; width: 30px; height: 30px; display: grid; place-items: center;
   border-radius: var(--r-sm); color: var(--ink-2);
 }
 .askbar-act { color: var(--ink-3); }
-.askbar-mic:hover, .askbar-send:hover, .askbar-act:hover {
+.askbar-mic:hover, .askbar-send:hover, .askbar-act:hover, .askbar-cancel:hover {
   color: var(--ink); background: var(--fill);
 }
 .askbar-mic.rec { color: var(--rec); background: color-mix(in srgb, var(--rec) 14%, transparent); }
 .askbar-send { color: var(--link); }
+.askbar-cancel { color: var(--ink-3); }
+.askbar:not(.recording) .askbar-cancel { display: none; }
+.askbar-mic:focus-visible, .askbar-send:focus-visible, .askbar-cancel:focus-visible { outline: 2px solid var(--color-accent-500); outline-offset: 1px; }
 
 @media (max-width: 900px) {
   .standby-stage { gap: 3vh; }

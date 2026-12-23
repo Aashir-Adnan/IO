@@ -1,7 +1,7 @@
 import '../../core/secure_store.dart';
 
 /// Whether the first-run intro has been seen. Kept in the same keystore as
-/// the API key (no extra dependency); Settings → Replay intro shows it again.
+/// the app's other flags (no extra dependency); Settings → Replay intro shows it again.
 class IntroStore {
   static const _name = 'intro_seen';
   final KeyValueStore _kv;

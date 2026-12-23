@@ -1,10 +1,13 @@
 from __future__ import annotations
+import logging
 import os
 import tomllib
 from os.path import expanduser
 from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, ValidationError, field_validator
+
+_log = logging.getLogger(__name__)
 
 class ConfigError(Exception):
     pass
@@ -15,12 +18,13 @@ PROFILE_DEFAULTS = {
 }
 
 class BackendConfig(BaseModel):
-    provider: Literal["local", "anthropic", "hybrid"]
+    # IO only runs local models (Ollama, plus the in-process embedder). The
+    # old `provider` / `anthropic_model` keys were removed 2026-12-22; see
+    # _drop_legacy_backend_keys.
     profile: Literal["light", "quality"]
-    anthropic_model: str
-    # "auto": one combined route+extract+plan call on anthropic/hybrid (and
-    # local "quality"), the tuned two-step on local "light". "combined" /
-    # "split" force it. Parse failure always falls back to split.
+    # "auto": one combined route+extract+plan call on local "quality", the
+    # tuned two-step on local "light". "combined" / "split" force it. Parse
+    # failure always falls back to split.
     decide: Literal["auto", "combined", "split"] = "auto"
     ollama_url: str
     ollama_keep_alive: str
@@ -63,6 +67,9 @@ class VoiceConfig(BaseModel):
     volume: float = 1.0
     kokoro_voice: str = "af_heart"
     kokoro_dir: str = "~/.local/share/io/kokoro"
+    # Voice input stops by itself after this many seconds of quiet once you have
+    # spoken (the text waits in the ask box for you to send). 0 = never.
+    silence_stop_s: float = 2.5
 
     @field_validator("kokoro_voice", mode="before")
     @classmethod
@@ -315,6 +322,26 @@ def _read_toml(p: Path) -> dict:
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"invalid TOML in {p}: {e}") from e
 
+def _drop_legacy_backend_keys(backend: dict) -> None:
+    """The Anthropic/hybrid backends are gone (2026-12-22): IO never sends
+    your data to a third-party model API. A cloud provider in an old config
+    fails validation rather than silently changing which model answers;
+    `provider = "local"` and `anthropic_model` are no-ops, dropped with a
+    warning."""
+    provider = backend.pop("provider", None)
+    if provider is not None and provider != "local":
+        raise ConfigError(
+            f'backend.provider = "{provider}" is no longer supported: IO only runs '
+            f'local models. Remove the backend.provider line from config.toml '
+            f'(and config.local.toml).')
+    ignored = [f"backend.{k}" for k, v in (("provider", provider),
+                                           ("anthropic_model", backend.pop("anthropic_model", None)))
+               if v is not None]
+    if ignored:
+        _log.warning("config: ignoring removed key(s) %s (IO only runs local models)",
+                     ", ".join(ignored))
+
+
 def load_config(path: str | Path | None = None) -> Config:
     p = config_source(path)
     if not p.exists():
@@ -330,8 +357,11 @@ def load_config(path: str | Path | None = None) -> Config:
     if env_db := os.environ.get("IO_DATABASE_URL"):
         raw["database_url"] = env_db
 
-    # profile defaults override the file's instruct_model
     backend = raw.get("backend", {})
+    if isinstance(backend, dict):
+        _drop_legacy_backend_keys(backend)
+
+    # profile defaults override the file's instruct_model
     profile = backend.get("profile")
     if profile in PROFILE_DEFAULTS:
         backend["instruct_model"] = PROFILE_DEFAULTS[profile]["instruct_model"]

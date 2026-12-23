@@ -61,7 +61,7 @@ _WRITES_ON = ("You can also change files: write_file, edit_file, make_dir, move 
               "what you would have done. Only change, move or delete files when the "
               "user asked for it.")
 _WRITES_OFF = ("In this setup you can only read. If the user asks you to change, move "
-               "or delete files, say you cannot and describe what you would do.")
+               "or delete files, say you cannot and tell them how to do it themselves.")
 
 
 def _system_template() -> str:

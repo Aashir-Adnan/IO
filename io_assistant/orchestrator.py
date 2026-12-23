@@ -11,6 +11,7 @@ from io_assistant.config import Config
 from io_assistant.db import models as m
 from io_assistant.decide.planner import DecidePlanner
 from io_assistant.extract.ack_template import ack_text
+from io_assistant.files.aliases import ORGANISE_VERBS
 from io_assistant.models_domain import ExtractionResult, Intent, Plan, Step
 from io_assistant.orchestrator_cards import query_cards, store_cards
 from io_assistant.persist.writer import PersistError, PersistResult, persist_store
@@ -97,6 +98,30 @@ _I_PREFIX = rf"{_I_SUBJ}?"
 # A completion refers to something IO already knows about, so the object has to
 # be definite: "I finished the report" closes a task, "I finished a book last
 # night" is new information and belongs to the planner.
+# "how do I ...", "how to ...", "what's the command ...": the user wants the
+# way to do something themselves. IO explains (one `explain` call); it never
+# runs the thing and never sends this to the file agent. Questions that are
+# about the user's own files/memory are left to their own routes.
+_HOWTO = re.compile(
+    r"^\W*(?:(?:ok|okay|so|and|then|but)\W+)?(?:"
+    r"how\s+(?:do|can|could|should|would|to)\b"
+    r"|(?:what(?:'s|\s+is|s)|which)\s+(?:the\s+)?(?:\w+\s+)?(?:command|commands|syntax|flag)\b"
+    r"|what\s+command\b|whats\s+the\s+command\b)", re.I)
+_HOWTO_OWN = re.compile(
+    r"\b(?:files?|folders?|director(?:y|ies)|documents?|notes?|lease|invoice|"
+    r"tasks?|reminders?|e-?mails?|gmail|photos?|gallery|memory|remember|my\s+\w*\s*(?:list|calendar))\b", re.I)
+_CANNED_REFUSAL = re.compile(
+    r"\b(?:cannot|can't|can not|unable to)\b.{0,200}?"
+    r"(?:not accessible|requires|task cannot be completed|not (?:possible|supported)|"
+    r"don't have (?:a )?(?:tool|access)|file operations)"
+    r"|\btask cannot be completed\b", re.I | re.S)
+
+
+def _howto_question(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(_HOWTO.match(t)) and not _HOWTO_OWN.search(t)
+
+
 _DEFINITE = r"(?:the|my|our|that|this|those|these|it|them|him|her)\b"
 
 _COMPLETE_DONE = re.compile(
@@ -248,13 +273,6 @@ def _split_is_faithful(text: str, parts: list[str]) -> bool:
         return True
     kept = set().union(*(_words(p) for p in parts))
     return sum(w in kept for w in content) / len(content) >= _SPLIT_MIN_COVERAGE
-
-
-def _parallel_parts_allowed(config) -> bool:
-    """Parts may be planned concurrently only on a backend that serves
-    concurrent calls. Local Ollama runs OLLAMA_NUM_PARALLEL=1
-    (rules/resource-budget.md), so there parts run one after another."""
-    return config.backend.provider in ("anthropic", "hybrid")
 
 
 def _join_messages(msgs: list[str]) -> str:
@@ -440,6 +458,24 @@ _AGENT_READS = {t.name for t in _READ_SPECS}
 _YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", re.I)
 
 
+def _folder_not_one(res, verb: str) -> str:
+    """Reply when a spoken folder name didn't resolve to exactly one folder.
+    Several: list them to pick from (with a rephrase that picks one). None:
+    closest names first; a direct path is only the last suggestion."""
+    if res.kind == "many":
+        lines = "\n".join(f"{i}. {p}" for i, p in enumerate(res.candidates, 1))
+        first = res.candidates[0]
+        hint = f"{verb} the {first.name} folder in {first.parent.name}"
+        return (f"I found {len(res.candidates)} folders with that name — which one?\n"
+                f"{lines}\nTell me which, e.g. “{hint}”.")
+    if res.suggestions:
+        names = ", ".join(f"{p.name} ({p.parent})" for p in res.suggestions)
+        return (f"I couldn't find a folder with that name. Closest: {names}. "
+                "If it's somewhere else, give me its path.")
+    return ("I couldn't find a folder with that name in the places I can look "
+            "(three levels down). If it's somewhere else, give me its path.")
+
+
 class Orchestrator:
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
@@ -569,11 +605,9 @@ class Orchestrator:
                                   confirmed=confirmed, history=history)
 
     def _handle_fresh(self, session, text: str, *, source, captured_at, now,
-                      confirmed: bool, history, split: bool = True,
-                      planned=None) -> HandleResult:
+                      confirmed: bool, history, split: bool = True) -> HandleResult:
         """One message (or one part of a compound message): deterministic
-        prechecks, then the split gate, then plan + dispatch. `planned` is a
-        future holding this part's plan when it was planned concurrently."""
+        prechecks, then the split gate, then plan + dispatch."""
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -586,6 +620,11 @@ class Orchestrator:
             seen = self._faces_precheck(session, text)
             if seen is not None:
                 return seen
+        if not confirmed and self._config.files.enabled and self._gate is not None:
+            reg = self._register_precheck(session, text, source=source,
+                                          captured_at=captured_at)
+            if reg is not None:
+                return reg
         compound = split and not confirmed and _may_be_compound(text)
         completion = not confirmed and self._complete_precheck(text)
         reuse_uid = None     # utterance a missed completion already flushed
@@ -655,6 +694,14 @@ class Orchestrator:
                     return done
                 reuse_uid = done.utterance_id
 
+        # "everything I have on <name>" also covers the user's files and tags
+        if not confirmed and reuse_uid is None:
+            gathered = self._everything_precheck(session, text, now, entities,
+                                                 source=source, captured_at=captured_at,
+                                                 history=history)
+            if gathered is not None:
+                return gathered
+
         # Questions about a known person / place / item or the user's own life
         # go to memory, never the agent. After the split, so a compound
         # message's parts (re-entering with split=False) each get this check.
@@ -665,11 +712,12 @@ class Orchestrator:
             if recalled is not None:
                 return recalled
 
+        if not confirmed and reuse_uid is None and _howto_question(text):
+            return self._explain_turn(session, text, history,
+                                      source=source, captured_at=captured_at)
+
         _emit("Planning your request")
-        if planned is not None:
-            plan = planned.result()
-        else:
-            plan = self._plan_one(session, text, now, history, confirmed=confirmed)
+        plan = self._plan_one(session, text, now, history, confirmed=confirmed)
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
         steps = plan.steps or [Step(kind="unknown")]
@@ -726,14 +774,13 @@ class Orchestrator:
     def _handle_parts(self, session, text, parts, *, source, captured_at, now,
                       history) -> HandleResult:
         """Each part runs the per-utterance path on its own; DB writes happen
-        here, in part order, in this one session. Planning (the model calls)
-        may run concurrently first, on cloud backends only."""
+        here, in part order, in this one session. Parts are planned one after
+        another: local Ollama serves one call at a time."""
         whole = m.Utterance(text=text, source=source, captured_at=captured_at,
                             resolved_intent="compound", marker="compound")
         session.add(whole)
         session.flush()
         _emit("Split into parts", f"{len(parts)} parts")
-        futures = self._prefetch_plans(session, parts, now, history)
         token = _COMPOUND_UTT.set(whole.id)
         try:
             results = []
@@ -741,32 +788,10 @@ class Orchestrator:
                 _emit(f"Part {i + 1} of {len(parts)}", part)
                 results.append(self._handle_fresh(
                     session, part, source=source, captured_at=captured_at,
-                    now=now, confirmed=False, history=history, split=False,
-                    planned=futures[i]))
+                    now=now, confirmed=False, history=history, split=False))
         finally:
             _COMPOUND_UTT.reset(token)
         return self._merge_parts(results)
-
-    def _prefetch_plans(self, session, parts, now, history) -> list:
-        """Futures for the parts' plans when the backend can run calls side by
-        side; a part a pure precheck will answer is left out (no call)."""
-        if not _parallel_parts_allowed(self._config):
-            return [None] * len(parts)
-        from concurrent.futures import ThreadPoolExecutor
-
-        ctx = self._decide_context(session, history)
-        todo = [i for i, p in enumerate(parts)
-                if smalltalk_reply(p) is None and not self._complete_precheck(p)
-                and self._web_precheck(p) is None]
-        futures: list = [None] * len(parts)
-        if not todo:
-            return futures
-        pool = ThreadPoolExecutor(max_workers=len(todo), thread_name_prefix="io-part")
-        for i in todo:
-            futures[i] = pool.submit(self._planner_for(parts[i]), parts[i], now,
-                                     context=ctx)
-        pool.shutdown(wait=False)
-        return futures
 
     @staticmethod
     def _merge_parts(results: list[HandleResult]) -> HandleResult:
@@ -1028,6 +1053,26 @@ class Orchestrator:
                                     gate=self._gate, context=history)
         return HandleResult("file", None, answer.text, cards=[files_card(answer)],
                             intent_kind="files", shape=answer.shape)
+
+    def _register_precheck(self, session, text, *, source, captured_at):
+        """"Organise/index/catalogue my Documents folder (and rename it all)":
+        a register verb (files/aliases.py) with a folder word or a path is a
+        folder command whatever the router would say — no model, no split."""
+        from io_assistant.files.command import classify_file_command
+
+        cmd = classify_file_command(text)
+        if cmd.action != "register":
+            return None
+        folder_word = re.search(r"\b(?:folders?|directory|directories)\b", text, re.I)
+        # a bare "/x" in "remember to ask mum/dad" is not a path
+        if not folder_word and not (cmd.path and cmd.verb in
+                                    {"index", "register", "organise", "organize",
+                                     "catalogue", "catalog", "scan"}):
+            return None
+        _emit("Indexing", cmd.phrase or cmd.path or "")
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="file")
+        return self._file_register(session, cmd)
 
     def _faces_precheck(self, session, text: str):
         """"photos of Areeba" / "how many photos of Dan" / "last photo of
@@ -1592,6 +1637,41 @@ class Orchestrator:
         return HandleResult("query", None, ans.text, cards=query_cards(session, qa),
                             intent_kind="answer", shape="markdown")
 
+    def _everything_precheck(self, session, text, now, entities, *, source,
+                             captured_at, history) -> HandleResult | None:
+        """"I need everything I have on Marlow & Finch": search the user's
+        files (text + tags) first; deterministic shape match, no model to
+        route. Files hit and memory knows nothing named -> the file answer
+        (no planner call). Memory knows the name too -> both, memory first.
+        No file hit -> None, memory answers as before."""
+        from io_assistant.files.cards import files_card
+        from io_assistant.files.everything import everything_subject
+
+        if not (self._config.files.enabled and self._gate is not None):
+            return None
+        subject = everything_subject(text)
+        if subject is None:
+            return None
+        _emit("Searching your files", subject)
+        answer = self._files.search(session, f"all my files on {subject}", now,
+                                    gate=self._gate, context=history)
+        if not answer.hits:
+            return None
+        found = HandleResult("file", None, answer.text, cards=[files_card(answer)],
+                             intent_kind="files", shape=answer.shape)
+        if not entities:
+            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="file"))
+            session.flush()
+            return found
+        mem = self._memory_precheck(session, text, now, entities, source=source,
+                                    captured_at=captured_at, history=history)
+        if mem is None:
+            return found
+        return HandleResult("query", None, f"{mem.message}\n\nIn your files:\n{found.message}",
+                            cards=[*mem.cards, *found.cards], intent_kind="answer",
+                            shape="markdown")
+
     def _memory_precheck(self, session, text, now, entities, *, source, captured_at,
                          history) -> HandleResult | None:
         """Questions about a known person / place / item, or about the user's
@@ -1732,7 +1812,25 @@ class Orchestrator:
         goal = text if not history else (
             f"Earlier conversation (context only; don't repeat or redo it):\n"
             f"{history}\n\nThe user's message now: {text}")
-        return self._agent_outcome(loop, session, loop.run(goal))
+        res = loop.run(goal)
+        if (res.status == "done" and not res.steps and res.grants in (None, [], ())
+                and _CANNED_REFUSAL.search(res.answer or "")):
+            # the agent looked at nothing and refused: it has no tool for this,
+            # but the user can still be told how to do it themselves
+            session.commit()
+            return self._explain_turn(self._session_factory(), text, history)
+        return self._agent_outcome(loop, session, res)
+
+    def _explain_turn(self, session, text: str, history: str | None, *,
+                      source=None, captured_at=None) -> HandleResult:
+        _emit("Answering", text)
+        try:
+            reply = (self._backend.explain(text, context=history) or "").strip()
+        except Exception:
+            reply = ""
+        if not reply:
+            reply = "I couldn't work that one out just now. Try asking again."
+        return HandleResult("unknown", None, reply, intent_kind="answer")
 
     def _agent_outcome(self, loop, session, res) -> HandleResult:
         if res.status == "paused" and res.pending is not None:
@@ -1770,15 +1868,9 @@ class Orchestrator:
                                  self._config.files)
             if res.kind == "one":
                 target = res.path
-            elif res.kind == "many":
-                names = ", ".join(p.name for p in res.candidates)
-                return HandleResult("file", None,
-                                    f"I found a few — which one? {names}",
-                                    intent_kind="unknown")
             else:
-                return HandleResult("file", None,
-                                    "I couldn't find a folder called that.",
-                                    intent_kind="unknown", miss=True)
+                return HandleResult("file", None, _folder_not_one(res, "open"),
+                                    intent_kind="unknown", miss=res.kind == "none")
         try:
             card = open_folder(session, target, gate=self._gate,
                                index=self._file_index, config=self._config.files,
@@ -1808,16 +1900,9 @@ class Orchestrator:
                                           self._config.files)
             if res.kind == "one":
                 target = res.path
-            elif res.kind == "many":
-                names = ", ".join(p.name for p in res.candidates)
-                return HandleResult("file", None,
-                                    f"I found a few — which one? {names}",
-                                    intent_kind="unknown")
             else:
-                return HandleResult(
-                    "file", None,
-                    "I couldn't find that folder under your indexed locations.",
-                    intent_kind="unknown")
+                return HandleResult("file", None, _folder_not_one(res, "index"),
+                                    intent_kind="unknown", miss=res.kind == "none")
         try:
             result = self._file_index.register(session, target, self._gate,
                                                self._config.files)
@@ -1826,11 +1911,12 @@ class Orchestrator:
                                 intent_kind="error")
         for node in self._file_index.stale(session):
             self._indexer.index_path(session, Path(node.path), gate=self._gate)
-        return HandleResult(
-            "file", None,
-            f"Indexed {target.name} — {result.discovered} file(s).",
-            intent_kind="ack",
-        )
+        where = f" ({target})" if not cmd.path else ""
+        msg = f"Indexed {target.name}{where} — {result.discovered} file(s)."
+        if cmd.rearrange or (cmd.verb or "") in ORGANISE_VERBS:
+            msg += (" I index and tag files so you can find them; I never move "
+                    "or rename them, so the folder itself is unchanged.")
+        return HandleResult("file", None, msg, intent_kind="ack")
 
     def _summarize(self, session, result: PersistResult) -> str:
         by_id = {
