@@ -525,7 +525,11 @@ export function mount(root, ctx) {
   });
 
   renderAll();
-  loadRoots();
+  // never open on an empty "pick a folder" page: show the first folder
+  loadRoots().then(() => {
+    const first = roots.find((r) => r.kind === "dir");
+    if (!open && mode === "files" && first) openFolder(first.path);
+  });
 
   root._cleanup = () => {
     clearTimeout(indexTimer);
