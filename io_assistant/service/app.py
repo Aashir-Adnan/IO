@@ -33,6 +33,7 @@ from io_assistant.service.schemas import (
     FileForgetIn,
     FileForgetOut,
     FileOpenIn,
+    MailAttachmentIn,
     FileRegisterIn,
     FileRegisterOut,
     FileReindexIn,
@@ -685,6 +686,32 @@ def create_app(
     @app.get("/gmail/important")
     def gmail_important():
         return app.state.gmail.important()
+
+    @app.post("/mail/attachment/download")
+    def mail_attachment_download(body: MailAttachmentIn):
+        """The attachment chip's button: one attachment into IO's own mail
+        download folder (the chat command can name another folder). Saves only;
+        nothing is opened. Same Gmail client + token as chat mail."""
+        from io_assistant.mail import attachments as att
+        from io_assistant.mail.turn import UNAVAILABLE
+        from io_assistant.widgets.gmail import MailUnavailable
+
+        try:
+            client = app.state.gmail.client()
+        except MailUnavailable as e:
+            raise HTTPException(status_code=409, detail=UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]))
+        dest = os.path.expanduser(att.DEFAULT_DIR)
+        try:
+            saved = att.fetch_attachment(client, body.message_id, body.attachment_id, dest,
+                                         filename=body.name or None)
+        except att.TooLarge as e:
+            raise HTTPException(status_code=413, detail=str(e))
+        except att.AttachmentError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except Exception as e:  # noqa: BLE001 — quota, revoked token, network
+            raise HTTPException(status_code=502, detail=f"Gmail error: {e}")
+        return {"path": str(saved.path), "size": saved.size, "renamed": saved.renamed,
+                "name": saved.path.name, "risky": saved.risky}
 
     from io_assistant.widgets.tasks import alerts as widget_alerts, pending_tasks
 

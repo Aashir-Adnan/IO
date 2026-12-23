@@ -1783,6 +1783,11 @@ class Orchestrator:
             return None
         if intent.that and not self._mail().last_ids:
             return None          # "archive that" with no mail listed: not about mail
+        if intent.action in ("download", "send_file"):
+            from io_assistant.mail.files import MailFiles
+
+            self._mail().files = MailFiles(session, self._gate, self._config.files,
+                                           folder_not_one=_folder_not_one)
         _emit("Checking Gmail", intent.action)
         self._log_utterance(session, text=text, source=source, captured_at=captured_at,
                                 resolved_intent="query", marker="mail")
@@ -1790,7 +1795,10 @@ class Orchestrator:
 
     @staticmethod
     def _mail_result(r) -> HandleResult:
+        from io_assistant.models_domain import MailFilesCard
+
         return HandleResult("mail", None, r.message, pending=r.pending,
+                            cards=[MailFilesCard(**c) for c in r.cards],
                             intent_kind=r.kind, shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────

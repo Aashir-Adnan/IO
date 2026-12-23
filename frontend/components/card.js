@@ -112,6 +112,8 @@ export function renderCard(card, ctx) {
         try { host = new URL(s.url).hostname.replace(/^www\./, ""); } catch { /* keep */ }
         return `<a class="web-src" href="${escape(s.url)}" target="_blank" rel="noopener" title="${escape(s.title)}">${escape(host)}</a>`;
       }).join("");
+  } else if (card.type === "mail_files") {
+    mailFilesCard(card, ctx, el);
   } else if (card.type === "files") {
     el.className = "card card-files";
     const hits = uniqueHits(card.hits || []);
@@ -145,6 +147,67 @@ export function renderCard(card, ctx) {
     }
   }
   return el;
+}
+
+// Attachment chips: name, size, an icon by type, and (for mail still in Gmail) a
+// download button. `saved` rows show where the file went; `outgoing` rows are the
+// files on a send gate. Risky types carry a warning. Nothing here opens a file.
+export function fileSize(n) {
+  if (!n) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
+  return `${(n / 1073741824).toFixed(1)} GB`;
+}
+export function mailFileIcon(name, mime) {
+  const n = String(name || "").toLowerCase();
+  if (/^image\//.test(mime || "") || /\.(png|jpe?g|gif|webp|heic|bmp)$/.test(n)) return "image";
+  if (/\.(txt|md|csv|json|log|rtf)$/.test(n)) return "fileText";
+  return "file";
+}
+function mailFilesCard(card, ctx, el) {
+  el.className = "card card-files card-mailfiles";
+  const items = card.items || [];
+  const n = items.length;
+  const head = card.mode === "saved" ? "SAVED" : card.mode === "outgoing" ? "ATTACHED" : "ATTACHMENTS";
+  el.innerHTML = `<div class="card-h lbl"><span>${n} ${head}</span>` +
+    (card.folder ? `<span class="mf-where">${escape(card.folder)}</span>` : "") + `</div>`;
+  for (const it of items) {
+    const row = document.createElement("div");
+    row.className = "mf-row" + (it.risky ? " risky" : "");
+    const status = it.saved_path ? "saved" : it.note ? "note" : "";
+    row.innerHTML =
+      `${icon(mailFileIcon(it.name, it.mime), { size: 15, cls: "file-i" })}` +
+      `<span class="file-name" title="${escape(it.saved_path || it.name)}">${escape(it.name)}</span>` +
+      `<span class="mf-size">${escape(fileSize(it.size))}</span>` +
+      (it.risky ? `<span class="mf-warn" title="${escape(it.risky)}">${icon("warning", { size: 14 })}</span>` : "") +
+      (it.note && !it.saved_path ? `<span class="mf-note">${escape(it.note)}</span>` : "") +
+      (it.saved_path ? `<span class="mf-done">${icon("check", { size: 13 })}</span>` : "");
+    if (card.mode === "available" && it.message_id && ctx && ctx.api) {
+      const btn = document.createElement("button");
+      btn.className = "mf-dl";
+      btn.title = `Download ${it.name}`;
+      btn.setAttribute("aria-label", `Download ${it.name}`);
+      btn.innerHTML = icon("download", { size: 15 });
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const r = await ctx.api.mailAttachmentDownload(it);
+          btn.innerHTML = icon("check", { size: 15 });
+          btn.title = `Saved to ${r.path}`;
+          row.classList.add("saved");
+          if (r.risky) row.title = r.risky;
+        } catch (e) {
+          btn.disabled = false;
+          btn.innerHTML = icon("download", { size: 15 });
+          btn.title = String(e.message || e);
+          row.classList.add("failed");
+        }
+      });
+      row.appendChild(btn);
+    }
+    el.appendChild(row);
+  }
 }
 
 // A Claude Code handoff: polls the service while the job runs.

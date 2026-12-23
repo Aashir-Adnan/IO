@@ -261,3 +261,35 @@ def test_the_widget_drops_bulk_automated_and_job_mail(config):
     out = c.important(1)
     assert [i["subject"] for i in out["items"]] == ["Lease renewal"]       # first n that pass
     assert "List-Unsubscribe" in g.msgs.get_kwargs[0]["metadataHeaders"]
+
+
+def test_attachment_download_route_saves_to_default_dir(config, tmp_path, monkeypatch):
+    from io_assistant.mail.client import GmailClient
+    from tests.fake_gmail import FakeGmailService, attach_part, message
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    svc = FakeGmailService([message("m1", frm="A <a@b.c>", attachments=[
+        attach_part("m1", 1, "a.pdf", "application/pdf", b"PDFBYTES")])])
+
+    class Conn:
+        def client(self):
+            return GmailClient(svc)
+
+    class Down:
+        def client(self):
+            raise MailUnavailable("not_connected")
+
+    app = create_app(config, orchestrator=object(), engine=object(),
+                     conversations=object(), voice=object())
+    app.state.gmail = Conn()
+    with TestClient(app) as tc:
+        r = tc.post("/mail/attachment/download", json={"message_id": "m1", "attachment_id": "att-m1-1"})
+        assert r.status_code == 200 and r.json()["name"] == "a.pdf"
+        assert (tmp_path / "Downloads/IO/mail/a.pdf").read_bytes() == b"PDFBYTES"
+        r2 = tc.post("/mail/attachment/download", json={"message_id": "m1", "attachment_id": "att-m1-1"})
+        assert r2.json()["name"] == "a (1).pdf" and r2.json()["renamed"]
+        assert tc.post("/mail/attachment/download",
+                       json={"message_id": "m1", "attachment_id": "nope"}).status_code == 404
+        app.state.gmail = Down()
+        assert tc.post("/mail/attachment/download",
+                       json={"message_id": "m1", "attachment_id": "x"}).status_code == 409

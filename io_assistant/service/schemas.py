@@ -151,6 +151,12 @@ class FileContentOut(BaseModel):
     text: str
 
 
+class MailAttachmentIn(BaseModel):
+    message_id: str = Field(max_length=128)
+    attachment_id: str = Field(default="", max_length=2048)
+    name: str = Field(default="", max_length=255)    # for tiny parts that have no attachment id
+
+
 class FileOpenIn(BaseModel):
     path: str | None = None
     phrase: str | None = None

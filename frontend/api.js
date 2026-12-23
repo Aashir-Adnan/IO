@@ -120,6 +120,15 @@ export function Api(base = "") {
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
     async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
+    async mailAttachmentDownload(it) {
+      const r = await fetch(`${b}/mail/attachment/download`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message_id: it.message_id, attachment_id: it.attachment_id, name: it.name }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
+      return body;
+    },
     async gmailImportant() { return j(await fetch(`${b}/gmail/important`)); },
     async sync() { return j(await fetch(`${b}/sync`)); },
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },

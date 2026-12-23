@@ -27,7 +27,9 @@ BANK = message("m2", frm="Bank <alerts@bank.example>", subject="Statement ready"
 def by_sender(q, ms):
     if "from:" not in q:
         return ms
-    who = q.split("from:", 1)[1].split(" is:")[0].strip('"').split('"')[0].lower()
+    import re
+    mm = re.search(r'from:(?:"([^"]+)"|(\S+))', q)
+    who = (mm.group(1) or mm.group(2)).lower()
     return [x for x in ms if who in next(h["value"] for h in x["payload"]["headers"]
                                          if h["name"] == "From").lower()]
 
@@ -199,3 +201,69 @@ def test_mark_read_deny_changes_nothing(config, fake_backend, db, svc):
     assert "Dinner" in r.message
     ask(o, "no", pending=r.pending)
     assert svc.modified == []
+
+
+# --- attachments through chat ---------------------------------------------------
+def _att_box():
+    from tests.fake_gmail import attach_part
+    parts = [attach_part("a1", 1, "lease.pdf", "application/pdf", b"%PDF lease bytes"),
+             attach_part("a1", 2, "run.exe", "application/octet-stream", b"MZ")]
+    return FakeGmailService([message("a1", frm="Sana Ahmed <sana@example.com>", subject="Lease",
+                                     attachments=parts)], matches=by_sender)
+
+
+def test_download_in_chat_saves_under_home_default_without_model(config, fake_backend, db, tmp_path,
+                                                                 monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    db.add(m.Person(canonical_name="Sana Ahmed", aliases=["Sana"]))
+    db.flush()
+    svc = _att_box()
+    r = ask(orch(config, fake_backend, db, FakeConnector(svc)), "download the attachments from Sana's email")
+    d = tmp_path / "Downloads" / "IO" / "mail"
+    assert (d / "lease.pdf").read_bytes() == b"%PDF lease bytes" and (d / "run.exe").exists()
+    assert fake_backend.calls == [] and "can run code" in r.message
+    assert r.cards and r.cards[0].type == "mail_files" and r.cards[0].mode == "saved"
+
+
+def test_download_to_named_folder_through_the_gate(config, fake_backend, db, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    docs = tmp_path / "Documents"
+    docs.mkdir()
+    config.files.enabled = True
+    config.files.allowlist_roots = [str(tmp_path)]
+    svc = _att_box()
+    r = ask(orch(config, fake_backend, db, FakeConnector(svc)),
+            "save the PDF Sana sent me to my Documents folder")
+    assert (docs / "lease.pdf").exists() and not (docs / "run.exe").exists(), r.message
+    assert "Documents" in r.message
+
+
+def test_send_a_file_in_chat_is_gated_then_sent(config, fake_backend, db, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    docs = tmp_path / "Documents"
+    docs.mkdir()
+    f = docs / "taxes.pdf"
+    f.write_bytes(b"tax bytes " * 100)
+    config.files.enabled = True
+    config.files.allowlist_roots = [str(tmp_path)]
+    svc = FakeGmailService([SANA, BANK], matches=by_sender)
+    o = orch(config, fake_backend, db, FakeConnector(svc))
+    r = ask(o, f"send {f} to sana@example.com")
+    assert r.intent_kind == "gate" and svc.sent == []
+    assert "taxes.pdf" in r.message and r.cards[0].mode == "outgoing"
+    ask(o, "yes", pending=r.pending)
+    from tests.fake_gmail import decode_mime
+    parts = list(decode_mime(svc.sent[0]).iter_attachments())
+    assert parts[0].get_filename() == "taxes.pdf" and parts[0].get_content() == f.read_bytes()
+
+
+def test_send_refuses_a_file_outside_what_io_may_read(config, fake_backend, db, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    secret = tmp_path / "private" / "diary.txt"
+    secret.parent.mkdir()
+    secret.write_text("dear diary")
+    config.files.enabled = True
+    config.files.allowlist_roots = [str(tmp_path / "Documents")]
+    svc = FakeGmailService([SANA], matches=by_sender)
+    r = ask(orch(config, fake_backend, db, FakeConnector(svc)), f"send {secret} to sana@example.com")
+    assert r.pending is None and svc.sent == [] and "can't read" in r.message
