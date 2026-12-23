@@ -8,7 +8,7 @@ __all__ = ["build_agent", "UNDO_ROOT"]
 UNDO_ROOT = Path("~/.local/share/io/agent-undo")
 
 
-def build_agent(config, session, backend, *, on_step=None, on_always=None):
+def build_agent(config, session, backend, *, on_step=None, on_always=None, drive=None):
     """Wire an AgentLoop for one run inside `session` (audit rows are written
     there; the caller commits). Reach = the [files] AccessGate plus registered
     paths. Writes pause the run for a per-folder grant; a path outside that
@@ -37,5 +37,10 @@ def build_agent(config, session, backend, *, on_step=None, on_always=None):
                     registered_keys=lambda: index.authorized_keys(session),
                     undo_root=undo_root, on_always=always)
     model = config.backend.instruct_model
+    drive_tools = None
+    if drive is not None:                  # a DriveConnector: Drive tools only while connected
+        from io_assistant.drive.tools import DriveTools
+
+        drive_tools = DriveTools(drive, tools)
     return AgentLoop(backend, tools, config=config.agent, audit=AgentAudit(session),
-                     on_step=on_step, model=model)
+                     on_step=on_step, model=model, drive=drive_tools)

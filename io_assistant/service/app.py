@@ -778,6 +778,27 @@ def create_app(
     def gmail_important():
         return app.state.gmail.important()
 
+    from io_assistant.drive.connector import DriveConnector
+
+    app.state.drive = DriveConnector(config)
+    try:
+        orchestrator.drive = app.state.drive     # chat + agent Drive files (drive/turn.py)
+    except AttributeError:
+        pass                                     # a test stand-in orchestrator
+
+    @app.get("/drive")
+    def drive_status():
+        return app.state.drive.status()
+
+    @app.post("/drive/connect")
+    def drive_connect():
+        return app.state.drive.connect()
+
+    @app.post("/drive/disconnect")
+    def drive_disconnect():
+        app.state.drive.disconnect()
+        return {"ok": True}
+
     from io_assistant.widgets.tasks import alerts as widget_alerts, pending_tasks
 
     @app.get("/tasks")

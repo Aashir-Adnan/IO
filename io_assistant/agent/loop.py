@@ -80,16 +80,24 @@ def _system_template() -> str:
     return load_prompt("agent_system.txt")      # carries IO's persona
 
 
-def _system_prompt(tools: FsTools, writes: bool) -> str:
+_DRIVE_ON = (" The user's Google Drive is connected: drive_list shows what is there, "
+             "drive_download saves one file into IO's download folder, and drive_upload "
+             "sends a local file or folder to Drive (the user is asked first; it never "
+             "replaces anything). Use them only when the user asks about Drive.")
+
+
+def _system_prompt(tools: FsTools, writes: bool, drive: bool = False) -> str:
     tpl = _system_template()
     return tpl.format(home=tools.home, os=f"{platform.system()} {platform.release()}",
                       roots=tools.roots_text(),
                       now=local_now().isoformat(timespec="minutes"),
-                      write_rules=_WRITES_ON if writes else _WRITES_OFF)
+                      write_rules=(_WRITES_ON if writes else _WRITES_OFF) + (_DRIVE_ON if drive else ""))
 
 
 def _describe(c: ToolCall) -> str:
     a = c.args
+    if c.name == "drive_upload":
+        return f"drive_upload {a.get('path')}"
     if c.name == "write_file":
         return f"write_file {a.get('path')} ({len(str(a.get('content') or ''))} chars)"
     if c.name in ("move", "copy"):
@@ -110,7 +118,8 @@ def _call_key(c: ToolCall) -> str:
 class AgentLoop:
     def __init__(self, backend, tools: FsTools, *, config: AgentConfig, audit=None,
                  on_step: Callable[[StepRecord], None] | None = None,
-                 clock: Callable[[], float] = time.monotonic, model: str | None = None):
+                 clock: Callable[[], float] = time.monotonic, model: str | None = None,
+                 drive=None):
         self._backend = backend
         self._tools = tools
         self._cfg = config
@@ -119,7 +128,13 @@ class AgentLoop:
         self._clock = clock
         self._model = model
         self._specs: list[ToolSpec] = list(READ_TOOLS) + (list(WRITE_TOOLS) if config.writes else [])
+        self._dtools = drive if (drive is not None and drive.available()) else None
+        if self._dtools is not None:
+            from io_assistant.drive.tools import DRIVE_SPECS
+
+            self._specs += [x for x in DRIVE_SPECS if x.kind == "read" or config.writes]
         self._offered = {s.name for s in self._specs}
+        self._drive_ok: dict[str, str] = {}      # call id -> fingerprint of what the user allowed
         self.grants = TaskGrants()
         self._pending: PendingApproval | None = None
         self._scripted = False
@@ -130,7 +145,8 @@ class AgentLoop:
         self._run = self._audit.start(goal, model=self._model) if self._audit else None
         self._tools.begin_run(self._run.id if self._run is not None else f"t{int(time.time())}")
         self._messages: list[dict] = [
-            {"role": "system", "content": _system_prompt(self._tools, self._cfg.writes)},
+            {"role": "system", "content": _system_prompt(self._tools, self._cfg.writes,
+                                                          self._dtools is not None)},
             {"role": "user", "content": goal},
         ]
         self._steps: list[StepRecord] = []
@@ -165,7 +181,16 @@ class AgentLoop:
         if self._pending is None:
             raise RuntimeError("this run is not waiting for approval")
         p, self._pending = self._pending, None
-        if approve:
+        if p.kind == "drive_upload":
+            if approve:
+                self._drive_ok[p.call.id] = self._drive_fp
+                self._approved_call = p.call.id
+            else:
+                self._queue.pop(0)
+                self._record(p.call, ok=False, approved=False,
+                             out="error: the user declined this upload. Do not try again; "
+                                 "say what you would have uploaded.")
+        elif approve:
             folder = Path(p.folder)
             if p.kind == "access":
                 if scope == "always":
@@ -216,6 +241,13 @@ class AgentLoop:
                         self._queue.pop(0)
                         self._messages.append(self._tool_msg(c, "error: step budget reached"))
                         continue
+                    ask = self._drive_ask(c)
+                    if ask is not None:
+                        self._elapsed += self._clock() - t0
+                        self._pending = ask
+                        if self._audit and self._run is not None:
+                            self._audit.set_status(self._run, "paused", grants=self.grants.as_list())
+                        return self._result("paused", "")
                     need = self._needs_approval(c)
                     if need is not None:
                         kind, folder = need
@@ -275,6 +307,17 @@ class AgentLoop:
                            pending=self._pending, grants=self.grants.as_list())
 
     # --- pieces ----------------------------------------------------------
+    def _drive_ask(self, c: ToolCall) -> PendingApproval | None:
+        """A Drive upload always waits for the user's Allow, once per call."""
+        if c.name != "drive_upload" or c.name not in self._offered or c.id in self._drive_ok:
+            return None
+        try:
+            detail, where, fp = self._dtools.prepare_upload(c.args)
+        except ToolError:
+            return None                      # a bad call: let it run and report the error
+        self._drive_fp = fp
+        return PendingApproval(kind="drive_upload", folder=where, call=c, detail=detail)
+
     def _needs_approval(self, c: ToolCall) -> tuple[str, Path] | None:
         """("access", folder): a path outside the allowed places, one click to
         allow. ("grant", folder): a change in a folder not yet granted this task."""
@@ -297,14 +340,19 @@ class AgentLoop:
         key = _call_key(c)
         self._seen[key] = self._seen.get(key, 0) + 1
         undo, diff, hard = None, "", False
-        if c.name in TOOLS_BY_NAME and c.name not in self._offered:
+        from io_assistant.drive.tools import DRIVE_NAMES
+
+        if (c.name in TOOLS_BY_NAME or c.name in DRIVE_NAMES) and c.name not in self._offered:
             ok, out = False, f"error: '{c.name}' is not available here"
         elif self._seen[key] > _MAX_REPEATS and not self._scripted:
             ok, out = False, ("error: you already made this exact call; its result is "
                               "above. Use it, or try something different.")
         else:
             try:
-                res, ok = self._tools.run(c.name, c.args), True
+                if c.name in DRIVE_NAMES:
+                    res, ok = self._dtools.run(c.name, c.args, fingerprint=self._drive_ok.pop(c.id, None)), True
+                else:
+                    res, ok = self._tools.run(c.name, c.args), True
                 if isinstance(res, WriteOutcome):
                     out, undo, diff = res.text, res.undo, res.diff
                 else:

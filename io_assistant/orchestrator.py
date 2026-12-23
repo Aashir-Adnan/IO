@@ -436,6 +436,7 @@ from io_assistant.mail.turn import PendingMail  # noqa: E402
 from io_assistant.conversation.pending import (  # noqa: E402
     Candidate, PendingQuestion, match_answer, numbered_lines)
 from io_assistant.conversation.manager import for_call as _for_call  # noqa: E402
+from io_assistant.drive.turn import PendingDrive  # noqa: E402
 
 
 @dataclass
@@ -512,6 +513,8 @@ class Orchestrator:
         self._files = self._file_index = self._indexer = self._gate = None
         self._index_queue = None   # set by the service so _file_open defers indexing
         self.mail = None           # GmailConnector, set by the service (chat mail)
+        self.drive = None          # DriveConnector, set by the service (Drive files)
+        self._drive_turn = None
         self.coding = None         # HandoffManager (Claude Code handoff), set below / by the service
         self._coding_turn = None
         self._mail_turn = None
@@ -611,6 +614,11 @@ class Orchestrator:
             approve = bool(_YES.match(text or ""))
             _emit("Gmail", "approved" if approve else "declined")
             return self._mail_result(self._mail().resolve(pending, approve))
+        if isinstance(pending, PendingDrive):
+            # Allow / Don't allow on an upload — no model call.
+            approve = bool(_YES.match(text or ""))
+            _emit("Google Drive", "approved" if approve else "declined")
+            return self._drive_result(self._drive_t().resolve(pending, approve))
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
@@ -680,6 +688,11 @@ class Orchestrator:
                                     captured_at=captured_at, resolved_intent="query",
                                     marker="coding")
                 return self._coding_result(reply)
+
+        if self.drive is not None and not confirmed and reuse_uid is None:
+            res = self._drive_precheck(session, text, source=source, captured_at=captured_at)
+            if res is not None:
+                return res
 
         if self.mail is not None and not confirmed and reuse_uid is None:
             res = self._mail_precheck(session, text, now,
@@ -1803,6 +1816,35 @@ class Orchestrator:
         return HandleResult("coding", None, r.message, pending=r.pending, cards=r.cards,
                             intent_kind=r.kind, shape="markdown", gate_kind=r.gate_kind)
 
+    # ── Drive files: deterministic first (drive/intent.py, drive/turn.py) ──
+    def _drive_t(self):
+        if self._drive_turn is None:
+            from io_assistant.drive.turn import DriveTurn
+
+            self._drive_turn = DriveTurn(self.drive)
+        return self._drive_turn
+
+    def _drive_precheck(self, session, text, *, source, captured_at):
+        """Patterns only, no model. None -> route as usual."""
+        from io_assistant.drive.intent import parse
+        from io_assistant.drive.localpaths import LocalPaths
+        from io_assistant.files.paths import AccessGate
+
+        intent = parse(text)
+        if intent is None:
+            return None
+        _emit("Google Drive", intent.action)
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="query", marker="drive")
+        local = LocalPaths(session, self._gate or AccessGate(self._config.files),
+                           self._config.files)
+        return self._drive_result(self._drive_t().handle(intent, local))
+
+    @staticmethod
+    def _drive_result(r) -> HandleResult:
+        return HandleResult("drive", None, r.message, pending=r.pending,
+                            intent_kind=r.kind, shape="markdown")
+
     # ── Gmail: deterministic first (mail/intent.py, mail/turn.py) ─────────
     def _mail(self):
         if self._mail_turn is None:
@@ -1839,14 +1881,16 @@ class Orchestrator:
         from io_assistant.agent import build_agent
 
         def on_step(step):
-            stage = ("Reading your files" if step.name in _AGENT_READS
+            stage = ("Google Drive" if step.name.startswith("drive_")
+                     else "Reading your files" if step.name in _AGENT_READS
                      else "Changing your files")
             _emit(stage, step.summary or step.name)
 
         _emit("Working on your computer", text)
         session = self._session_factory()
         loop = build_agent(self._config, session, self._backend, on_step=on_step,
-                           on_always=self._queue_indexing(session))
+                           on_always=self._queue_indexing(session),
+                           drive=self.drive)
         # context first, clearly marked; the user's message last (what the
         # model acts on) — so small talk doesn't replay the previous task
         history = _for_call(history, "agent")
@@ -1886,6 +1930,11 @@ class Orchestrator:
             session.commit()                     # audit so far; keep the session
             p = res.pending
             pending = PendingAgent(loop=loop, session=session, finish=finish)
+            if p.kind == "drive_upload":
+                return HandleResult(
+                    "agent", None,
+                    f"I'd like to {p.detail}.\nAllow this upload?",
+                    pending=pending, intent_kind="gate")
             if p.kind == "access":
                 # soft ask: one line + Allow for this task / Always allow / Don't allow
                 return HandleResult(
