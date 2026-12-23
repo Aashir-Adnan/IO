@@ -497,7 +497,8 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 }
 .composer button:hover { color: var(--ink); background: var(--fill); }
 .composer .composer-mic { color: var(--link); }
-.composer .composer-send { color: var(--link); }
+.composer .composer-send, .composer .composer-stop { color: var(--link); }
+.composer .composer-stop[hidden], .composer .composer-send[hidden] { display: none; }
 .composer-mic.rec { color: var(--rec); }
 
 /* live "processing" overlay on the input while a turn is in flight */
@@ -1770,7 +1771,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .askbar-live { order: 1; } .askbar-in { order: 2; } .askbar-act { order: 6; } .askbar-cancel { order: 7; }
 .askbar-mic { order: 8; } .askbar-send { order: 9; }
 .composer textarea { order: 2; } .composer .composer-status { order: 3; }
-.composer .composer-mic { order: 8; } .composer .composer-send { order: 9; }
+.composer .composer-mic { order: 8; } .composer .composer-send, .composer .composer-stop { order: 9; }
 .attach-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2); max-width: 100%; }
 .attach-chip { display: inline-flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 var(--sp-1) 0 var(--sp-3);
   border-radius: var(--r-pill); background: var(--fill-strong); color: var(--ink); font: 500 var(--fs-xs)/1 var(--font-body); max-width: 220px; }

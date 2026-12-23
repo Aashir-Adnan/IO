@@ -63,6 +63,11 @@ export async function mount(root, ctx) {
       if (reply.stream_audio && ctx.store.get().autoSpeak !== "never") ctx.speakStream(reply.text);
       else if (reply.audio_b64 && ctx.store.get().autoSpeak !== "never") ctx.speak(reply.audio_b64);
     } catch (e) {
+      if (e && e.status === 409) {          // Stop pressed while it was being transcribed
+        ctx.onTurn && ctx.onTurn({ type: "answer", kind: "answer", intent: "unknown", text: "Stopped. Nothing was changed.",
+          shape: "text", cards: [], conversation_id: ctx.store.get().conversationId });
+        return;
+      }
       ctx.goto("standby");
     }
   };

@@ -18,6 +18,8 @@ export function Api(base = "") {
 
   return {
     async health() { return j(await fetch(`${b}/health`)); },
+    // Stop the running turn (safe to call twice or after it finished)
+    async stop() { return j(await fetch(`${b}/stop`, { method: "POST" })); },
     async voiceHealth() {
       try { return j(await fetch(`${b}/voice/health`)); }
       catch (e) { return { whisper: false, tts: false, voice: "?", reason: String(e) }; }

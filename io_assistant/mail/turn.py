@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 
+from io_assistant import cancel
 from io_assistant.backend.interface import BackendParseError
 from io_assistant.mail import attachments as att
 from io_assistant.mail.client import Draft, MailMeta, MailQuery
@@ -299,11 +300,17 @@ class MailTurn:
         items, lines, warns, saved = [], [], [], 0
         for m, a in picked:
             try:
+                cancel.check()
                 s = att.fetch_attachment(c, m.id, a.attachment_id, dest, filename=a.filename)
             except (att.TooLarge, att.AttachmentError) as e:
                 items.append(self._item(a, note=str(e)))
                 lines.append(f"- {a.filename}: {e}")
                 continue
+            except cancel.TurnCancelled:
+                cancel.note(f"Saved {saved} of {_n(len(picked), 'attachment')} to {_short(dest)} "
+                            "before I stopped; no partial file was left." if saved else
+                            "No attachment was saved; no partial file was left.")
+                raise
             saved += 1
             note = f"already had {a.filename}, saved as {s.path.name}" if s.renamed else None
             items.append(self._item(a, saved_path=str(s.path), note=note, size=s.size))
@@ -405,7 +412,10 @@ class MailTurn:
             c = self._conn.client()
         except MailUnavailable as e:
             return MailReply(UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]), "error")
+        started = False
         try:
+            cancel.check()
+            started = True
             if p.kind == "send":
                 try:
                     c.send(p.draft)
@@ -417,5 +427,11 @@ class MailTurn:
                 return MailReply(f"Archived {p.label}. They're still in All Mail.")
             c.modify(p.ids, remove=["UNREAD"])
             return MailReply(f"Marked {p.label} as read.")
+        except cancel.TurnCancelled:
+            what = "email" if p.kind == "send" else "change"
+            cancel.note(f"The {what} was being sent to Gmail when I stopped, so I can't tell whether "
+                        "it went through. Check Gmail." if started else
+                        f"Stopped before the {what} was sent: nothing was sent or changed.")
+            raise
         except Exception as e:  # noqa: BLE001
             return _error(e)

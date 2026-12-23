@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import math
 
+from io_assistant import cancel
+
 from io_assistant.config import Config, whisper_model_for
 from io_assistant.transcribe.interface import Transcript, TranscribeError
 
@@ -35,7 +37,10 @@ class WhisperTranscriber:
         model = self._load()
         try:
             segments, _info = model.transcribe(wav_path, vad_filter=True)
-            segs = list(segments)
+            segs = []
+            for s in segments:        # lazy: a Stop ends it between segments
+                cancel.check()
+                segs.append(s)
         except Exception as e:  # noqa: BLE001
             raise TranscribeError(str(e)) from e
         text = " ".join(s.text.strip() for s in segs).strip()

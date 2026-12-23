@@ -10,6 +10,7 @@ from datetime import datetime
 
 import httpx
 
+from io_assistant import cancel
 from io_assistant.config import Config
 from io_assistant.models_domain import AnswerShape, ExtractionResult, Intent
 from io_assistant.extract.schema import SCHEMA_JSON, FEWSHOT  # Task 8 provides these
@@ -67,16 +68,29 @@ class LocalBackend:
         self._interrupt = fn
 
     def _post_chat(self, body: dict, timeout: float) -> dict:
-        if self._interrupt is None:
+        tok = cancel.current.get()
+        if tok is not None:
+            tok.check()                     # a stopped turn never starts another call
+        if self._interrupt is None and tok is None:
             with httpx.Client(timeout=timeout) as client:
                 resp = client.post(self._url, json=body)
                 resp.raise_for_status()
                 return resp.json()
         body = {**body, "stream": True}
         parts: list[str] = []
+        tool_calls: list = []
         last: dict = {}
-        if self._interrupt():
-            raise ModelCallPreempted("a chat turn is running")
+
+        def stopped() -> bool:
+            return bool((self._interrupt is not None and self._interrupt())
+                        or (tok is not None and tok.is_set()))
+
+        def gone(msg: str):                 # a Stop wins over a background preempt
+            return cancel.TurnCancelled() if tok is not None and tok.is_set() \
+                else ModelCallPreempted(msg)
+
+        if stopped():
+            raise gone("a chat turn is running")
         # Plain http.client so a watcher thread can shut the socket down the
         # moment `interrupt` turns true: that wakes a read blocked on a silent
         # prompt evaluation (the first ~0.3-1 s, no stream line to poll) and
@@ -89,7 +103,7 @@ class LocalBackend:
 
         def watch():
             while not done.wait(0.01):
-                if self._interrupt():
+                if stopped():
                     preempted.set()
                     try:
                         if conn.sock is not None:
@@ -109,26 +123,31 @@ class LocalBackend:
                 line = resp.readline()
                 if not line:
                     break
-                if preempted.is_set() or self._interrupt():
-                    raise ModelCallPreempted("a chat turn started")
+                if preempted.is_set() or stopped():
+                    raise gone("a chat turn started")
                 if not line.strip():
                     continue
                 last = json.loads(line)
-                parts.append(((last.get("message") or {}).get("content")) or "")
+                msg = last.get("message") or {}
+                parts.append(msg.get("content") or "")
+                tool_calls += msg.get("tool_calls") or []
             if preempted.is_set():          # the watcher cut the stream: EOF, not "done"
-                raise ModelCallPreempted("a chat turn started")
-        except ModelCallPreempted:
+                raise gone("a chat turn started")
+        except (ModelCallPreempted, cancel.TurnCancelled):
             raise
         except (OSError, http.client.HTTPException, ValueError) as e:
             if preempted.is_set():
-                raise ModelCallPreempted("a chat turn started") from e
+                raise gone("a chat turn started") from e
             if isinstance(e, ValueError):
                 raise
             raise httpx.HTTPError(str(e)) from e
         finally:
             done.set()
             conn.close()
-        return {**last, "message": {"role": "assistant", "content": "".join(parts)}}
+        message = {"role": "assistant", "content": "".join(parts)}
+        if tool_calls:
+            message["tool_calls"] = tool_calls
+        return {**last, "message": message}
 
     def _options(self) -> dict:
         # temperature 0 + a fixed seed: the same prompt gives the same answer
@@ -214,10 +233,7 @@ class LocalBackend:
         if tools:
             body["tools"] = ollama_tools(tools)
         try:
-            with httpx.Client(timeout=300) as client:
-                resp = client.post(self._url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
+            data = self._post_chat(body, 300)
         except httpx.HTTPError as e:
             raise LocalBackendError(f"ollama chat failed: {e}") from e
         message = data.get("message") if isinstance(data, dict) else None
