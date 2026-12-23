@@ -131,6 +131,19 @@ function paintUpdate(u) {
   pill.hidden = !on;
   if (on) pill.textContent = `Update available · ${u.behind}`;
 }
+// One-shot note after a launch-time auto-update (✓ Updated to abc1234), or a
+// plain "couldn't update" if it rolled back; the pill takes over after 8 s.
+async function showUpdateNotice() {
+  try {
+    const n = await api.updateNotice();
+    const pill = document.getElementById("update-pill");
+    if (!n || !n.kind || !pill) return;
+    pill.hidden = false;
+    pill.textContent = n.kind === "updated" ? `✓ Updated to ${n.sha}` : "Update didn't apply · running the previous version";
+    pill.title = n.kind === "updated" ? (n.subjects || []).join(" · ") : (n.detail || "");
+    setTimeout(() => paintUpdate(store.get().update), 8000);
+  } catch { /* an older server */ }
+}
 async function checkUpdate() {
   try { paintUpdate(await api.update()); } catch { /* offline, or an older server */ }
 }
@@ -340,6 +353,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("update-pill").onclick = () => settings.open();
   checkSync();
   setInterval(checkSync, 30 * 1000);
+  showUpdateNotice();
   setTimeout(checkUpdate, 20000);           // after the service's first fetch
   setInterval(checkUpdate, 10 * 60 * 1000);
 });

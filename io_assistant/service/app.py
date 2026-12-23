@@ -1140,6 +1140,13 @@ def create_app(
         st = u.check_now() if refresh else u.status
         return {"enabled": True, "repo": u.repo is not None, **st.as_dict()}
 
+    @app.get("/update/notice")
+    def update_notice():
+        """What launch-time auto-update did ('Updated to …'); handed out once."""
+        from io_assistant.updates.auto import read_notice
+        u = app.state.updater
+        return (read_notice(u.repo) if u.repo is not None else None) or {}
+
     @app.post("/update/apply")
     def update_apply():
         u = app.state.updater

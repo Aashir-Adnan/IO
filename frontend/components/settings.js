@@ -147,6 +147,19 @@ function mountUpdates(box, ctx) {
   ctx.api.update().then((u) => { ctx.setUpdate(u); paint(u); }).catch(() => paint(null));
 }
 
+// "Keep IO up to date automatically" (updates.auto_apply): applies at the next launch.
+function mountAutoUpdate(box, ctx) {
+  ctx.api.settingsConfig().then((b) => {
+    const f = b.fields.find((x) => x.key === "updates.auto_apply");
+    if (!f) return;
+    box.innerHTML = `<label class="cfg-row"><span class="cfg-l">${esc(f.label)}<small>${esc(f.help)}</small></span>
+      <input type="checkbox" class="cfg-switch" ${f.value ? "checked" : ""} /></label>`;
+    box.querySelector("input").onchange = (e) => {
+      ctx.api.saveSettingsConfig({ "updates.auto_apply": e.target.checked }).catch(() => { e.target.checked = !e.target.checked; });
+    };
+  }).catch(() => {});
+}
+
 // IO configuration: whitelisted config options (server-checked), saved to
 // config.local.toml; they apply the next time IO opens.
 function mountConfig(box, ctx) {
@@ -242,6 +255,7 @@ export function Settings(el, scrim, ctx) {
         </section>
         <section class="settings-sec">
           <div class="settings-sec-h">Updates</div>
+          <div class="settings-autoupdate"></div>
           <div class="settings-updates"></div>
         </section>
         <section class="settings-sec">
@@ -283,6 +297,7 @@ export function Settings(el, scrim, ctx) {
     mountAccount(el.querySelector(".settings-account"), ctx);
     mountGmail(el.querySelector(".settings-gmail"), ctx);
     mountDrive(el.querySelector(".settings-drive"), ctx);
+    mountAutoUpdate(el.querySelector(".settings-autoupdate"), ctx);
     mountUpdates(el.querySelector(".settings-updates"), ctx);
     unpair = mountPair(el.querySelector(".settings-pair"), ctx);
   }

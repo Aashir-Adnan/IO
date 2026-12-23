@@ -196,6 +196,7 @@ export function Api(base = "") {
     async importResume(id) { return j(await fetch(`${b}/import/${id}/resume`, { method: "POST" })); },
     async importUndo(id) { return j(await fetch(`${b}/import/${id}/undo`, { method: "POST" })); },
     async update(refresh = false) { return j(await fetch(`${b}/update${refresh ? "?refresh=1" : ""}`)); },
+    async updateNotice() { return j(await fetch(`${b}/update/notice`)); },
     async applyUpdate() { return j(await fetch(`${b}/update/apply`, { method: "POST" })); },
 
     // People (offline face library)
