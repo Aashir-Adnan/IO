@@ -74,8 +74,9 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
                           required=False),
         }),
     ToolSpec(
-        "read_file", "Read a file's text with line numbers (pdf and docx too). "
-                     "Long files come in pages: pass offset to continue.",
+        "read_file", "Read a text file with line numbers: any text-like file works "
+                     "(code, config, logs, .env, notes, csv, json, no extension), plus pdf "
+                     "and docx. Long files come in pages: pass offset to continue.",
         "read", {
             "path": Param("string", "file path"),
             "offset": Param("integer", "first line to read, from 1", required=False),
@@ -113,6 +114,19 @@ WRITE_TOOLS: tuple[ToolSpec, ...] = (
         "write", {
             "src": Param("string", "existing file or folder"),
             "dst": Param("string", "new full path, including the folder and the name"),
+        }),
+    ToolSpec(
+        "copy", "Copy a file or a whole folder (recursively, any file type, keeps dates). "
+                "The original stays. dst is a folder to copy INTO (keeps the name) or a new "
+                "full path; leave dst out to duplicate beside the original. Never overwrites: "
+                "if the name is taken it picks 'name copy'. If the result says it stopped at "
+                "the limit, call copy again with the same src, dst set to the new folder it "
+                "names, and resume='yes'.",
+        "write", {
+            "src": Param("string", "existing file or folder"),
+            "dst": Param("string", "folder to copy into, or the new full path", required=False),
+            "resume": Param("string", "'yes' only to continue a copy that stopped at the limit",
+                            required=False),
         }),
     ToolSpec(
         "delete", "Move a file or folder to the trash (the user can restore it).",

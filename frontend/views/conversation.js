@@ -140,6 +140,9 @@ export async function mount(root, ctx) {
   composer.focus();
   ctx._composer = composer;
 
+  // text a view wants in the box for the user to finish (library "ask IO to edit this")
+  if (ctx._prefill) { const t = ctx._prefill; ctx._prefill = null; composer.setText(t); }
+
   // a turn queued from another view (standby ask bar, library "ask about this")
   if (ctx._pending) {
     const t = ctx._pending; ctx._pending = null;
@@ -337,6 +340,12 @@ function renderAssistant(thread, frame, ctx, after) {
       // a local merge of the handoff branch; never pushed
       bar.innerHTML = `<button class="btn btn-primary" data-yes>Merge</button><button class="btn" data-deny>Don't merge</button>`;
       bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
+    } else if (frame.intent === "agent" && frame.gate_kind === "access") {
+      // a folder outside IO's locations: one click, for this task or for good
+      bar.innerHTML = `<button class="btn btn-primary" data-yes>Allow for this task</button><button class="btn" data-always>Always allow</button><button class="btn" data-deny>Don't allow</button>`;
+      bar.querySelector("[data-yes]").onclick = () => { bar.remove(); sendTurn(ctx, "yes", { confirmToken: frame.pending_token }); };
+      bar.querySelector("[data-always]").onclick = () => { bar.remove(); sendTurn(ctx, "always", { confirmToken: frame.pending_token }); };
       bar.querySelector("[data-deny]").onclick = () => { bar.remove(); sendTurn(ctx, "no", { confirmToken: frame.pending_token }); };
     } else if (frame.intent === "agent") {
       // the agent paused for a per-folder grant: answer it either way

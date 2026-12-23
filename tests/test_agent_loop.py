@@ -88,7 +88,7 @@ def test_tool_errors_go_back_to_the_model_and_the_run_continues(home):
     ])
     res = _loop(home, be).run("read /etc/passwd")
     assert res.status == "done"
-    assert "access denied" in be.seen[1][-1]["content"]
+    assert "off-limits" in be.seen[1][-1]["content"]
     assert "unknown tool" in be.seen[2][-1]["content"]
     assert [s.ok for s in res.steps] == [False, False]
 
@@ -186,7 +186,7 @@ def test_build_agent_reaches_registered_folders_and_audits(db, tmp_path, config)
                           AgentTurn("Ship phase 1.", [])])
 
     denied = build_agent(cfg, db, be).run("what's the plan?")
-    assert denied.steps[0].ok is False                  # not registered yet
+    assert denied.status == "paused" and denied.pending.kind == "access"   # not registered yet: one click
 
     FileIndex(lambda: db).register(db, proj, AccessGate(cfg.files), cfg.files)
     be = ScriptedBackend([AgentTurn("", [call("read_file", path=str(proj / "plan.md"))]),
@@ -244,3 +244,19 @@ def test_small_talk_needs_no_tools(home):
     b = ScriptedBackend([AgentTurn("Hi. What do you need?", [])])
     res = _loop(home, b).run("hi")
     assert res.answer == "Hi. What do you need?"
+
+
+def test_claiming_a_change_without_making_one_is_nudged_then_replaced(home):
+    be = ScriptedBackend([
+        AgentTurn("I've updated the rent in the lease.", []),
+        AgentTurn("Done, I changed it.", []),
+    ])
+    res = _loop(home, be).run("change the rent")
+    assert res.status == "done" and "haven't changed anything" in res.answer
+    assert "not changed anything" in be.seen[1][-1]["content"]
+
+
+def test_an_honest_nothing_changed_answer_is_not_nudged(home):
+    be = ScriptedBackend([AgentTurn("I haven't changed anything; which file?", [])])
+    res = _loop(home, be).run("change the rent")
+    assert res.answer.startswith("I haven't changed anything; which")

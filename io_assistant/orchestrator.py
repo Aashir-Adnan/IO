@@ -428,6 +428,8 @@ class PendingAgent:
 
     loop: object
     session: object
+    # a deterministic run (no model) phrases its own answer: finish(loop) -> str
+    finish: object = None
 
 
 from io_assistant.mail.turn import PendingMail  # noqa: E402
@@ -456,6 +458,12 @@ from io_assistant.agent.tools import READ_TOOLS as _READ_SPECS  # noqa: E402
 
 _AGENT_READS = {t.name for t in _READ_SPECS}
 _YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", re.I)
+_ALWAYS = re.compile(r"^\s*(always|always allow|allow always|yes,? always|every time)\b", re.I)
+
+
+def _tilde(s: str) -> str:
+    home = str(Path.home())
+    return str(s).replace(home + "/", "~/").replace(home, "~") if home not in ("", "/") else str(s)
 
 
 def _folder_not_one(res, verb: str) -> str:
@@ -564,10 +572,13 @@ class Orchestrator:
             return self._next_queued(res, pending.queued)
         if isinstance(pending, PendingAgent):
             # Reply to "allow changes in <folder>?" — resume the paused run.
-            approve = bool(_YES.match(text or ""))
+            always = bool(_ALWAYS.match(text or ""))
+            approve = always or bool(_YES.match(text or ""))
             _emit("Working on your computer", "approved" if approve else "declined")
-            return self._agent_outcome(pending.loop, pending.session,
-                                       pending.loop.resume(approve=approve))
+            return self._agent_outcome(
+                pending.loop, pending.session,
+                pending.loop.resume(approve=approve, scope="always" if always else "task"),
+                finish=pending.finish)
         from io_assistant.coding.turn import PendingCodingChoice, PendingCodingMerge
         if isinstance(pending, (PendingCodingChoice, PendingCodingMerge)):
             _emit("Claude Code", "answer")
@@ -674,6 +685,11 @@ class Orchestrator:
             listed = self._list_folder(session, text)
             if listed is not None:
                 return listed
+
+        if not confirmed and reuse_uid is None and self._gate is not None:
+            copied = self._copy_precheck(text, history)
+            if copied is not None:
+                return copied
 
         if not confirmed and reuse_uid is None:
             known = self._known_query(session, text, now,
@@ -1806,7 +1822,8 @@ class Orchestrator:
 
         _emit("Working on your computer", text)
         session = self._session_factory()
-        loop = build_agent(self._config, session, self._backend, on_step=on_step)
+        loop = build_agent(self._config, session, self._backend, on_step=on_step,
+                           on_always=self._queue_indexing(session))
         # context first, clearly marked; the user's message last (what the
         # model acts on) — so small talk doesn't replay the previous task
         goal = text if not history else (
@@ -1832,22 +1849,89 @@ class Orchestrator:
             reply = "I couldn't work that one out just now. Try asking again."
         return HandleResult("unknown", None, reply, intent_kind="answer")
 
-    def _agent_outcome(self, loop, session, res) -> HandleResult:
+    def _queue_indexing(self, session):
+        """After "always allow" registers a folder, index it in the background."""
+        def queue(_folder):
+            q = getattr(self, "_index_queue", None)
+            if q is not None and self._file_index is not None:
+                q.enqueue_many(n.path for n in self._file_index.stale(session))
+        return queue
+
+    def _agent_outcome(self, loop, session, res, finish=None) -> HandleResult:
         if res.status == "paused" and res.pending is not None:
             session.commit()                     # audit so far; keep the session
             p = res.pending
+            pending = PendingAgent(loop=loop, session=session, finish=finish)
+            if p.kind == "access":
+                # soft ask: one line + Allow for this task / Always allow / Don't allow
+                return HandleResult(
+                    "agent", None,
+                    f"I need access to {_tilde(p.folder)} for this — it isn't one of my "
+                    "locations yet. Allow IO to work there?",
+                    pending=pending, intent_kind="gate", gate_kind="access")
             return HandleResult(
                 "agent", None,
-                f"I'd like to make changes in {p.folder} — first: {p.detail}.\n"
+                f"I'd like to make changes in {_tilde(p.folder)} — first: {_tilde(p.detail)}.\n"
                 "Allow changes there for this task?",
-                pending=PendingAgent(loop=loop, session=session),
-                intent_kind="gate")
+                pending=pending, intent_kind="gate", gate_kind="grant")
         session.commit()
-        msg = res.answer or "Done."
+        msg = finish(loop) if (finish is not None and res.status == "done") else (res.answer or "Done.")
+        diffs = [st.diff for st in res.steps if st.diff][:2]
+        shape = "text"
+        if diffs:
+            shape = "markdown"
+            msg += "\n\n" + "\n\n".join(f"```diff\n{d}\n```" for d in diffs)
         if res.grants and res.run_id is not None:
             msg += (f"\n\nI changed files in {', '.join(res.grants)}. "
                     f"Undo it any time: `io agent-undo {res.run_id}`.")
-        return HandleResult("agent", None, msg, intent_kind="answer")
+        return HandleResult("agent", None, msg, intent_kind="answer", shape=shape)
+
+    # ── copy: "copy my Photos folder to Backup" — Python resolves, no model ──
+    def _copy_precheck(self, text: str, history: str | None) -> HandleResult | None:
+        cfg = self._config
+        if not (cfg.agent.enabled and cfg.agent.writes and self._gate is not None):
+            return None
+        from io_assistant.agent import build_agent
+        from io_assistant.agent.types import ToolCall
+        from io_assistant.files.copycmd import copy_answer, parse_copy, resolve_ref
+
+        ask = parse_copy(text)
+        if ask is None:
+            return None
+        session = self._session_factory()
+        loop = build_agent(cfg, session, self._backend,
+                           on_always=self._queue_indexing(session))
+        home = Path.home()
+
+        def resolve(phrase, want_file):
+            return resolve_ref(phrase, session=session, gate=self._gate, config=cfg.files,
+                               home=home, tools=loop._tools, want_file=want_file)
+
+        src = resolve(ask.src, True)
+        dst = resolve(ask.dst, False) if ask.dst else None
+        for ref, phrase in ((src, ask.src), (dst, ask.dst)):
+            if ref is not None and ref.kind == "many":
+                session.commit()
+                lines = "\n".join(f"{i}. {p}" for i, p in enumerate(ref.candidates, 1))
+                first = ref.candidates[0]
+                return HandleResult(
+                    "file", None,
+                    f"“{phrase}” matches {len(ref.candidates)} places — which one?\n{lines}\n"
+                    f"Tell me which, e.g. “{text.rstrip('.?! ')} (the one in {first.parent.name})”.",
+                    intent_kind="unknown")
+        if src.kind == "none" or (dst is not None and dst.kind == "none"):
+            session.commit()
+            return self._agent_turn(text, history)      # the agent can search and ask
+        _emit("Changing your files", f"copy {ask.src}")
+        call = ToolCall(id="copy1", name="copy", args={
+            "src": src.raw or str(src.path),
+            **({"dst": dst.raw or str(dst.path)} if dst is not None else {})})
+        res = loop.run_calls(text, [call])
+        label = src.raw or str(src.path)
+        return self._agent_outcome(
+            loop, session, res,
+            finish=lambda lp: copy_answer(lp.outcomes, label,
+                                          (dst.raw or str(dst.path)) if dst else None))
 
     def _file_open(self, session, cmd) -> HandleResult:
         from io_assistant.files.cards import gallery_card

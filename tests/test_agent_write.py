@@ -41,7 +41,7 @@ def run(fs, name, **args):
 # --- specs ---------------------------------------------------------------
 def test_write_tools_are_registered_as_write_kind():
     names = {s.name for s in WRITE_TOOLS}
-    assert names == {"write_file", "edit_file", "make_dir", "move", "delete"}
+    assert names == {"write_file", "edit_file", "make_dir", "move", "copy", "delete"}
     assert all(TOOLS_BY_NAME[n].kind == "write" for n in names)
 
 

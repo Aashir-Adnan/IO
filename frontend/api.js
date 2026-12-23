@@ -202,6 +202,9 @@ export function Api(base = "") {
     async fileContent(path) {
       return j(await fetch(`${b}/files/content?path=` + encodeURIComponent(path)));
     },
+    async fileText(path) {
+      return j(await fetch(`${b}/files/text?path=` + encodeURIComponent(path)));
+    },
     async openFolder({ path, phrase } = {}) {
       return j(await fetch(`${b}/files/open`, {
         method: "POST", headers: { "content-type": "application/json" },

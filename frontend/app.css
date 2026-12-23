@@ -1156,9 +1156,11 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
 }
 .lightbox-doc-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
   flex: none; padding: var(--sp-4) var(--sp-5); border-bottom: 1px solid var(--hair);
   font: 500 var(--fs-xs)/1 var(--font-mono); letter-spacing: .04em; color: var(--ink-2);
 }
+.lightbox-edit { font: 500 var(--fs-xs)/1 var(--font-body, inherit); letter-spacing: 0; }
 .lightbox-doc-body {
   flex: 1; margin: 0; padding: var(--sp-5); overflow: auto;
   font: var(--fs-sm)/1.6 var(--font-mono); color: var(--ink);

@@ -905,6 +905,32 @@ def create_app(
                 raise HTTPException(status_code=404, detail=doc.status)
             return FileContentOut(path=str(p), title=doc.title, text=doc.text[:20000])
 
+        @app.get("/files/text")
+        def files_text(path: str, max_bytes: int = 400_000):
+            """Any text-like file, decided by its content (not its extension),
+            shown read-only in the viewer. Binary -> 415; long -> truncated."""
+            from io_assistant.files.textio import decode_text, detect
+
+            p = gate.resolve(path)
+            with factory() as s:
+                try:
+                    gate.assert_allowed(p, registered_keys=file_index.authorized_keys(s))
+                except AccessDenied as e:
+                    raise HTTPException(status_code=400, detail=e.reason)
+            if not p.is_file():
+                raise HTTPException(status_code=404, detail="not a file")
+            max_bytes = max(1000, min(max_bytes, 2_000_000))
+            with open(p, "rb") as f:
+                raw = f.read(max_bytes + 1)
+            info = detect(raw[:max_bytes])
+            if not info.is_text:
+                raise HTTPException(status_code=415, detail="binary")
+            cut = len(raw) > max_bytes
+            text = decode_text(raw[:max_bytes], info)
+            if cut:
+                text += "\n…[the file continues; IO can read the rest]"
+            return {"path": str(p), "title": p.name, "text": text, "truncated": cut}
+
         # --- media (Phase 2C) ------------------------------------------
         import datetime as _dt
 

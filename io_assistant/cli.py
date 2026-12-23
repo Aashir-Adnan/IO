@@ -296,7 +296,7 @@ def agent(goal: list[str],
 
     def show(step):
         mark = "ok " if step.ok else "err"
-        if step.ok and step.name in {"write_file", "edit_file", "make_dir", "move", "delete"}:
+        if step.ok and step.name in {"write_file", "edit_file", "make_dir", "move", "copy", "delete"}:
             typer.echo(f"  [{mark}] {step.summary}")
             return
         arg = next(iter(step.args.values()), "") if step.args else ""
@@ -309,6 +309,11 @@ def agent(goal: list[str],
             res = loop.run(" ".join(goal))
             while res.status == "paused":
                 p = res.pending
+                if p.kind == "access":
+                    typer.echo(f"\n  IO needs access to {p.folder} ({p.detail})")
+                    ok = yes or typer.confirm("  Allow IO to work there for this task?", default=False)
+                    res = loop.resume(approve=ok)
+                    continue
                 typer.echo(f"\n  IO wants to change files in {p.folder}")
                 typer.echo(f"  first: {p.detail}")
                 ok = yes or typer.confirm("  Allow changes there for this task?", default=False)
