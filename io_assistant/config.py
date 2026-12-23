@@ -236,6 +236,17 @@ class ImporterConfig(BaseModel):
     model: str = ""
 
 
+class ContextConfig(BaseModel):
+    # Per-chat managed context: a running summary of older turns + the recent
+    # turns (conversation/). The summary itself is deterministic and free; the
+    # optional model-written "gist" is a polish that runs in the background,
+    # only when IO is idle, and yields to the next chat turn at once.
+    polish: bool = True
+    polish_every: int = 6          # folded turns before a new gist is worth writing
+    polish_idle_s: float = 20.0    # quiet time (no chat turn) before a polish may start
+    pending_ttl_s: int = 600       # how long IO waits for the answer to its question
+
+
 class CodingConfig(BaseModel):
     # Hand coding work on the user's git projects to Claude Code ("I want X
     # done on <project>"). Off by default; spec 2026-12-21-claude-code-handoff.
@@ -275,6 +286,7 @@ class Config(BaseModel):
     importer: ImporterConfig = ImporterConfig()
     coding: CodingConfig = CodingConfig()
     faces: FacesConfig = FacesConfig()
+    context: ContextConfig = ContextConfig()
 
     @property
     def owner_name(self) -> str:

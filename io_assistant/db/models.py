@@ -266,6 +266,27 @@ class Conversation(SyncMixin, Base):
     updated_at: Mapped[dt.datetime] = _updated_at()
 
 
+class ConversationContext(Base):
+    """Per-chat managed context (migration 0016): the running summary of the
+    turns older than the verbatim window, and the pending question. Device-local
+    and derived, so not in the sync wire format."""
+    __tablename__ = "conversation_contexts"
+
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True)
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict,
+                                          server_default=text("'{}'::jsonb"))
+    gist: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    covered_through: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0,
+                                                 server_default="0")
+    gist_through: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0,
+                                              server_default="0")
+    pending: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    pending_expires_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+
 class Message(SyncMixin, Base):
     __tablename__ = "messages"
     __table_args__ = (

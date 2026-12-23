@@ -431,6 +431,9 @@ class PendingAgent:
 
 
 from io_assistant.mail.turn import PendingMail  # noqa: E402
+from io_assistant.conversation.pending import (  # noqa: E402
+    Candidate, PendingQuestion, match_answer, numbered_lines)
+from io_assistant.conversation.manager import for_call as _for_call  # noqa: E402
 
 
 @dataclass
@@ -449,6 +452,11 @@ class HandleResult:
     # yes/no "Did you finish X?" — its "no" must reach the server (it files
     # the note), unlike a store gate's "Rephrase" which just dismisses.
     gate_kind: str | None = None
+    # IO asked a question and keeps the request open: the next message is
+    # first tried as the answer (conversation/pending.py). Persisted on the chat.
+    ask: PendingQuestion | None = None
+    # what a continued request just decided ("opened /x") -> the chat summary
+    decision: str | None = None
 
 
 # the agent's tool steps, as chat progress (drives Nexus: reading = researching)
@@ -458,22 +466,28 @@ _AGENT_READS = {t.name for t in _READ_SPECS}
 _YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", re.I)
 
 
-def _folder_not_one(res, verb: str) -> str:
+def _folder_not_one(res, verb: str, *, handler: str = "", original: str = "",
+                    args: dict | None = None):
     """Reply when a spoken folder name didn't resolve to exactly one folder.
-    Several: list them to pick from (with a rephrase that picks one). None:
-    closest names first; a direct path is only the last suggestion."""
+    Several: list them to pick from, and keep the request open as a pending
+    question — "the second one" then opens it. None: closest names first; a
+    direct path is only the last suggestion. Returns (text, ask-or-None)."""
     if res.kind == "many":
+        cands = [Candidate(str(i), f"{p.name} ({p.parent})", {"path": str(p)})
+                 for i, p in enumerate(res.candidates, 1)]
         lines = "\n".join(f"{i}. {p}" for i, p in enumerate(res.candidates, 1))
-        first = res.candidates[0]
-        hint = f"{verb} the {first.name} folder in {first.parent.name}"
-        return (f"I found {len(res.candidates)} folders with that name — which one?\n"
-                f"{lines}\nTell me which, e.g. “{hint}”.")
+        text = (f"I found {len(res.candidates)} folders with that name — which one?\n"
+                f"{lines}\nTell me the number, or say “the second one”.")
+        ask = (PendingQuestion(handler=handler, original=original, question=text,
+                               candidates=cands, args=dict(args or {}))
+               if handler else None)
+        return text, ask
     if res.suggestions:
         names = ", ".join(f"{p.name} ({p.parent})" for p in res.suggestions)
         return (f"I couldn't find a folder with that name. Closest: {names}. "
-                "If it's somewhere else, give me its path.")
+                "If it's somewhere else, give me its path."), None
     return ("I couldn't find a folder with that name in the places I can look "
-            "(three levels down). If it's somewhere else, give me its path.")
+            "(three levels down). If it's somewhere else, give me its path."), None
 
 
 class Orchestrator:
@@ -516,6 +530,7 @@ class Orchestrator:
         pending: PendingStore | PendingComplete | PendingConfirmDone | None = None,
         history: str | None = None,
         on_progress=None,
+        ask: PendingQuestion | None = None,
     ) -> HandleResult:
         """Acquire one session for the whole call, commit it (the verbatim
         utterance and any records), and always close it. A swallowed
@@ -537,6 +552,7 @@ class Orchestrator:
                     confirmed=confirmed,
                     pending=pending,
                     history=history,
+                    ask=ask,
                 )
                 session.commit()
                 return result
@@ -556,7 +572,14 @@ class Orchestrator:
         confirmed: bool,
         pending: PendingStore | PendingComplete | PendingConfirmDone | None,
         history: str | None = None,
+        ask: PendingQuestion | None = None,
     ) -> HandleResult:
+        if ask is not None and pending is None:
+            # the previous turn asked a question: is this its answer?
+            continued = self._continue_ask(session, ask, text, history=history)
+            if continued is not None:
+                return continued
+            # not an answer: the question is dropped, this is a new request
         if isinstance(pending, PendingQueue):
             res = self._handle_in_session(
                 session, text, source=source, captured_at=captured_at,
@@ -754,7 +777,7 @@ class Orchestrator:
     @staticmethod
     def _decide_context(session, history):
         from io_assistant.collections.registry import routing_preamble
-        return routing_preamble(session) + (history or "") or None
+        return routing_preamble(session) + (_for_call(history, "plan") or "") or None
 
     # --- compound messages ----------------------------------------------------
     def _split(self, text: str) -> list[str]:
@@ -1045,7 +1068,7 @@ class Orchestrator:
 
     def _action_open_folder(self, session, args, *, text, now, history, **_):
         from io_assistant.files.command import FileCommand
-        return self._file_open(session, FileCommand(action="open", phrase=args.get("name") or text, path=None))
+        return self._file_open(session, FileCommand(action="open", phrase=args.get("name") or text, path=None, original=text))
 
     def _action_search_files(self, session, args, *, text, now, history, **_):
         from io_assistant.files.cards import files_card
@@ -1390,7 +1413,7 @@ class Orchestrator:
             # picked: never a close. Store it, through the same store branch
             # (and guarded speculative check) as any other store turn.
             try:
-                extraction = self._backend.extract(text, now, context=history)
+                extraction = self._backend.extract(text, now, context=_for_call(history, "extract"))
             except Exception:  # noqa: BLE001 — store branch reports the failure
                 extraction = None
             return self._dispatch_step(
@@ -1809,6 +1832,7 @@ class Orchestrator:
         loop = build_agent(self._config, session, self._backend, on_step=on_step)
         # context first, clearly marked; the user's message last (what the
         # model acts on) — so small talk doesn't replay the previous task
+        history = _for_call(history, "agent")
         goal = text if not history else (
             f"Earlier conversation (context only; don't repeat or redo it):\n"
             f"{history}\n\nThe user's message now: {text}")
@@ -1849,6 +1873,50 @@ class Orchestrator:
                     f"Undo it any time: `io agent-undo {res.run_id}`.")
         return HandleResult("agent", None, msg, intent_kind="answer")
 
+    # --- continue the thread (conversation/pending.py) ------------------------
+    def _continuations(self) -> dict:
+        return {"open_folder": self._cont_folder, "register_folder": self._cont_folder}
+
+    def _continue_ask(self, session, ask: PendingQuestion, text: str, *, history=None):
+        """The user's message as the answer to IO's last question. A
+        HandleResult when it is one (the original request continues with the
+        choice filled in, no model call), None when it is a new request."""
+        if ask.expired():
+            return None
+        ans = match_answer(ask, text)
+        if ans is None:
+            return None
+        _emit("Continuing", ask.original[:60] or ask.question[:60])
+        if ans.kind == "ambiguous":          # several fit: narrow the list, ask again
+            subset = [ask.candidates[i] for i in ans.options]
+            q = (f"Still two or more match — which one?\n{numbered_lines(subset)}"
+                 "\nTell me the number.")
+            again = PendingQuestion(
+                handler=ask.handler, original=ask.original, question=q,
+                candidates=subset, args=ask.args, turns=ask.turns + 1)
+            return HandleResult("file", None, q, intent_kind="unknown", ask=again)
+        handler = self._continuations().get(ask.handler)
+        if handler is None:
+            return None
+        return handler(session, ask, ans, text)
+
+    def _cont_folder(self, session, ask: PendingQuestion, ans, text) -> HandleResult:
+        from io_assistant.files.command import FileCommand
+
+        if ans.kind in ("no",):
+            return HandleResult("file", None, "Okay — I won't open anything.",
+                                intent_kind="ack")
+        cand = ask.candidates[ans.index or 0]
+        path = cand.value["path"]
+        if ask.handler == "register_folder":
+            res = self._file_register(session, FileCommand(
+                "register", path=path, verb=ask.args.get("verb"),
+                rearrange=bool(ask.args.get("rearrange"))))
+        else:
+            res = self._file_open(session, FileCommand("open", path=path))
+        res.decision = f"{ask.original or 'folder'} → {path}"
+        return res
+
     def _file_open(self, session, cmd) -> HandleResult:
         from io_assistant.files.cards import gallery_card
         from io_assistant.files.command import resolve_folder
@@ -1869,8 +1937,11 @@ class Orchestrator:
             if res.kind == "one":
                 target = res.path
             else:
-                return HandleResult("file", None, _folder_not_one(res, "open"),
-                                    intent_kind="unknown", miss=res.kind == "none")
+                msg, ask = _folder_not_one(
+                    res, "open", handler="open_folder",
+                    original=cmd.original or cmd.phrase or "")
+                return HandleResult("file", None, msg, intent_kind="unknown",
+                                    miss=res.kind == "none", ask=ask)
         try:
             card = open_folder(session, target, gate=self._gate,
                                index=self._file_index, config=self._config.files,
@@ -1901,8 +1972,12 @@ class Orchestrator:
             if res.kind == "one":
                 target = res.path
             else:
-                return HandleResult("file", None, _folder_not_one(res, "index"),
-                                    intent_kind="unknown", miss=res.kind == "none")
+                msg, ask = _folder_not_one(
+                    res, "index", handler="register_folder",
+                    original=cmd.original or cmd.phrase or "",
+                    args={"verb": cmd.verb, "rearrange": cmd.rearrange})
+                return HandleResult("file", None, msg, intent_kind="unknown",
+                                    miss=res.kind == "none", ask=ask)
         try:
             result = self._file_index.register(session, target, self._gate,
                                                self._config.files)

@@ -1,0 +1,9 @@
+Update the running summary of a conversation between a user and IO (their personal assistant).
+
+Previous summary:
+{gist}
+
+New turns since then:
+{turns}
+
+Write the updated summary: at most 3 short sentences, 300 characters in all. Keep only what a later reply needs: what the user wants or is doing, names, files and folders in play, decisions made, anything still waiting on an answer. Drop greetings and pleasantries. Never invent anything that is not in the text. Output the summary only.

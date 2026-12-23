@@ -182,6 +182,28 @@ class FakeBackend:
             raise BackendParseError("no decide plan set on FakeBackend")
         return plan
 
+    def summarize_chat(self, gist: str, turns: str) -> str:
+        """The background gist polish; `set_gist_polish(text, delay=...)`
+        scripts it. `delay` makes it slow, polling `_interrupt` like the real
+        streaming call does (ModelCallPreempted when a chat turn starts)."""
+        import time
+        from io_assistant.backend.interface import ModelCallPreempted
+        self.calls.append("summarize_chat")
+        self.last_gist_input = (gist, turns)
+        end = time.monotonic() + getattr(self, "_gist_delay", 0.0)
+        while time.monotonic() < end:
+            if getattr(self, "_interrupt", None) and self._interrupt():
+                self.gist_aborted = True
+                raise ModelCallPreempted("a chat turn started")
+            time.sleep(0.005)
+        return getattr(self, "_gist", "GIST")
+
+    def set_gist_polish(self, text: str, delay: float = 0.0):
+        self._gist, self._gist_delay = text, delay
+
+    def set_interrupt(self, fn):
+        self._interrupt = fn
+
     def set_explain(self, s: str):
         self._explain = s
 
