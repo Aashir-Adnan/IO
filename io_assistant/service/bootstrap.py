@@ -8,14 +8,60 @@ from pathlib import Path
 
 from io_assistant.config import Config
 
-__all__ = ["BootstrapError", "db_reachable", "ensure_database", "ensure_models", "ensure_ollama",
+__all__ = ["BootstrapError", "LINKS", "db_reachable", "installed_models", "resolve_installed", "ensure_database", "ensure_models", "ensure_ollama",
            "ensure_searxng", "ollama_reachable", "project_root"]
 
 
+# Pages the launch screen may open (user clicks; the desktop browser does the
+# fetching, never IO). Keyed so the page can't ask for an arbitrary URL.
+LINKS = {
+    "ollama": "https://ollama.com/download",
+    "docker": "https://docs.docker.com/get-docker/",
+}
+_LINK_LABELS = {"ollama": "Get Ollama", "docker": "Get Docker"}
+
+# Rough download sizes (Ollama reports none before a pull), for the button.
+_APPROX_SIZE = {
+    "qwen3:4b-instruct-2507-q4_K_M": "2.5 GB",
+    "qwen2.5:7b": "4.7 GB",
+    "qwen2.5:7b-instruct": "4.7 GB",
+    "qwen3:8b": "5.2 GB",
+    "nomic-embed-text": "274 MB",
+}
+
+# Tags Ollama's library publishes as the same weights (same digest, e.g.
+# qwen2.5:7b == qwen2.5:7b-instruct, 845dbda0ea48). Either one satisfies the other.
+_SAME_WEIGHTS = (("qwen2.5:7b", "qwen2.5:7b-instruct"),)
+
+
 class BootstrapError(Exception):
-    def __init__(self, message: str):
+    """A start-up failure the user can act on. `message` is the plain-text
+    version (headless / fallback dialog); `payload()` is what the launch screen
+    renders: a headline, an optional detail line, the models it can download,
+    a typed-command fallback, an allow-listed link and whether Retry applies."""
+
+    def __init__(self, message: str, *, kind: str = "error", headline: str = "",
+                 detail: str = "", models: tuple[str, ...] = (), command: str = "",
+                 link: str = "", retry: bool = True):
         super().__init__(message)
         self.message = message
+        self.kind = kind
+        self.headline = headline or message.split("\n")[0]
+        self.detail = detail
+        self.models = tuple(models)
+        self.command = command
+        self.link = link
+        self.retry = retry
+
+    def payload(self) -> dict:
+        return {
+            "kind": self.kind, "headline": self.headline, "detail": self.detail,
+            "models": [{"name": m, "size": _APPROX_SIZE.get(m, "")} for m in self.models],
+            "command": self.command,
+            "link": ({"key": self.link, "label": _LINK_LABELS.get(self.link, "Open")}
+                     if self.link in LINKS else None),
+            "retry": self.retry,
+        }
 
 
 def project_root() -> Path:
@@ -61,8 +107,10 @@ def ensure_database(config: Config, *, start_container: bool = True) -> None:
             raise BootstrapError("The database is not reachable.")
         if shutil.which("docker") is None:
             raise BootstrapError(
-                "Docker Desktop isn't running. Start Docker Desktop, then "
-                "reopen IO.")
+                "Docker isn't running. Start Docker, then reopen IO.",
+                kind="docker", headline="Docker isn't running.",
+                detail="IO keeps its memory in a local database that runs in Docker. "
+                       "Start Docker, then try again.", link="docker")
         compose = project_root() / "docker-compose.yml"
         try:
             subprocess.run(
@@ -75,13 +123,17 @@ def ensure_database(config: Config, *, start_container: bool = True) -> None:
         except Exception as e:  # noqa: BLE001
             detail = getattr(e, "stderr", "") or str(e)
             raise BootstrapError(
-                f"Couldn't start the database container.\n\n{detail}") from e
+                f"Couldn't start the database container.\n\n{detail}",
+                kind="database", headline="The database didn't start.",
+                detail=str(detail).strip()[-300:]) from e
         for _ in range(60):
             if db_reachable(config):
                 break
             time.sleep(1)
         else:
-            raise BootstrapError("The database container did not become ready.")
+            raise BootstrapError("The database container did not become ready.",
+                                 kind="database", headline="The database isn't ready yet.",
+                                 detail="Give it a moment, then try again.")
     _alembic_upgrade(config)
 
 
@@ -120,7 +172,17 @@ def ensure_ollama(config: Config, *, wait_s: float = 15) -> None:
         return
     exe = shutil.which("ollama")
     if exe is None or _ollama_is_system_service():
-        raise BootstrapError("Ollama isn't running (sudo systemctl start ollama).")
+        if exe is None:
+            raise BootstrapError(
+                "Ollama isn't installed. Get it from ollama.com/download.",
+                kind="install_ollama", headline="Ollama isn't installed.",
+                detail="IO runs its model on this computer through Ollama. "
+                       "Install it, then try again.", link="ollama")
+        raise BootstrapError(
+            "Ollama isn't running (sudo systemctl start ollama).",
+            kind="ollama_stopped", headline="Ollama isn't running.",
+            detail="It's a system service, so it needs to be started once.",
+            command="sudo systemctl start ollama")
     import os
 
     env = dict(os.environ, OLLAMA_MAX_LOADED_MODELS="1", OLLAMA_NUM_PARALLEL="1")
@@ -132,7 +194,9 @@ def ensure_ollama(config: Config, *, wait_s: float = 15) -> None:
         if ollama_reachable(config):
             return
         time.sleep(0.25)
-    raise BootstrapError("Ollama did not start.")
+    raise BootstrapError("Ollama did not start.", kind="ollama_stopped",
+                         headline="Ollama didn't start.",
+                         detail="Try again in a moment.", command="ollama serve")
 
 
 def ensure_searxng(config: Config) -> None:
@@ -148,23 +212,81 @@ def ensure_searxng(config: Config) -> None:
                    check=True, capture_output=True, text=True, timeout=180)
 
 
+def _norm(name: str) -> str:
+    return name if ":" in name else name + ":latest"
+
+
+def installed_models(config: Config, timeout: float = 5.0) -> dict[str, str] | None:
+    """{name: digest} from the local Ollama's /api/tags; None if it can't be
+    read (the caller then lets the model load decide)."""
+    try:
+        import httpx
+
+        r = httpx.get(config.backend.ollama_url.rstrip("/") + "/api/tags", timeout=timeout)
+        r.raise_for_status()
+        return {m["name"]: m.get("digest", "") for m in r.json().get("models", [])}
+    except Exception:
+        return None
+
+
+def resolve_installed(name: str, installed: dict[str, str]) -> str | None:
+    """The installed name that satisfies `name`: itself (":latest" implied) or
+    a tag that is the same weights. Deterministic, no model call."""
+    have = {_norm(n): n for n in installed}
+    if _norm(name) in have:
+        return have[_norm(name)]
+    for group in _SAME_WEIGHTS:
+        if name in group:
+            for alt in group:
+                if _norm(alt) in have:
+                    return have[_norm(alt)]
+    return None
+
+
 def ensure_models(config: Config) -> None:
-    """Launch readiness for the local model: Ollama up, then the instruct
-    model LOADED (with the options every call uses), so the first message is
-    answered at warm speed. A missing model is explained, not hidden."""
+    """Launch readiness for the local model: Ollama up, the models present
+    (a missing one raises a BootstrapError the launch screen turns into a
+    Download button), then the instruct model LOADED (with the options every
+    call uses), so the first message is answered at warm speed."""
     b = config.backend
     if b.provider == "anthropic" and b.embedder != "ollama":
         return
     ensure_ollama(config)
     if b.provider == "anthropic":
         return
+    installed = installed_models(config)
+    if installed is not None:
+        need: list[str] = []
+        have = resolve_installed(b.instruct_model, installed)
+        if have:
+            b.instruct_model = have      # an equivalent tag is installed: use it
+        else:
+            need.append(b.instruct_model)
+        if b.embedder == "ollama" and not resolve_installed(b.embed_model, installed):
+            need.append(b.embed_model)
+        if need:
+            raise _missing(need)
     from io_assistant.backend.local import LocalBackend, LocalBackendError
 
     try:
         LocalBackend(config).warm()
     except LocalBackendError as e:
         if "404" in str(e) or "not found" in str(e).lower():
-            raise BootstrapError(
-                f"The model {b.instruct_model} isn't installed.\n"
-                f"Run: ollama pull {b.instruct_model}") from e
-        raise BootstrapError(f"Couldn't load the local model: {e}") from e
+            raise _missing([b.instruct_model]) from e
+        raise BootstrapError(f"Couldn't load the local model: {e}", kind="model",
+                             headline="The model didn't load.",
+                             detail=str(e)[:300]) from e
+
+
+def _missing(models: list[str]) -> BootstrapError:
+    names = ", ".join(models)
+    many = len(models) > 1
+    cmds = "; ".join(f"ollama pull {m}" for m in models)
+    return BootstrapError(
+        f"The model{'s' if many else ''} {names} {'aren' if many else 'isn'}'t installed.\n"
+        f"Run: {cmds}",
+        kind="pull", models=tuple(models), command=cmds.replace("; ", " && "),
+        headline=f"{names} {'aren' if many else 'isn'}'t installed yet.",
+        detail="IO can download "
+               + ("them" if many else "it")
+               + " for you. It runs on this computer once it's here.")
