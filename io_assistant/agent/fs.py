@@ -170,6 +170,10 @@ class FsTools(WriteMixin):
                 folder = folder.parent
             if self.hard_stop_reason(folder):
                 raise HardStop(f"{p}: off-limits (too broad to allow). Name a folder.") from None
+            if folder == self.home or folder in self.home.parents:
+                raise ToolError(f"{p}: that is the whole home folder, too broad to ask for. "
+                                "Don't guess a path: find the folder the user named with "
+                                f"list_dir or glob under {self.roots_text()}, then use it.") from None
             raise NeedAccess(p, folder, self.roots_text()) from None
 
     def check_write(self, p: Path) -> None:

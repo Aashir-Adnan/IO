@@ -197,3 +197,9 @@ def test_dotdot_escape_asks_never_silently_reads(home):
     _, tools = build(home, ScriptedBackend([]))
     with pytest.raises(NeedAccess):
         tools.run("read_file", {"path": str(home / "Documents/../Pictures/Trip/a.txt")})
+
+
+def test_asking_for_the_whole_home_folder_is_refused_with_a_hint(home):
+    _, tools = build(home, ScriptedBackend([]))
+    with pytest.raises(Exception, match="whole home folder"):
+        tools.run("make_dir", {"path": "~/.Backup"})

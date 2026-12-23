@@ -48,6 +48,16 @@ _FILE_CLAIM = re.compile(
     r"|\b\d+\s+(?:files?|folders?|items?|documents?)\b"   # "7 files"
     r"|(?:^|\s)[~/][\w\-. ]*/",                         # ~/x/ or /home/x/
     re.IGNORECASE)
+# Grounding for changes: "I've updated the file" from a run that changed nothing.
+_CHANGE_CLAIM = re.compile(
+    r"\b(?:I(?:'ve|\s+have)?|it(?:'s|\s+has)?|has\s+been|have\s+been|was|were)\s+"
+    r"(?:(?!not\b|n't)\w+\s+){0,2}?(?:changed|updated|edited|copied|created|moved|deleted|"
+    r"replaced|renamed|saved|written|made)\b", re.I)
+_DO_NUDGE = ("You have not changed anything yet. If the user asked for a change, call the "
+             "tool now (read_file first, then edit_file; or copy / move / write_file). "
+             "Otherwise say plainly that nothing was changed.")
+_UNDONE = ("I haven't changed anything yet — I couldn't complete that. Tell me which folder "
+           "the file is in and I'll try again.")
 _LOOK_NUDGE = ("You have not looked at any files in this task, so you can't know that. "
                "Use a tool to check first, then answer from what it returns.")
 _UNGROUNDED = "I couldn't check that just now. Ask me again and I'll look."
@@ -129,6 +139,7 @@ class AgentLoop:
         self._elapsed = 0.0
         self._nudged = False
         self._look_nudged = False
+        self._do_nudged = False
         self._scripted = False
         self.outcomes: list[Outcome] = []
         return self._drive()
@@ -143,7 +154,7 @@ class AgentLoop:
         self._messages = [{"role": "user", "content": goal}]
         self._steps, self._seen, self._elapsed = [], {}, 0.0
         self._queue = list(calls)
-        self._nudged = self._look_nudged = False
+        self._nudged = self._look_nudged = self._do_nudged = False
         self._scripted = True
         self.outcomes = []
         return self._drive()
@@ -162,7 +173,7 @@ class AgentLoop:
                 else:
                     self._tools.allow_task(folder)
                 spec = TOOLS_BY_NAME.get(p.call.name)
-                if spec is not None and spec.kind == "write":
+                if spec is not None and spec.kind == "write" and self._writes_into(p.call, folder):
                     self.grants.add(folder)     # "work in <folder>" covers the change too
             else:
                 self.grants.add(folder)
@@ -177,6 +188,21 @@ class AgentLoop:
                              "again; say plainly what you could not do there, and how the "
                              "user can allow it or do it themselves.")
         return self._drive()
+
+    def _wrote(self) -> bool:
+        return any(o.ok and TOOLS_BY_NAME[o.call.name].kind == "write"
+                   for o in self.outcomes if o.call.name in TOOLS_BY_NAME)
+
+    def _writes_into(self, c: ToolCall, folder: Path) -> bool:
+        """Does this call change something under `folder`? (A copy's SOURCE
+        folder is only read, so allowing it grants no writes.)"""
+        if c.name != "copy":
+            return True
+        try:
+            d = self._tools.resolve(c.args.get("dst") or c.args["src"])
+        except ToolError:
+            return False
+        return d == folder or folder in d.parents
 
     # --- the step loop -----------------------------------------------------
     def _drive(self) -> AgentResult:
@@ -223,6 +249,14 @@ class AgentLoop:
                         self._messages.append({"role": "user", "content": _LOOK_NUDGE})
                         continue
                     status, answer = "done", _UNGROUNDED
+                    break
+                if (not turn.tool_calls and self._cfg.writes and not self._wrote()
+                        and _CHANGE_CLAIM.search(turn.text or "")):
+                    if not self._do_nudged:
+                        self._do_nudged = True
+                        self._messages.append({"role": "user", "content": _DO_NUDGE})
+                        continue
+                    status, answer = "done", _UNDONE
                     break
                 if not turn.tool_calls:
                     status, answer = "done", (turn.text or "").strip() or "(no answer)"
