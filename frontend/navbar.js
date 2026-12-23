@@ -1,8 +1,8 @@
 // The topbar's Back button and breadcrumb: one place, identical in every view.
 // Logic lives in nav.js; this only paints it.
 import { icon } from "./vendor/icons.js";
+import { esc } from "./widgets/util.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function paintNav(nav, ctx) {
   const back = document.getElementById("nav-back");

@@ -4,10 +4,7 @@
 // closes or the server's timeout passes. Returns a cleanup for Settings.close().
 import { pairView, PHONE_APP_URL, TAILSCALE_URL } from "../pair.js";
 import { checkSvg } from "../fx.js";
-
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+import { esc } from "../widgets/util.js";
 
 export function mountPair(box, ctx) {
   let status = null;

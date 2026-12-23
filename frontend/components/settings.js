@@ -10,10 +10,7 @@ import { mountImport } from "./importer.js";
 import { mountVoiceStudio } from "./voicestudio.js";
 import { mountVoiceTest } from "./voicetest.js";
 import { mountWakeSettings } from "../wake.js";
-
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+import { esc } from "../widgets/util.js";
 
 function mountAccount(box, ctx, report = () => {}) {
   let timer = null;

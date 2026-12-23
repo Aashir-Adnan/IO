@@ -1,5 +1,6 @@
 import { icon } from "../vendor/icons.js";
 import { checkSvg } from "../fx.js";
+import { esc as escape } from "../widgets/util.js";
 
 const KIND_GLYPH = { event: "◆", task: "○", chore: "↻", note: "·" };
 
@@ -291,6 +292,3 @@ export function uniqueHits(hits) {
   return hits.filter((h) => !seen.has(h.path) && seen.add(h.path));
 }
 
-function escape(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}

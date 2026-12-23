@@ -1,8 +1,5 @@
 import { icon } from "../vendor/icons.js";
-
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+import { esc } from "../widgets/util.js";
 
 export function groupLabel(iso, now = new Date()) {
   const d = new Date(iso);
