@@ -2,6 +2,10 @@
     <!-- Scan the desktop's pairing QR (Settings → Scan desktop QR). Optional:
          manual entry works on a phone without a camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Dictation: the mic is streamed to the user's own desktop (local Whisper), asked for
+         only when they tap the mic button. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="io_phone"
