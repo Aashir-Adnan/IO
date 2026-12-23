@@ -4,9 +4,8 @@ function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function groupLabel(iso) {
+export function groupLabel(iso, now = new Date()) {
   const d = new Date(iso);
-  const now = new Date();
   const sameDay = (a, b) => a.toDateString() === b.toDateString();
   if (sameDay(d, now)) return "TODAY";
   const y = new Date(now); y.setDate(y.getDate() - 1);
@@ -14,7 +13,7 @@ function groupLabel(iso) {
   return "EARLIER";
 }
 
-function relTime(iso) {
+export function relTime(iso) {
   const d = new Date(iso);
   const now = new Date();
   const mins = Math.round((now - d) / 60000);
@@ -25,9 +24,19 @@ function relTime(iso) {
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-// The persistent conversation rail inside the conversation view (mockup 3b).
-// `onPick` fires after a chat is loaded into the store (the view is already
-// mounted, so the thread has to re-hydrate itself).
+// New chat takes effect at once: a reply still on its way finishes into its own
+// conversation (turns.js marks it stale) and the next question goes to the new one.
+export async function newChat(ctx) {
+  try {
+    const { conversation_id } = await ctx.api.newConversation();
+    ctx.turns && ctx.turns.switchChat();
+    ctx.store.set({ conversationId: conversation_id, conversationTitle: null, transcript: [], view: "standby" });
+    ctx.refreshChats && ctx.refreshChats();
+  } catch { /* ignore */ }
+}
+
+// The chat list (lives in the global sidebar). `onPick` fires after a chat is
+// loaded into the store; a mounted conversation view re-hydrates via ctx.onChatPicked.
 export function HistoryList(el, ctx, { onPick } = {}) {
   async function render() {
     let convs = [];
@@ -45,22 +54,10 @@ export function HistoryList(el, ctx, { onPick } = {}) {
           ${groups[g].map((c) => `
             <button class="history-item${c.id === active ? " on" : ""}" data-id="${c.id}">
               <div class="hi-title">${esc(c.title || "Untitled")}</div>
-              <div class="hi-sub">${relTime(c.last_at)}</div>
             </button>`).join("")}
         `).join("") || `<div class="history-group">NO CHATS YET</div>`}
-      </div>
-      <button class="history-new">${icon("plus", { size: 14 })} New chat</button>`;
+      </div>`;
 
-    // New chat takes effect at once: a reply still on its way finishes into
-    // its own conversation (turns.js marks it stale) and the next question
-    // goes to the new one.
-    el.querySelector(".history-new").onclick = async () => {
-      try {
-        const { conversation_id } = await ctx.api.newConversation();
-        ctx.turns && ctx.turns.switchChat();
-        ctx.store.set({ conversationId: conversation_id, conversationTitle: null, transcript: [], view: "standby" });
-      } catch { /* ignore */ }
-    };
     const byId = new Map(convs.map((c) => [c.id, c]));
     el.querySelectorAll(".history-item").forEach((b) => {
       b.onclick = async () => {
@@ -75,6 +72,7 @@ export function HistoryList(el, ctx, { onPick } = {}) {
           const title = (byId.get(id) || {}).title || null;
           ctx.store.set({ conversationId: id, conversationTitle: title, transcript, view: "conversation" });
           render();
+          ctx.onChatPicked && ctx.onChatPicked();
           onPick && onPick();
         } catch { /* ignore */ }
       };

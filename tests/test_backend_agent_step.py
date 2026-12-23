@@ -1,8 +1,7 @@
-"""agent_step wire formats: neutral transcript <-> Ollama / Anthropic tool calling."""
+"""agent_step wire format: neutral transcript <-> Ollama tool calling."""
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import httpx
 
@@ -156,69 +155,3 @@ def test_local_with_no_tools_omits_the_tools_key(config, monkeypatch):
     fc = _ollama(monkeypatch, {"role": "assistant", "content": "final"})
     LocalBackend(config).agent_step(TRANSCRIPT, [])
     assert "tools" not in fc.last
-
-
-# --- Anthropic ------------------------------------------------------------
-
-class _Msgs:
-    def __init__(self, content):
-        self._content = content
-        self.last = None
-
-    def create(self, **kw):
-        self.last = kw
-        return SimpleNamespace(content=self._content)
-
-
-def _anthropic(config, content):
-    from io_assistant.backend.anthropic_backend import AnthropicBackend
-    msgs = _Msgs(content)
-    return AnthropicBackend(config, client=SimpleNamespace(messages=msgs)), msgs
-
-
-def test_anthropic_converts_transcript_to_tool_use_blocks(config):
-    be, msgs = _anthropic(config, [SimpleNamespace(type="text", text="Renews in March.")])
-    turn = be.agent_step(TRANSCRIPT, list(READ_TOOLS))
-    kw = msgs.last
-    assert kw["system"] == "sys"
-    assert {t["name"] for t in kw["tools"]} >= {"read_file"}
-    assert "input_schema" in kw["tools"][0]
-    m = kw["messages"]
-    assert m[0] == {"role": "user", "content": "when does my lease renew?"}
-    assert m[1]["role"] == "assistant"
-    assert m[1]["content"][0] == {"type": "tool_use", "id": "c1", "name": "read_file",
-                                  "input": {"path": "~/lease.md"}}
-    # consecutive tool results merge into ONE user message
-    assert m[2]["role"] == "user" and [b["tool_use_id"] for b in m[2]["content"]] == ["c1", "c2"]
-    assert len(m) == 3
-    assert turn.text == "Renews in March."
-
-
-def test_anthropic_parses_tool_use(config):
-    be, _ = _anthropic(config, [
-        SimpleNamespace(type="text", text="Let me look."),
-        SimpleNamespace(type="tool_use", id="tu_1", name="grep",
-                        input={"pattern": "rent", "root": "~"}),
-    ])
-    turn = be.agent_step(TRANSCRIPT[:2], list(READ_TOOLS))
-    assert turn.tool_calls == [ToolCall("tu_1", "grep", {"pattern": "rent", "root": "~"})]
-
-
-def test_anthropic_with_no_tools_omits_tools(config):
-    be, msgs = _anthropic(config, [SimpleNamespace(type="text", text="final")])
-    be.agent_step(TRANSCRIPT, [])
-    assert "tools" not in msgs.last
-
-
-def test_hybrid_sends_agent_steps_to_the_cloud():
-    from io_assistant.backend.hybrid import HybridBackend
-
-    class Spy:
-        def __init__(self): self.n = 0
-        def agent_step(self, messages, tools):
-            self.n += 1
-            return "ok"
-
-    local, cloud = Spy(), Spy()
-    assert HybridBackend(local, cloud).agent_step([], []) == "ok"
-    assert cloud.n == 1 and local.n == 0

@@ -55,3 +55,10 @@ def test_the_file_location_comes_from_config(config, tmp_path):
     app = create_app(cfg, orchestrator=object(), engine=object(),
                      conversations=object(), voice=object())
     assert app.state.ui_prefs_path == tmp_path / "x.json"
+
+
+def test_sidebar_choice_round_trips(tmp_path):
+    p = tmp_path / "ui.json"
+    save(p, {"tour_seen": True, "sidebar": "rail"})
+    got = load(p)
+    assert got["tour_seen"] is True and got["sidebar"] == "rail"

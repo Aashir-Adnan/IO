@@ -180,33 +180,24 @@ export function createWake(ctx) {
     } catch { return null; }
   }
   // standby calls this once; returns the hooks it needs (see views/standby.js)
-  function wireStandby({ start, stop, level }) {
-    let armed = false, guard = null, up = false, pre = null, lastText = null;
+  function wireStandby({ start }) {
+    let armed = false, pre = null;
     const begin = async () => {
       if (!ctx.store.get().voiceOk) return;
-      armed = true; up = false; lastText = null;
+      armed = true;
       pre = await takeover();               // what was said right after "Hey IO"
       let r;
       try { r = await start(); } catch { r = false; }
-      if (r === false || !up) armed = false;       // already recording, or the mic failed
+      if (r === false) armed = false;       // already recording, or the mic failed
     };
     const listener = () => { if (ctx._wakeNext) { ctx._wakeNext = false; begin(); } };
     window.addEventListener("io:wake", listener);
     if (ctx._wakeNext) { ctx._wakeNext = false; setTimeout(begin, 250); }
     return {
-      started() {                 // the mic is open
-        up = true;
-        if (!armed) return;
-        const silenceMs = state.silence_ms || 2500;
-        guard = autoStopOnSilence(level, {
-          silenceMs, onSilence: () => stop(), onGiveUp: () => { armed = false; stop(); },
-        });
-      },
       takePreroll() { const p = pre; pre = null; return p; },
-      touch(text) { if (guard && text !== lastText) { lastText = text; guard.touch(); } },
-      ended() { if (guard) guard.cancel(); guard = null; },
+      ended() { armed = false; },
       voiceSubmit() { ctx._voiceTurn = armed; armed = false; },
-      destroy() { window.removeEventListener("io:wake", listener); if (guard) guard.cancel(); },
+      destroy() { window.removeEventListener("io:wake", listener); },
     };
   }
 
@@ -220,11 +211,11 @@ export function createWake(ctx) {
       const say = ctx.speech.play("/voice/speak", { text: text.replace(/^\s*\d+\.\s.*$/gm, "").trim() || text }).catch(() => {});
       await Promise.race([say, new Promise((r) => setTimeout(r, 25000))]);   // never wait on a stuck player
     }
-    if (frame && frame.pending_token && frame.gate_kind === "folder_choice") listenForAnswer(frame.pending_token);
+    if (frame && frame.ask_open) listenForAnswer();
   }
 
-  // "which one?" → listen again, no wake word, and send the answer with the token
-  async function listenForAnswer(token) {
+  // "which one?" → listen again, no wake word; the open question takes the answer (conversation/pending.py)
+  async function listenForAnswer() {
     if (followUp || !ctx.store.get().voiceOk) return;
     const pill = document.createElement("div");
     pill.className = "wake-pill";
@@ -243,7 +234,7 @@ export function createWake(ctx) {
       let transcript = "";
       try { ({ transcript } = await mic.stop()); } catch { /* ignore */ }
       end();
-      if (send && transcript && transcript.trim()) { ctx._voiceTurn = true; sendTurn(ctx, transcript.trim(), { confirmToken: token }); }
+      if (send && transcript && transcript.trim()) { ctx._voiceTurn = true; sendTurn(ctx, transcript.trim()); }
     };
     followUp.guard = autoStopOnSilence(() => mic.level(), {
       silenceMs: state.silence_ms || 2500, graceMs: 10000,

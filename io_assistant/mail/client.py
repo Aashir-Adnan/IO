@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
 
+MEDIA_MIN = 4 * 1024 * 1024   # above this, send as a media upload
 BODY_CAP = 6000          # characters of one message body handed to a summary
 _UNSAFE = re.compile(r"[\"(){}\[\]:<>\\]")
 
@@ -32,6 +33,8 @@ class MailQuery:
     after: dt.date | None = None       # inclusive
     before: dt.date | None = None      # exclusive
     inbox: bool = False
+    has_attachment: bool = False
+    ext: str | None = None             # one file extension, e.g. "pdf"
 
 
 def build_query(q: MailQuery) -> str:
@@ -50,6 +53,10 @@ def build_query(q: MailQuery) -> str:
         parts.append("(is:important OR is:starred)")
     if q.inbox:
         parts.append("in:inbox")
+    if q.has_attachment:
+        parts.append("has:attachment")
+    if q.ext and re.fullmatch(r"[A-Za-z0-9]{1,8}", q.ext):
+        parts.append(f"filename:{q.ext.lower()}")
     if q.after:
         parts.append(f"after:{q.after:%Y/%m/%d}")
     if q.before:
@@ -84,13 +91,17 @@ class Draft:
     thread_id: str | None = None
     in_reply_to: str | None = None
     references: str | None = None
+    attachments: tuple = ()            # tuple[attachments.OutFile, ...]
 
     def digest(self) -> str:
+        files = "\x1e".join(f"{a.name}\x1d{a.size}\x1d{a.sha256}" for a in self.attachments)
         blob = "\x1f".join([",".join(self.to), self.subject, self.body,
-                            self.thread_id or "", self.in_reply_to or ""])
+                            self.thread_id or "", self.in_reply_to or "", files])
         return hashlib.sha256(blob.encode()).hexdigest()
 
-    def raw(self) -> str:
+    def mime_bytes(self) -> bytes:
+        """The RFC 822 message. Attachment bytes are re-read here and must still
+        match the hash the user was shown (else AttachmentError)."""
         msg = EmailMessage()
         msg["To"] = ", ".join(self.to)
         msg["Subject"] = self.subject
@@ -99,13 +110,32 @@ class Draft:
             msg["References"] = (f"{self.references} {self.in_reply_to}".strip()
                                  if self.references else self.in_reply_to)
         msg.set_content(self.body)
-        return base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        for a in self.attachments:
+            maintype, _, subtype = (a.mime or "application/octet-stream").partition("/")
+            msg.add_attachment(a.read(), maintype=maintype or "application",
+                               subtype=subtype or "octet-stream", filename=a.name)
+        return msg.as_bytes()
+
+    def raw(self) -> str:
+        return base64.urlsafe_b64encode(self.mime_bytes()).decode()
 
     def payload(self) -> dict:
         p = {"raw": self.raw()}
         if self.thread_id:
             p["threadId"] = self.thread_id
         return p
+
+    def request(self) -> tuple[dict, object | None]:
+        """(body, media_body). Bigger messages go as a media upload — the API's
+        JSON `raw` path is meant for small ones."""
+        data = self.mime_bytes()
+        meta = {"threadId": self.thread_id} if self.thread_id else {}
+        if len(data) <= MEDIA_MIN:
+            return {"raw": base64.urlsafe_b64encode(data).decode(), **meta}, None
+        import io
+
+        from googleapiclient.http import MediaIoBaseUpload
+        return meta, MediaIoBaseUpload(io.BytesIO(data), mimetype="message/rfc822", resumable=True)
 
 
 def _headers(m: dict) -> dict:
@@ -181,12 +211,26 @@ class GmailClient:
         m = self._msgs().get(userId="me", id=msg_id, format="full").execute()
         return body_text(m.get("payload") or {})
 
+    def attachments(self, msg_id: str):
+        from io_assistant.mail.attachments import list_parts
+
+        m = self._msgs().get(userId="me", id=msg_id, format="full").execute()
+        return list_parts(msg_id, m.get("payload") or {})
+
+    def attachment_bytes(self, msg_id: str, attachment_id: str) -> bytes:
+        r = self._msgs().attachments().get(userId="me", messageId=msg_id, id=attachment_id).execute()
+        return base64.urlsafe_b64decode(r.get("data", "") + "=" * (-len(r.get("data", "")) % 4))
+
     def send(self, d: Draft) -> str:
-        return self._msgs().send(userId="me", body=d.payload()).execute().get("id", "")
+        body, media = d.request()
+        kw = {"media_body": media} if media is not None else {}
+        return self._msgs().send(userId="me", body=body, **kw).execute().get("id", "")
 
     def create_draft(self, d: Draft) -> str:
+        body, media = d.request()
+        kw = {"media_body": media} if media is not None else {}
         return (self._s.users().drafts()
-                .create(userId="me", body={"message": d.payload()}).execute().get("id", ""))
+                .create(userId="me", body={"message": body}, **kw).execute().get("id", ""))
 
     def modify(self, ids: list[str], *, add: list[str] = (), remove: list[str] = ()) -> None:
         if not ids:

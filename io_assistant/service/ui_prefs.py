@@ -1,4 +1,4 @@
-"""Small per-device UI flags (today: whether the first-run tour was seen), kept
+"""Small per-device UI flags (whether the first-run tour was seen, the sidebar's open/rail choice), kept
 in a local JSON file next to widgets.json. Not localStorage: pywebview runs in
 private mode and discards it between launches. Never synced."""
 from __future__ import annotations
@@ -15,6 +15,7 @@ class UiPrefs(BaseModel):
     tour_seen: bool = False
     wake_enabled: bool = True        # the user's "Hey IO" switch (Settings / the indicator)
     wake_intro_seen: bool = False    # the one-time explanation card
+    sidebar: str = ""        # "" (follow the window width) | "open" | "rail" — the user's last choice
 
 
 def default_path(configured: str = "~/.local/share/io/ui.json") -> Path:

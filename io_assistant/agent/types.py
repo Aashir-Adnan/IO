@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-__all__ = ["ToolCall", "AgentTurn", "StepRecord", "PendingApproval", "AgentResult"]
+__all__ = ["ToolCall", "AgentTurn", "StepRecord", "PendingApproval", "AgentResult", "Outcome"]
 
 
 @dataclass(frozen=True)
@@ -33,12 +33,15 @@ class StepRecord:
     args: dict
     ok: bool
     summary: str          # first line of the result, for progress / cards
+    diff: str = ""        # short unified diff when the step changed a file's text
 
 
 @dataclass(frozen=True)
 class PendingApproval:
-    """What a paused run is waiting on. `kind` "grant": allow writes under
-    `folder` for the rest of this run (phase 3 adds "command")."""
+    """What a paused run is waiting on. `kind` "grant": allow changes under
+    `folder` for the rest of this run. `kind` "access": the call reaches a path
+    outside the allowed places; allow IO to work in `folder` (this task, or
+    always)."""
     kind: str
     folder: str
     call: ToolCall
@@ -53,3 +56,16 @@ class AgentResult:
     run_id: int | None = None
     pending: PendingApproval | None = None   # set when status == "paused"
     grants: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """One executed (or declined) call with its full result; the loop keeps them
+    in `AgentLoop.outcomes` so a deterministic caller can phrase the answer
+    itself, without a model call."""
+    call: ToolCall
+    ok: bool
+    text: str
+    undo: dict | None = None
+    hard: bool = False        # a hard stop (IO never works there)
+    declined: bool = False    # the user said no to an access / grant ask

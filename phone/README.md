@@ -1,13 +1,14 @@
 # IO phone app
 
-The Android companion to IO, the local-first assistant. It runs on its own:
-memory lives in on-device SQLite, chat calls Anthropic directly with the key you
-enter (kept in the Android keystore), and nothing needs the desktop to work.
-
-When you want more, it can talk to your own desktop IO over your own private
-network (Tailscale or similar) with a bearer token: web answers go through the
-desktop's self-hosted search, and memory can sync through your own Google Drive
-app folder. Nothing is sent anywhere else. The design is in
+The Android companion to IO, the local-first assistant. Memory lives in
+on-device SQLite. The phone has no model of its own and never calls a cloud AI:
+it pairs with your own desktop IO (Settings → Pair phone, scan the QR) and talks
+to it over your own private network (Tailscale or similar) with a bearer token.
+The desktop's local model understands and phrases each chat turn
+(`POST /phone/complete`); dates, retrieval and saving stay on the phone. Web
+answers go through the desktop's self-hosted search, and memory can sync
+through your own Google Drive app folder. Nothing is sent anywhere else.
+Without a paired desktop, chat says to pair first; tasks and memory still open. The design is in
 `docs/superpowers/specs/2026-09-23-phone-app-design.md`.
 
 Android only; there is no iOS build.
@@ -110,6 +111,9 @@ N. Android installs an update only if its `versionCode` is higher than the
 installed one, so bump `+N` for every release you hand out, e.g.
 `1.0.0+1` → `1.0.1+2`. You can also override it for a single build:
 `flutter build apk --release --build-name 1.0.1 --build-number 2`.
+
+`tool/build_release.sh` refuses to build unless `+N` is higher than the `versionCode` pinned in
+`packaging/phone_apk.json`; the phone's in-app "Update available" (from the paired desktop) relies on it.
 
 ## Layout
 

@@ -17,13 +17,16 @@ from sqlalchemy import func, select, text
 from fastapi.staticfiles import StaticFiles
 
 from io_assistant.config import Config
-from io_assistant.conversation.context import format_context
+from io_assistant.conversation.manager import ContextManager
+from io_assistant.conversation.pending import Candidate, PendingQuestion, match_answer
+from io_assistant.conversation.summariser import Summariser
 from io_assistant.conversation.store import ConversationStore
 from io_assistant.db import models as m
 from io_assistant.db.base import make_engine, make_session_factory
 from io_assistant.orchestrator import Orchestrator, PendingComplete, PendingStore
 from io_assistant.service.schemas import (
     WakeIn,
+    PhoneCompleteIn,
     CaptionConfirmIn,
     CaptionIn,
     CaptionOut,
@@ -33,6 +36,7 @@ from io_assistant.service.schemas import (
     FileForgetIn,
     FileForgetOut,
     FileOpenIn,
+    MailAttachmentIn,
     FileRegisterIn,
     FileRegisterOut,
     FileReindexIn,
@@ -59,6 +63,27 @@ from io_assistant.resolve.dates import local_now as _local_now
 log = logging.getLogger(__name__)
 
 __all__ = ["create_app"]
+
+
+# One /ws/transcribe session keeps its audio in memory only (never on disk, never
+# logged); cap it so a stuck client can't grow it forever. 16 kHz mono PCM16.
+MAX_STREAM_SECONDS = 180
+MAX_STREAM_BYTES = MAX_STREAM_SECONDS * 16_000 * 2
+
+
+def _summary_backend(config, orchestrator):
+    """The summariser's own model handle (so its interrupt never touches the
+    chat backend's): a second LocalBackend on the SAME model and options —
+    Ollama keeps one model loaded and never reloads for it. A test double
+    backend (no `set_interrupt`) is used as is. None: polish off."""
+    if not config.context.polish:
+        return None
+    main = getattr(orchestrator, "_backend", None)
+    from io_assistant.backend.local import LocalBackend
+
+    if isinstance(main, LocalBackend):
+        return LocalBackend(config)
+    return main if hasattr(main, "summarize_chat") and hasattr(main, "set_interrupt") else None
 
 
 def create_app(
@@ -110,32 +135,91 @@ def create_app(
     # chat turns in flight; the import worker waits for them (resource budget)
     app.state.turn_gate = TurnGate()
 
+    ctxm = ContextManager(factory, pending_ttl_s=config.context.pending_ttl_s)
+    app.state.context = ctxm
+    summariser = Summariser(
+        ctxm, factory, _summary_backend(config, orchestrator), app.state.turn_gate,
+        polish=config.context.polish, every=config.context.polish_every,
+        idle_s=config.context.polish_idle_s)
+    app.state.summariser = summariser
+    if engine is None:                       # production: the worker thread
+        summariser.start()
+        stoppers.append(summariser.stop)
+    app.state.token_for: dict[int, tuple[str, float]] = {}   # chat -> its last gate token
+
+    def _bridge_token(conv_id: int, text: str):
+        """A gate (yes/no, pick one) that the UI offers as buttons can also be
+        answered by typing. Returns (pending, reply): the live pending the typed
+        text answers, or a plain reply when the answer is a refusal that
+        needs no model, or (None, None) when the text is a new request."""
+        import time as _t
+
+        tok = app.state.token_for.pop(conv_id, None)
+        if tok is None or _t.time() - tok[1] > config.context.pending_ttl_s:
+            return None, None
+        pend = app.state.pending.get(tok[0])
+        head = getattr(pend, "head", pend)       # a compound turn's queue: its head
+        if head is None:
+            return None, None
+        from io_assistant.coding.turn import PendingCodingChoice
+        n = (len(head.candidate_ids) if isinstance(head, PendingComplete)
+             else len(head.candidates) if isinstance(head, PendingCodingChoice) else 0)
+        probe = PendingQuestion(handler="", original="", question="",
+                                yes_no=not n,
+                                candidates=[Candidate(str(i), "") for i in range(n)])
+        ans = match_answer(probe, text)
+        if ans is None:
+            return None, None                     # a new request: the gate is dropped
+        app.state.pending.pop(tok[0], None)
+        if ans.kind == "no" and isinstance(head, PendingStore):
+            return None, "Okay — I won't store that. Say it differently and I'll try again."
+        return pend, None
+
     def _run(body: UtteranceIn, on_progress=None) -> TurnResponse:
         import time
 
-        pending = None
-        if body.confirm_token:
-            pending = app.state.pending.pop(body.confirm_token, None)
-
-        # no id: continue only a conversation active in the last 30 min
-        conv_id = body.conversation_id or store.ensure_active(idle_min=30)
-        # A gated store replays its own text; a gated completion needs the
-        # reply the user just typed ("the first one").
-        text_arg = body.text or getattr(pending, "text", "")
-        text_in = getattr(pending, "text", None) or body.text
-        store.append(conv_id, "user", text_in, source=body.source)
-        history = format_context(store.recent_turns(conv_id))
-
         t0 = time.perf_counter()
+        # the whole turn counts as "a chat turn in flight" from its first
+        # moment: the background summariser yields to it at once
         with app.state.turn_gate.busy():
-            if pending is not None:
-                result = orchestrator.handle(text_arg, pending=pending,
+            pending = None
+            if body.confirm_token:
+                pending = app.state.pending.pop(body.confirm_token, None)
+
+            # no id: continue only a conversation active in the last 30 min
+            conv_id = body.conversation_id or store.ensure_active(idle_min=30)
+            # A gated store replays its own text; a gated completion needs the
+            # reply the user just typed ("the first one").
+            text_arg = body.text or getattr(pending, "text", "")
+            text_in = getattr(pending, "text", None) or body.text
+            store.append(conv_id, "user", text_in, source=body.source)
+            # this chat's own context: running summary + recent turns
+            history = ctxm.context(conv_id)
+
+            ask = None
+            short = None
+            if pending is None and not body.confirm_token:
+                pending, short = _bridge_token(conv_id, body.text)
+                if pending is None and short is None:
+                    ask = ctxm.pending(conv_id)
+            else:
+                app.state.token_for.pop(conv_id, None)
+
+            if short is not None:
+                from io_assistant.orchestrator import HandleResult
+                result = HandleResult("store", None, short, intent_kind="ack")
+            elif pending is not None:
+                result = orchestrator.handle(text_arg or body.text, pending=pending,
                                              history=history, on_progress=on_progress)
             else:
                 result = orchestrator.handle(
                     body.text, source=body.source, history=history,
-                    on_progress=on_progress,
+                    on_progress=on_progress, ask=ask,
                 )
+            if ask is not None or result.ask is not None:
+                ctxm.set_pending(conv_id, result.ask)     # None clears
+            if result.decision:
+                ctxm.note(conv_id, result.decision)
         if result.intent == "query":
             ms = int((time.perf_counter() - t0) * 1000)
             prev = app.state.recall_ms
@@ -148,11 +232,13 @@ def create_app(
         poke = getattr(getattr(app.state, "sync", None), "poke", None)
         if poke is not None:                      # sync soon after a write
             poke()
+        summariser.kick(conv_id)                  # fold + polish, after the reply
 
         token = None
         if result.pending is not None:
             token = secrets.token_urlsafe(8)
             app.state.pending[token] = result.pending
+            app.state.token_for[conv_id] = (token, time.time())
 
         return TurnResponse(
             kind=result.intent_kind,
@@ -162,6 +248,7 @@ def create_app(
             cards=[c.model_dump(mode="json") for c in result.cards],
             pending_token=token,
             gate_kind=result.gate_kind if token else None,
+            ask_open=result.ask is not None,
             conversation_id=conv_id,
             conversation_title=store.title(conv_id),
             message_id=msg_id,
@@ -180,7 +267,7 @@ def create_app(
         except Exception:
             db_ok = False
         return HealthOut(
-            ok=db_ok, database=db_ok, backend_provider=config.backend.provider
+            ok=db_ok, database=db_ok, backend_provider="local"
         )
 
     @app.post("/utterance", response_model=TurnResponse)
@@ -365,7 +452,8 @@ def create_app(
             provider = "soniox"
         else:
             provider = "whisper"
-        return {"provider": provider, "streaming": streaming}
+        return {"provider": provider, "streaming": streaming,
+                "silence_stop_s": config.voice.silence_stop_s}
 
     @app.post("/voice/stream-token")
     def voice_stream_token():
@@ -382,6 +470,20 @@ def create_app(
     @app.get("/conversations", response_model=list[ConversationSummary])
     def conversations_list():
         return store.list_conversations()
+
+    @app.get("/conversation/context")
+    def conversation_context(id: int):
+        """What IO remembers about one chat: its running summary, the optional
+        model gist and the question it is waiting on (also for debugging)."""
+        from io_assistant.conversation.summary import summary_text
+
+        summ, gist, covered, gist_through = ctxm.state(id)
+        pq = ctxm.pending(id)
+        return {"summary": summary_text(summ), "gist": gist,
+                "folded_through": covered, "gist_through": gist_through,
+                "pending": pq.to_json() if pq else None,
+                "polished": summariser.polished, "preempted": summariser.preempted,
+                "polishing": summariser.polishing}
 
     @app.post("/conversation", response_model=NewConversationOut)
     def conversation_new():
@@ -506,6 +608,23 @@ def create_app(
         if runner.raise_window():
             return {"raised": True}
         raise HTTPException(status_code=404, detail="no desktop window in this process")
+
+    @app.post("/phone/complete")
+    def phone_complete(body: PhoneCompleteIn):
+        """The paired phone's model calls (decide / plan / phrase /
+        acknowledge, rendered on the phone from the desktop's own prompt
+        files) run on this machine's local model. The phone has no model of
+        its own and IO never calls a cloud AI; reaching this from the phone
+        needs the remote_token (rules/local-first.md case 11)."""
+        from io_assistant.backend.local import LocalBackendError
+
+        try:
+            text = orchestrator._backend.complete(body.system, body.user,
+                                                  json_mode=body.json_)
+        except LocalBackendError:
+            raise HTTPException(status_code=503,
+                                detail="the local model isn't available") from None
+        return {"text": text}
 
     @app.get("/web")
     def web_smoke(q: str, kind: str = "fact"):
@@ -702,6 +821,53 @@ def create_app(
     @app.get("/gmail/important")
     def gmail_important():
         return app.state.gmail.important()
+
+    from io_assistant.drive.connector import DriveConnector
+
+    app.state.drive = DriveConnector(config)
+    try:
+        orchestrator.drive = app.state.drive     # chat + agent Drive files (drive/turn.py)
+    except AttributeError:
+        pass                                     # a test stand-in orchestrator
+
+    @app.get("/drive")
+    def drive_status():
+        return app.state.drive.status()
+
+    @app.post("/drive/connect")
+    def drive_connect():
+        return app.state.drive.connect()
+
+    @app.post("/drive/disconnect")
+    def drive_disconnect():
+        app.state.drive.disconnect()
+        return {"ok": True}
+
+    @app.post("/mail/attachment/download")
+    def mail_attachment_download(body: MailAttachmentIn):
+        """The attachment chip's button: one attachment into IO's own mail
+        download folder (the chat command can name another folder). Saves only;
+        nothing is opened. Same Gmail client + token as chat mail."""
+        from io_assistant.mail import attachments as att
+        from io_assistant.mail.turn import UNAVAILABLE
+        from io_assistant.widgets.gmail import MailUnavailable
+
+        try:
+            client = app.state.gmail.client()
+        except MailUnavailable as e:
+            raise HTTPException(status_code=409, detail=UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]))
+        dest = os.path.expanduser(att.DEFAULT_DIR)
+        try:
+            saved = att.fetch_attachment(client, body.message_id, body.attachment_id, dest,
+                                         filename=body.name or None)
+        except att.TooLarge as e:
+            raise HTTPException(status_code=413, detail=str(e))
+        except att.AttachmentError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except Exception as e:  # noqa: BLE001 — quota, revoked token, network
+            raise HTTPException(status_code=502, detail=f"Gmail error: {e}")
+        return {"path": str(saved.path), "size": saved.size, "renamed": saved.renamed,
+                "name": saved.path.name, "risky": saved.risky}
 
     from io_assistant.widgets.tasks import alerts as widget_alerts, pending_tasks
 
@@ -922,6 +1088,32 @@ def create_app(
                 raise HTTPException(status_code=404, detail=doc.status)
             return FileContentOut(path=str(p), title=doc.title, text=doc.text[:20000])
 
+        @app.get("/files/text")
+        def files_text(path: str, max_bytes: int = 400_000):
+            """Any text-like file, decided by its content (not its extension),
+            shown read-only in the viewer. Binary -> 415; long -> truncated."""
+            from io_assistant.files.textio import decode_text, detect
+
+            p = gate.resolve(path)
+            with factory() as s:
+                try:
+                    gate.assert_allowed(p, registered_keys=file_index.authorized_keys(s))
+                except AccessDenied as e:
+                    raise HTTPException(status_code=400, detail=e.reason)
+            if not p.is_file():
+                raise HTTPException(status_code=404, detail="not a file")
+            max_bytes = max(1000, min(max_bytes, 2_000_000))
+            with open(p, "rb") as f:
+                raw = f.read(max_bytes + 1)
+            info = detect(raw[:max_bytes])
+            if not info.is_text:
+                raise HTTPException(status_code=415, detail="binary")
+            cut = len(raw) > max_bytes
+            text = decode_text(raw[:max_bytes], info)
+            if cut:
+                text += "\n…[the file continues; IO can read the rest]"
+            return {"path": str(p), "title": p.name, "text": text, "truncated": cut}
+
         # --- media (Phase 2C) ------------------------------------------
         import datetime as _dt
 
@@ -1134,10 +1326,6 @@ def create_app(
         import asyncio
 
         await sock.accept()
-        if config.voice.stt_provider != "whisper-stream":
-            await sock.send_json({"type": "error", "message": "voice.stt_provider is not 'whisper-stream'"})
-            await sock.close()
-            return
         try:
             session = app.state.voice.streamer().session()
         except VoiceUnavailable as e:
@@ -1157,25 +1345,40 @@ def create_app(
                     await sock.send_json({"type": "partial", "text": text})
 
         pump = asyncio.create_task(emit_partials())
+        got = 0
+        limit = cancelled = False
         try:
             while True:
                 msg = await sock.receive()
                 if msg.get("type") == "websocket.disconnect":
+                    cancelled = True        # gone without "end": nobody wants a result
                     break
                 if (b := msg.get("bytes")) is not None:
+                    got += len(b)
+                    if got > MAX_STREAM_BYTES:      # memory-only buffer: cap it, answer what we have
+                        limit = True
+                        break
                     session.feed(b)
-                elif (t := msg.get("text")) is not None and '"end"' in t:
-                    break
+                elif (t := msg.get("text")) is not None:
+                    if '"cancel"' in t:
+                        cancelled = True
+                        break
+                    if '"end"' in t:
+                        break
         except WebSocketDisconnect:
-            pass
+            cancelled = True
         finally:
             pump.cancel()
+        if not cancelled:
+            try:
+                final = await asyncio.to_thread(session.finish)
+                await sock.send_json({"type": "final", "text": final, **({"limit": True} if limit else {})})
+            except Exception:  # noqa: BLE001
+                pass
         try:
-            final = await asyncio.to_thread(session.finish)
-            await sock.send_json({"type": "final", "text": final})
+            await sock.close()
         except Exception:  # noqa: BLE001
             pass
-        await sock.close()
 
     frontend = (
         Path(config.service.frontend_dir)

@@ -22,14 +22,18 @@
         <button class="winctl-btn" id="win-full" title="Fullscreen" aria-label="Fullscreen"></button>
         <button class="winctl-btn danger" id="win-close" title="Close" aria-label="Close"></button>
       </div>
-      <span class="topbar-brand">IO</span>
+      <button class="topbar-brand" type="button">IO</button>
+      <button class="topbar-back" id="nav-back" type="button" hidden></button>
+      <nav class="topbar-crumbs" id="nav-crumbs" aria-label="Where you are" hidden></nav>
       <span class="topbar-status" id="status"></span>
       <button class="topbar-wake" id="wake-chip" type="button" hidden></button>
       <span class="topbar-sync" id="sync-dot" hidden></span>
       <button class="topbar-update" id="update-pill" hidden></button>
-      <button class="topbar-gear" id="memory" title="Memory" aria-label="Memory"></button>
     </header>
-    <main id="view"></main>
+    <div class="shell">
+      <aside class="sidebar" id="sidebar" aria-label="Sidebar"></aside>
+      <main id="view"></main>
+    </div>
     <button class="account-btn" id="account" type="button" title="Account &amp; settings" aria-label="Account and settings">
       <span class="account-av" id="account-av">IO</span><span class="account-l">Account</span>
     </button>

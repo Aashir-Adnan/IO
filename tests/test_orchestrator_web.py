@@ -84,7 +84,7 @@ def test_precheck_falls_through_when_web_has_nothing(config, fake_backend, db):
 
 @requires_db
 def test_web_decide_action(config, fake_backend, db):
-    config.backend.provider = "anthropic"              # combined mode
+    config.backend.decide = "combined"
     ans = WebAnswer(text="Petrol is 290 PKR/L.", kind="fact", tier="c", sources=[])
     o = _orch(config, fake_backend, db, ans)
     fake_backend.set_decide(Plan(steps=[
@@ -183,7 +183,7 @@ def test_web_down_says_so_and_skips_the_agent(config, fake_backend, db):
 def test_web_action_when_down_uses_the_same_template(config, fake_backend, db):
     from io_assistant.web.answer import WebAnswerer
 
-    config.backend.provider = "anthropic"              # combined mode
+    config.backend.decide = "combined"
     config.web.enabled = True
     o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
     o._embedder = StubEmbedder()

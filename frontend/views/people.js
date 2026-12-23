@@ -27,7 +27,7 @@ export function progressLine(st) {
   }
 }
 
-export function mountPeople(host, ctx) {
+export function mountPeople(host, ctx, { onPage } = {}) {
   let st = null;            // /faces/status
   let data = { people: [], hidden: [], other_faces: 0 };
   let roots = [];           // library folders
@@ -260,6 +260,7 @@ export function mountPeople(host, ctx) {
     };
     q(".pp-who").forEach((f) => f.onsubmit = (e) => { e.preventDefault(); name(f, { name: f.querySelector("input").value.trim() }); });
 
+    onPage && onPage(page ? (page.name || "Unnamed") : null);   // → nav levels (library.js)
     if (page) {
       host.querySelector(".pp-back").onclick = () => { page = null; refresh(); };
       host.querySelector("[data-act=hide]").onclick = async () => { await api.facesHide(page.cluster_id, !page.hidden); page = null; refresh(); };
@@ -315,5 +316,5 @@ export function mountPeople(host, ctx) {
 
   refresh();
   host._cleanup = () => clearTimeout(timer);
-  return { refresh, cleanup: () => clearTimeout(timer) };
+  return { refresh, closePage: () => { page = null; refresh(); }, cleanup: () => clearTimeout(timer) };
 }

@@ -19,7 +19,7 @@ def _store_step(title):
 
 
 def test_planner_combined_mode_calls_decide(config, fake_backend):
-    config.backend.provider = "anthropic"          # -> auto resolves to combined
+    config.backend.decide = "combined"
     fake_backend.set_decide(Plan(steps=[_store_step("water the plants")]))
     planner = DecidePlanner(fake_backend, config)
     plan = planner.plan("remind me to water the plants", NOW)
@@ -28,7 +28,7 @@ def test_planner_combined_mode_calls_decide(config, fake_backend):
 
 
 def test_planner_combined_parse_failure_falls_back_to_split(config, fake_backend):
-    config.backend.provider = "anthropic"
+    config.backend.decide = "combined"
     fake_backend.set_intent("query")               # split path will use this
     # no set_decide -> decide() raises BackendParseError -> fallback
     plan = DecidePlanner(fake_backend, config).plan("what's on friday", NOW)
@@ -37,7 +37,6 @@ def test_planner_combined_parse_failure_falls_back_to_split(config, fake_backend
 
 
 def test_local_light_stays_split(config, fake_backend):
-    config.backend.provider = "local"
     config.backend.profile = "light"
     fake_backend.set_decide(Plan(steps=[_store_step("x")]))
     DecidePlanner(fake_backend, config).plan("I did a thing", NOW)
@@ -46,7 +45,7 @@ def test_local_light_stays_split(config, fake_backend):
 
 @requires_db
 def test_orchestrator_runs_multi_step_turn(config, fake_backend, db):
-    config.backend.provider = "anthropic"
+    config.backend.decide = "combined"
     fake_backend.set_decide(Plan(steps=[
         _store_step("call mum"),
         Step(kind="query", question="what tasks do I have"),

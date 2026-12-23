@@ -53,18 +53,6 @@ def _ollama_tags(config: Config) -> list[str]:
 
 
 def _check_backend(config: Config) -> Check:
-    provider = config.backend.provider
-    if provider in ("anthropic", "hybrid"):
-        has = bool(
-            os.environ.get("ANTHROPIC_API_KEY")
-            or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-        )
-        return Check(
-            "backend",
-            has,
-            f"{provider}: credential present" if has
-            else f"{provider}: set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN",
-        )
     try:
         tags = _ollama_tags(config)
     except Exception as e:  # noqa: BLE001

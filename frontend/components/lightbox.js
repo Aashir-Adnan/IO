@@ -1,6 +1,7 @@
 // Full-screen viewer. Open with:
 //   Lightbox({ raw_url, kind })   — image / video
-//   Lightbox({ text, name })      — a text file (md, js, ts, txt, …)
+//   Lightbox({ text, name, onEdit }) — a text file (any text-like file); onEdit adds an
+//                                   "Ask IO to edit this" button (IO edits through chat; no editor here)
 // Click the backdrop / the close button / Esc to dismiss.
 import { icon } from "../vendor/icons.js";
 
@@ -19,7 +20,9 @@ export function Lightbox(opts) {
   let stage;
   if (opts.text != null) {
     stage = `<div class="lightbox-doc">
-      <div class="lightbox-doc-head">${esc(opts.name || "file")}</div>
+      <div class="lightbox-doc-head"><span>${esc(opts.name || "file")}</span>${
+        opts.onEdit ? `<button class="btn lightbox-edit" data-edit>Ask IO to edit this</button>` : ""
+      }</div>
       <pre class="lightbox-doc-body">${esc(opts.text)}</pre>
     </div>`;
   } else if (opts.kind === "video") {
@@ -34,6 +37,7 @@ export function Lightbox(opts) {
 
   el.addEventListener("click", (e) => {
     if (e.target === el || e.target.closest(".lightbox-close")) close();
+    else if (e.target.closest("[data-edit]") && opts.onEdit) { close(); opts.onEdit(); }
   });
   onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);

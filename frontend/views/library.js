@@ -132,11 +132,19 @@ export function mount(root, ctx) {
   let lview = localStorage.getItem("io.lib.view") || "grid";   // grid | list
   let lsize = localStorage.getItem("io.lib.size") || "md";     // sm | md | lg
   let indexTimer = null;
-  let mode = "files";                            // files | people
+  let mode = ctx._libMode === "people" ? "people" : "files";   // files | people (sidebar picks)
   let peopleView = null;
   const peopleHost = root.querySelector(".lib-people");
   const crumbEl = root.querySelector(".lib-crumb");
   const bodyEl = root.querySelector(".lib-body");
+
+  // People (and one person's page) are drill-downs: Back leaves them one at a time.
+  function peopleLevels(person) {
+    if (mode !== "people") { ctx.nav.setLevels([]); return; }
+    const lv = [{ id: "people", label: "People", back: () => setMode("files") }];
+    if (person) lv.push({ id: "person", label: person, back: () => peopleView && peopleView.closePage() });
+    ctx.nav.setLevels(lv);
+  }
 
   function setMode(next) {
     mode = next;
@@ -144,8 +152,9 @@ export function mount(root, ctx) {
     peopleHost.hidden = !ppl;
     crumbEl.hidden = ppl;
     bodyEl.hidden = ppl;
-    if (ppl && !peopleView) peopleView = mountPeople(peopleHost, ctx);
+    if (ppl && !peopleView) peopleView = mountPeople(peopleHost, ctx, { onPage: peopleLevels });
     else if (ppl) peopleView.refresh();
+    peopleLevels(null);
     renderNav();
   }
 
@@ -223,9 +232,6 @@ export function mount(root, ctx) {
         </button>`).join("")}` : "";
 
     nav.innerHTML = `
-      <div class="lib-nav-top">
-        <button class="lib-nav-back" title="Back to chat">${icon("chatDots", { size: 18 })}</button>
-      </div>
       <button class="lib-nav-item lib-nav-people${mode === "people" ? " on" : ""}">
         ${icon("usersThree", { size: 14 })}<span>People</span>
       </button>
@@ -260,7 +266,6 @@ export function mount(root, ctx) {
       b.onclick = () => { filter = b.dataset.filter; renderAll(); };
     });
     nav.querySelector(".lib-nav-pick").onclick = pickFolder;
-    nav.querySelector(".lib-nav-back").onclick = () => ctx.goto("conversation");
   }
 
   async function pickFolder() {
@@ -344,10 +349,14 @@ export function mount(root, ctx) {
       return;
     }
     if (k === "doc") {
+      // any text-like file opens (content decides, not the extension); pdf/docx via extraction
+      const askEdit = () => { ctx._prefill = `In ${it.path}, `; ctx.goto("conversation"); };
       try {
-        const doc = await ctx.api.fileContent(it.path);
-        Lightbox({ text: doc.text, name: doc.title || base(it.path) });
-      } catch { /* not text / too big */ }
+        const doc = /\.(pdf|docx|rtf)$/i.test(it.path)
+          ? await ctx.api.fileContent(it.path) : await ctx.api.fileText(it.path);
+        Lightbox({ text: doc.text, name: doc.title || base(it.path),
+                   onEdit: /\.(pdf|docx|rtf)$/i.test(it.path) ? null : askEdit });
+      } catch { /* binary or too big */ }
     }
   }
 
@@ -519,11 +528,19 @@ export function mount(root, ctx) {
     catch { rec = null; }
   });
 
+  const onLibMode = (e) => { if (e.detail !== mode) setMode(e.detail === "people" ? "people" : "files"); };
+  window.addEventListener("io:library-mode", onLibMode);
   renderAll();
-  loadRoots();
+  if (mode === "people") setMode("people");
+  // never open on an empty "pick a folder" page: show the first folder
+  loadRoots().then(() => {
+    const first = roots.find((r) => r.kind === "dir");
+    if (!open && mode === "files" && first) openFolder(first.path);
+  });
 
   root._cleanup = () => {
     clearTimeout(indexTimer);
+    window.removeEventListener("io:library-mode", onLibMode);
     if (peopleView) peopleView.cleanup();
     if (rec) { try { rec.stop(); } catch { /* ignore */ } }
   };

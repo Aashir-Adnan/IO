@@ -230,9 +230,31 @@ class CodingCard(BaseModel):
     work: str
 
 
+class MailFileItem(BaseModel):
+    name: str
+    size: int = 0
+    mime: str = ""
+    risky: str | None = None
+    message_id: str = ""
+    attachment_id: str = ""
+    saved_path: str | None = None
+    note: str | None = None           # "saved as invoice (1).pdf", "too large", …
+
+
+class MailFilesCard(BaseModel):
+    """Attachments of a mail turn: `available` (chips with a download button),
+    `saved` (what was written and where), `outgoing` (files about to be sent,
+    shown on the send gate)."""
+    type: Literal["mail_files"] = "mail_files"
+    mode: Literal["available", "saved", "outgoing"]
+    items: list[MailFileItem] = Field(default_factory=list)
+    folder: str | None = None
+    subject: str | None = None
+
+
 Card = (
     RecordCard | TaskListCard | CollectionCard | SourcesCard | FilesCard
-    | GalleryCard | WebCard | GalaxyThemeCard | CodingCard
+    | GalleryCard | WebCard | GalaxyThemeCard | CodingCard | MailFilesCard
 )
 
 

@@ -14,6 +14,9 @@ import { Settings } from "./components/settings.js";
 import { createSpeechPlayer } from "./speech.js";
 import { createTurns } from "./turns.js";
 import { leaveView, enterView } from "./motion.js";
+import { createNav, HOME } from "./nav.js";
+import { paintNav } from "./navbar.js";
+import { mountSidebar } from "./sidebar.js";
 import { startTour, shouldStart } from "./tour.js";
 import { createWake } from "./wake.js";
 
@@ -40,6 +43,7 @@ const store = createStore({
   voiceOk: false,
   voiceReason: null,
   sttStreaming: false,
+  silenceStopS: 2.5,
   sttProvider: "whisper",
   connection: "connecting",
   typingCps: 45,
@@ -47,6 +51,7 @@ const store = createStore({
   gallery: null,
 });
 
+const nav = createNav(store.get().view);
 const api = Api("");
 let ws;
 let currentAudio = null;
@@ -85,10 +90,12 @@ const ctx = {
   store, api, turns,
   get ws() { return ws; },
   speak, speakStream, stopAudio, speech,
-  goto: (v) => {
-    if (v === "galaxy" && store.get().view !== "galaxy") ctx._galaxyFrom = store.get().view;
-    store.set({ view: v });
-  },
+  nav,
+  // The one navigation model (nav.js): goto opens a view, back goes up exactly one
+  // level (a drill-down first, then the view you came from), never past Home.
+  goto: (v) => { nav.go(v); store.set({ view: v }); },
+  back: () => { const r = nav.back(); if (r === "view") store.set({ view: nav.view }); return r; },
+  home: () => ctx.goto(HOME),
   openSettings: () => settings && settings.open(),
   showSettingsTab: (t) => settings && settings.show(t),
   closeSettings: () => settings && settings.close(),
@@ -192,8 +199,10 @@ function route() {
 
 let lastView = store.get().view;
 store.subscribe((s) => {
+  if (s.view !== nav.view) nav.go(s.view);     // a direct store.set({view}) joins the trail too
   if (s.view !== lastView) { lastView = s.view; route(); }
 });
+paintNav(nav, ctx);
 
 // --- frameless pywebview window controls --------------------------------
 function wv() { return window.pywebview && window.pywebview.api; }
@@ -226,23 +235,26 @@ api.standby().then((d) => {
   const n = String((d && d.greeting_name) || "").trim();
   if (n && n !== "there") document.getElementById("account-av").textContent = n[0].toUpperCase();
 }).catch(() => { /* keeps "IO" */ });
-document.getElementById("memory").innerHTML = icon("brain", { size: 16 });
-document.getElementById("memory").onclick = () =>
-  store.set({ view: store.get().view === "records" ? "standby" : "records" });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     stopAudio();
     if (!document.getElementById("settings").hidden) { settings.close(); return; }
-    if (store.get().view !== "standby") store.set({ view: "standby" });
+    if (!e.defaultPrevented) ctx.back();
     return;
   }
+  // Alt+← is Back everywhere (Esc too); Alt+Home goes Home
+  if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); ctx.back(); return; }
+  if (e.altKey && e.key === "Home") { e.preventDefault(); ctx.home(); return; }
   // Alt+Enter — toggle fullscreen (Alt+Space stays reserved for voice)
   if (e.altKey && (e.key === "Enter" || e.code === "NumpadEnter")) {
     e.preventDefault();
     toggleFull();
   }
 });
+
+// the mouse's back button
+window.addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); ctx.back(); } });
 
 async function applyWindowEffects() {
   try {
@@ -263,6 +275,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     route();
     return;
   }
+  let prefs = {};
+  try { prefs = await api.uiPrefs(); } catch { /* older server */ }
+  mountSidebar(ctx, { saved: prefs.sidebar });
   applyWindowEffects();
   setTimeout(applyWindowEffects, 800);   // the backdrop is applied on 'shown'
   settings = Settings(
@@ -307,6 +322,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     store.set({
       sttStreaming: !!stt.streaming,
       sttProvider: stt.provider || "whisper",
+      silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 2.5,
       voiceOk: store.get().voiceOk || !!stt.streaming,
     });
   } catch { /* keep defaults */ }

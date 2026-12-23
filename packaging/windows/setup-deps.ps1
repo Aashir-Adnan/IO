@@ -159,7 +159,7 @@ if (-not $ollama) {
     } catch { Warn "Ollama download failed: $_" }
     Remove-Item -Force -ErrorAction SilentlyContinue $setup
   } else {
-    Warn "Skipped. Install Ollama later (https://ollama.com/download) or choose the Anthropic backend in IO's Account panel."
+    Warn "Skipped. Install Ollama later (https://ollama.com/download): IO needs it to answer."
   }
 }
 $model = "qwen3:4b-instruct-2507-q4_K_M"

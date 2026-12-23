@@ -23,11 +23,11 @@ void main() {
     expect(await IntroStore(kv).seen(), isTrue);
   });
 
-  test('it shares the keystore with the API key without touching it', () async {
+  test('it shares the keystore without touching other entries', () async {
     final kv = _FakeKv();
     final secure = SecureStore(kv);
-    await secure.setApiKey('sk-ant-x');
+    await kv.write(key: 'home_server_url', value: 'http://x');
     await IntroStore(secure.kv).markSeen();
-    expect(await secure.getApiKey(), 'sk-ant-x');
+    expect(await kv.read(key: 'home_server_url'), 'http://x');
   });
 }

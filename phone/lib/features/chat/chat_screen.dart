@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../core/chat_store.dart';
 import 'chat_state.dart';
+import 'voice_input.dart';
 
 class ChatScreen extends StatefulWidget {
   final ChatState state;
-  const ChatScreen({super.key, required this.state});
+
+  /// Where live speech comes from (the paired desktop's Whisper). Null: no mic button.
+  final VoiceBackend? voice;
+  const ChatScreen({super.key, required this.state, this.voice});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -13,6 +19,18 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
+  VoiceInput? _voice;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.voice;
+    if (b != null) {
+      _voice = VoiceInput(b, _ControllerBox(_input), onSend: (_) => _send());
+      _tick = Timer.periodic(const Duration(milliseconds: 200), (_) => _voice?.tick());
+    }
+  }
 
   void _send() {
     final text = _input.text.trim();
@@ -23,6 +41,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _tick?.cancel();
+    _voice?.cancel();
+    _voice?.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -31,7 +52,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.state,
+      listenable: Listenable.merge([widget.state, if (_voice != null) _voice!]),
       builder: (context, _) {
         final s = widget.state;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -69,6 +90,16 @@ class _ChatScreenState extends State<ChatScreen> {
                         ],
                       ),
               ),
+              if (_voice?.notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(_voice!.notice!,
+                        key: const Key('voice-notice'),
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                ),
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
@@ -80,16 +111,30 @@ class _ChatScreenState extends State<ChatScreen> {
                           controller: _input,
                           minLines: 1,
                           maxLines: 5,
+                          readOnly: _voice?.active ?? false,
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _send(),
-                          decoration: const InputDecoration(hintText: 'Ask IO anything'),
+                          decoration: InputDecoration(
+                              hintText: (_voice?.listening ?? false) ? 'Listening…' : 'Ask IO anything'),
                         ),
                       ),
-                      IconButton(
-                        key: const Key('chat-send'),
-                        icon: const Icon(Icons.arrow_upward),
-                        onPressed: s.busy ? null : _send,
-                      ),
+                      if (_voice != null && _voice!.active) ..._listeningControls(_voice!)
+                      else ...[
+                        if (_voice != null)
+                          IconButton(
+                            key: const Key('chat-mic'),
+                            tooltip: 'Dictate',
+                            icon: const Icon(Icons.mic_none),
+                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                            onPressed: s.busy ? null : _voice!.start,
+                          ),
+                        IconButton(
+                          key: const Key('chat-send'),
+                          tooltip: 'Send',
+                          icon: const Icon(Icons.arrow_upward),
+                          onPressed: s.busy ? null : _send,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -100,6 +145,42 @@ class _ChatScreenState extends State<ChatScreen> {
       },
     );
   }
+}
+
+/// Stop, Send and Cancel while listening: labelled, 56 px targets.
+List<Widget> _listeningControls(VoiceInput v) {
+  final finishing = v.phase == VoicePhase.finishing;
+  Widget btn(Key k, String label, IconData icon, VoidCallback? onTap, {bool filled = false}) =>
+      Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: (filled ? IconButton.filled : IconButton.outlined)(
+          key: k,
+          tooltip: label,
+          icon: Icon(icon),
+          constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+          onPressed: onTap,
+        ),
+      );
+  return [
+    btn(const Key('voice-cancel'), 'Cancel dictation', Icons.close, finishing ? null : v.cancel),
+    const SizedBox(width: 4),
+    btn(const Key('voice-stop'), 'Stop dictation', Icons.stop, finishing ? null : v.stop),
+    const SizedBox(width: 4),
+    btn(const Key('voice-send'), 'Stop and send', Icons.arrow_upward, finishing ? null : v.sendNow,
+        filled: true),
+  ];
+}
+
+class _ControllerBox implements TextBox {
+  final TextEditingController c;
+  _ControllerBox(this.c);
+  @override
+  String get text => c.text;
+  @override
+  set text(String v) => c.value = TextEditingValue(
+      text: v, selection: TextSelection.collapsed(offset: v.length));
 }
 
 class _Bubble extends StatelessWidget {

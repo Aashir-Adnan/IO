@@ -2,7 +2,14 @@
     <!-- Scan the desktop's pairing QR (Settings → Scan desktop QR). Optional:
          manual entry works on a phone without a camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Dictation: the mic is streamed to the user's own desktop (local Whisper), asked for
+         only when they tap the mic button. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Update the app from the paired desktop (Update available): Android then asks the
+         user once to let IO install, and shows its own Install dialog every time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:label="io_phone"
         android:name="${applicationName}"
@@ -36,6 +43,16 @@
                 <data android:scheme="io-pair"/>
             </intent-filter>
         </activity>
+        <!-- Serves the downloaded update (cache/updates/*.apk) to the system installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

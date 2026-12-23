@@ -50,7 +50,10 @@ done
 [[ -n "$KEYPROPS" ]] || die "no key.properties found; create the release keystore first (phone/README.md, 'Release keystore')"
 echo "build_release: signing with $KEYPROPS"
 
-# --- Build ---------------------------------------------------------------------
+# --- versionCode must go up with every APK you hand out --------------------------
+python3 "$PHONE_DIR/tool/version_check.py" pubspec || die "bump the version in phone/pubspec.yaml"
+
+# --- Build ------------------------------------------------------------------
 cd "$PHONE_DIR"
 "$FLUTTER_BIN" config --android-sdk "$ANDROID_HOME" >/dev/null
 "$FLUTTER_BIN" pub get
@@ -60,6 +63,7 @@ cd "$PHONE_DIR"
 APK="$PHONE_DIR/build/app/outputs/flutter-apk/app-release.apk"
 AAB="$PHONE_DIR/build/app/outputs/bundle/release/app-release.aab"
 [[ -f "$APK" ]] || die "expected $APK"
+python3 "$PHONE_DIR/tool/version_check.py" apk "$APK" || die "version check failed"
 
 # --- Verify --------------------------------------------------------------------
 CERTS="$("$APKSIGNER" verify --verbose --print-certs "$APK")" || die "apksigner verify FAILED for $APK"

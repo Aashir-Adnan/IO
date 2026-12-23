@@ -74,6 +74,13 @@ def load(client_id: str, client_secret: str, *, scopes=None, account: str = _USE
                        client_id=client_id, client_secret=client_secret, scopes=scopes or SCOPES)
 
 
+def stored_refresh_token(*, account: str = _USER) -> str | None:
+    """The raw refresh token for `account` (OS keychain), or None."""
+    import keyring
+
+    return keyring.get_password(_SERVICE, account) or None
+
+
 def clear(*, account: str = _USER) -> None:
     import keyring
 

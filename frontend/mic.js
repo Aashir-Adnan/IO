@@ -55,7 +55,7 @@ export function createMic(ctx, { onText, preroll } = {}) {
   async function stop_() {
     if (!impl) return { transcript: "" };
     const cur = impl; impl = null;
-    if (mode === "soniox" || mode === "whisper-stream") {   // both return the text itself
+    if (mode === "soniox" || mode === "whisper-stream") {
       const text = await cur.stop();
       return { transcript: text };
     }

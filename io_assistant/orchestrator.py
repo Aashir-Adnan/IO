@@ -98,6 +98,30 @@ _I_PREFIX = rf"{_I_SUBJ}?"
 # A completion refers to something IO already knows about, so the object has to
 # be definite: "I finished the report" closes a task, "I finished a book last
 # night" is new information and belongs to the planner.
+# "how do I ...", "how to ...", "what's the command ...": the user wants the
+# way to do something themselves. IO explains (one `explain` call); it never
+# runs the thing and never sends this to the file agent. Questions that are
+# about the user's own files/memory are left to their own routes.
+_HOWTO = re.compile(
+    r"^\W*(?:(?:ok|okay|so|and|then|but)\W+)?(?:"
+    r"how\s+(?:do|can|could|should|would|to)\b"
+    r"|(?:what(?:'s|\s+is|s)|which)\s+(?:the\s+)?(?:\w+\s+)?(?:command|commands|syntax|flag)\b"
+    r"|what\s+command\b|whats\s+the\s+command\b)", re.I)
+_HOWTO_OWN = re.compile(
+    r"\b(?:files?|folders?|director(?:y|ies)|documents?|notes?|lease|invoice|"
+    r"tasks?|reminders?|e-?mails?|gmail|photos?|gallery|memory|remember|my\s+\w*\s*(?:list|calendar))\b", re.I)
+_CANNED_REFUSAL = re.compile(
+    r"\b(?:cannot|can't|can not|unable to)\b.{0,200}?"
+    r"(?:not accessible|requires|task cannot be completed|not (?:possible|supported)|"
+    r"don't have (?:a )?(?:tool|access)|file operations)"
+    r"|\btask cannot be completed\b", re.I | re.S)
+
+
+def _howto_question(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(_HOWTO.match(t)) and not _HOWTO_OWN.search(t)
+
+
 _DEFINITE = r"(?:the|my|our|that|this|those|these|it|them|him|her)\b"
 
 _COMPLETE_DONE = re.compile(
@@ -249,13 +273,6 @@ def _split_is_faithful(text: str, parts: list[str]) -> bool:
         return True
     kept = set().union(*(_words(p) for p in parts))
     return sum(w in kept for w in content) / len(content) >= _SPLIT_MIN_COVERAGE
-
-
-def _parallel_parts_allowed(config) -> bool:
-    """Parts may be planned concurrently only on a backend that serves
-    concurrent calls. Local Ollama runs OLLAMA_NUM_PARALLEL=1
-    (rules/resource-budget.md), so there parts run one after another."""
-    return config.backend.provider in ("anthropic", "hybrid")
 
 
 def _join_messages(msgs: list[str]) -> str:
@@ -411,18 +428,15 @@ class PendingAgent:
 
     loop: object
     session: object
-
-
-@dataclass
-class PendingFolderChoice:
-    """"I found 3 folders called work — which one?" Answered by number, ordinal
-    or name, typed or spoken (files/choice.py); the model never picks."""
-
-    candidates: list      # pathlib.Path, in the order they were listed
-    verb: str = "open"
+    # a deterministic run (no model) phrases its own answer: finish(loop) -> str
+    finish: object = None
 
 
 from io_assistant.mail.turn import PendingMail  # noqa: E402
+from io_assistant.conversation.pending import (  # noqa: E402
+    Candidate, PendingQuestion, match_answer, numbered_lines)
+from io_assistant.conversation.manager import for_call as _for_call  # noqa: E402
+from io_assistant.drive.turn import PendingDrive  # noqa: E402
 
 
 @dataclass
@@ -430,7 +444,7 @@ class HandleResult:
     intent: Intent
     stored: PersistResult | None
     message: str
-    pending: PendingStore | PendingComplete | PendingAgent | PendingConfirmDone | PendingFolderChoice | None = None
+    pending: PendingStore | PendingComplete | PendingAgent | PendingConfirmDone | None = None
     cards: list = field(default_factory=list)
     intent_kind: str = "unknown"   # answer | ack | gate | unknown | error
     shape: str = "text"
@@ -441,6 +455,11 @@ class HandleResult:
     # yes/no "Did you finish X?" — its "no" must reach the server (it files
     # the note), unlike a store gate's "Rephrase" which just dismisses.
     gate_kind: str | None = None
+    # IO asked a question and keeps the request open: the next message is
+    # first tried as the answer (conversation/pending.py). Persisted on the chat.
+    ask: PendingQuestion | None = None
+    # what a continued request just decided ("opened /x") -> the chat summary
+    decision: str | None = None
 
 
 # the agent's tool steps, as chat progress (drives Nexus: reading = researching)
@@ -448,24 +467,36 @@ from io_assistant.agent.tools import READ_TOOLS as _READ_SPECS  # noqa: E402
 
 _AGENT_READS = {t.name for t in _READ_SPECS}
 _YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", re.I)
+_ALWAYS = re.compile(r"^\s*(always|always allow|allow always|yes,? always|every time)\b", re.I)
 
 
-def _folder_not_one(res, verb: str) -> str:
+def _tilde(s: str) -> str:
+    home = str(Path.home())
+    return str(s).replace(home + "/", "~/").replace(home, "~") if home not in ("", "/") else str(s)
+
+
+def _folder_not_one(res, verb: str, *, handler: str = "", original: str = "",
+                    args: dict | None = None):
     """Reply when a spoken folder name didn't resolve to exactly one folder.
-    Several: list them to pick from (say the number, or a rephrase that picks
-    one). None: closest names first; a direct path is only the last suggestion."""
+    Several: list them to pick from, and keep the request open as a pending
+    question — "the second one" then opens it. None: closest names first; a
+    direct path is only the last suggestion. Returns (text, ask-or-None)."""
     if res.kind == "many":
+        cands = [Candidate(str(i), f"{p.name} ({p.parent})", {"path": str(p)})
+                 for i, p in enumerate(res.candidates, 1)]
         lines = "\n".join(f"{i}. {p}" for i, p in enumerate(res.candidates, 1))
-        first = res.candidates[0]
-        hint = f"{verb} the {first.name} folder in {first.parent.name}"
-        return (f"I found {len(res.candidates)} folders with that name — which one?\n"
-                f"{lines}\nSay the number or “the second one”, or tell me, e.g. “{hint}”.")
+        text = (f"I found {len(res.candidates)} folders with that name — which one?\n"
+                f"{lines}\nTell me the number, or say “the second one”.")
+        ask = (PendingQuestion(handler=handler, original=original, question=text,
+                               candidates=cands, args=dict(args or {}))
+               if handler else None)
+        return text, ask
     if res.suggestions:
         names = ", ".join(f"{p.name} ({p.parent})" for p in res.suggestions)
         return (f"I couldn't find a folder with that name. Closest: {names}. "
-                "If it's somewhere else, give me its path.")
+                "If it's somewhere else, give me its path."), None
     return ("I couldn't find a folder with that name in the places I can look "
-            "(three levels down). If it's somewhere else, give me its path.")
+            "(three levels down). If it's somewhere else, give me its path."), None
 
 
 class Orchestrator:
@@ -482,6 +513,8 @@ class Orchestrator:
         self._files = self._file_index = self._indexer = self._gate = None
         self._index_queue = None   # set by the service so _file_open defers indexing
         self.mail = None           # GmailConnector, set by the service (chat mail)
+        self.drive = None          # DriveConnector, set by the service (Drive files)
+        self._drive_turn = None
         self.coding = None         # HandoffManager (Claude Code handoff), set below / by the service
         self._coding_turn = None
         self._mail_turn = None
@@ -508,6 +541,7 @@ class Orchestrator:
         pending: PendingStore | PendingComplete | PendingConfirmDone | None = None,
         history: str | None = None,
         on_progress=None,
+        ask: PendingQuestion | None = None,
     ) -> HandleResult:
         """Acquire one session for the whole call, commit it (the verbatim
         utterance and any records), and always close it. A swallowed
@@ -529,6 +563,7 @@ class Orchestrator:
                     confirmed=confirmed,
                     pending=pending,
                     history=history,
+                    ask=ask,
                 )
                 session.commit()
                 return result
@@ -548,7 +583,14 @@ class Orchestrator:
         confirmed: bool,
         pending: PendingStore | PendingComplete | PendingConfirmDone | None,
         history: str | None = None,
+        ask: PendingQuestion | None = None,
     ) -> HandleResult:
+        if ask is not None and pending is None:
+            # the previous turn asked a question: is this its answer?
+            continued = self._continue_ask(session, ask, text, history=history)
+            if continued is not None:
+                return continued
+            # not an answer: the question is dropped, this is a new request
         if isinstance(pending, PendingQueue):
             res = self._handle_in_session(
                 session, text, source=source, captured_at=captured_at,
@@ -556,10 +598,13 @@ class Orchestrator:
             return self._next_queued(res, pending.queued)
         if isinstance(pending, PendingAgent):
             # Reply to "allow changes in <folder>?" — resume the paused run.
-            approve = bool(_YES.match(text or ""))
+            always = bool(_ALWAYS.match(text or ""))
+            approve = always or bool(_YES.match(text or ""))
             _emit("Working on your computer", "approved" if approve else "declined")
-            return self._agent_outcome(pending.loop, pending.session,
-                                       pending.loop.resume(approve=approve))
+            return self._agent_outcome(
+                pending.loop, pending.session,
+                pending.loop.resume(approve=approve, scope="always" if always else "task"),
+                finish=pending.finish)
         from io_assistant.coding.turn import PendingCodingChoice, PendingCodingMerge
         if isinstance(pending, (PendingCodingChoice, PendingCodingMerge)):
             _emit("Claude Code", "answer")
@@ -569,9 +614,11 @@ class Orchestrator:
             approve = bool(_YES.match(text or ""))
             _emit("Gmail", "approved" if approve else "declined")
             return self._mail_result(self._mail().resolve(pending, approve))
-        if isinstance(pending, PendingFolderChoice):
-            return self._resolve_folder_choice(session, pending, text, source=source,
-                                               captured_at=captured_at, history=history)
+        if isinstance(pending, PendingDrive):
+            # Allow / Don't allow on an upload — no model call.
+            approve = bool(_YES.match(text or ""))
+            _emit("Google Drive", "approved" if approve else "declined")
+            return self._drive_result(self._drive_t().resolve(pending, approve))
         if isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
@@ -603,11 +650,9 @@ class Orchestrator:
                                   confirmed=confirmed, history=history)
 
     def _handle_fresh(self, session, text: str, *, source, captured_at, now,
-                      confirmed: bool, history, split: bool = True,
-                      planned=None) -> HandleResult:
+                      confirmed: bool, history, split: bool = True) -> HandleResult:
         """One message (or one part of a compound message): deterministic
-        prechecks, then the split gate, then plan + dispatch. `planned` is a
-        future holding this part's plan when it was planned concurrently."""
+        prechecks, then the split gate, then plan + dispatch."""
         _emit("Understanding what you said")
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
@@ -651,6 +696,11 @@ class Orchestrator:
                                     marker="coding")
                 return self._coding_result(reply)
 
+        if self.drive is not None and not confirmed and reuse_uid is None:
+            res = self._drive_precheck(session, text, source=source, captured_at=captured_at)
+            if res is not None:
+                return res
+
         if self.mail is not None and not confirmed and reuse_uid is None:
             res = self._mail_precheck(session, text, now,
                                       source=source, captured_at=captured_at)
@@ -678,6 +728,11 @@ class Orchestrator:
             listed = self._list_folder(session, text)
             if listed is not None:
                 return listed
+
+        if not confirmed and reuse_uid is None and self._gate is not None:
+            copied = self._copy_precheck(text, history)
+            if copied is not None:
+                return copied
 
         if not confirmed and reuse_uid is None:
             known = self._known_query(session, text, now,
@@ -716,11 +771,12 @@ class Orchestrator:
             if recalled is not None:
                 return recalled
 
+        if not confirmed and reuse_uid is None and _howto_question(text):
+            return self._explain_turn(session, text, history,
+                                      source=source, captured_at=captured_at)
+
         _emit("Planning your request")
-        if planned is not None:
-            plan = planned.result()
-        else:
-            plan = self._plan_one(session, text, now, history, confirmed=confirmed)
+        plan = self._plan_one(session, text, now, history, confirmed=confirmed)
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
         steps = plan.steps or [Step(kind="unknown")]
@@ -757,7 +813,7 @@ class Orchestrator:
     @staticmethod
     def _decide_context(session, history):
         from io_assistant.collections.registry import routing_preamble
-        return routing_preamble(session) + (history or "") or None
+        return routing_preamble(session) + (_for_call(history, "plan") or "") or None
 
     # --- compound messages ----------------------------------------------------
     def _split(self, text: str) -> list[str]:
@@ -777,14 +833,13 @@ class Orchestrator:
     def _handle_parts(self, session, text, parts, *, source, captured_at, now,
                       history) -> HandleResult:
         """Each part runs the per-utterance path on its own; DB writes happen
-        here, in part order, in this one session. Planning (the model calls)
-        may run concurrently first, on cloud backends only."""
+        here, in part order, in this one session. Parts are planned one after
+        another: local Ollama serves one call at a time."""
         whole = m.Utterance(text=text, source=source, captured_at=captured_at,
                             resolved_intent="compound", marker="compound")
         session.add(whole)
         session.flush()
         _emit("Split into parts", f"{len(parts)} parts")
-        futures = self._prefetch_plans(session, parts, now, history)
         token = _COMPOUND_UTT.set(whole.id)
         try:
             results = []
@@ -792,32 +847,10 @@ class Orchestrator:
                 _emit(f"Part {i + 1} of {len(parts)}", part)
                 results.append(self._handle_fresh(
                     session, part, source=source, captured_at=captured_at,
-                    now=now, confirmed=False, history=history, split=False,
-                    planned=futures[i]))
+                    now=now, confirmed=False, history=history, split=False))
         finally:
             _COMPOUND_UTT.reset(token)
         return self._merge_parts(results)
-
-    def _prefetch_plans(self, session, parts, now, history) -> list:
-        """Futures for the parts' plans when the backend can run calls side by
-        side; a part a pure precheck will answer is left out (no call)."""
-        if not _parallel_parts_allowed(self._config):
-            return [None] * len(parts)
-        from concurrent.futures import ThreadPoolExecutor
-
-        ctx = self._decide_context(session, history)
-        todo = [i for i, p in enumerate(parts)
-                if smalltalk_reply(p) is None and not self._complete_precheck(p)
-                and self._web_precheck(p) is None]
-        futures: list = [None] * len(parts)
-        if not todo:
-            return futures
-        pool = ThreadPoolExecutor(max_workers=len(todo), thread_name_prefix="io-part")
-        for i in todo:
-            futures[i] = pool.submit(self._planner_for(parts[i]), parts[i], now,
-                                     context=ctx)
-        pool.shutdown(wait=False)
-        return futures
 
     @staticmethod
     def _merge_parts(results: list[HandleResult]) -> HandleResult:
@@ -1071,7 +1104,7 @@ class Orchestrator:
 
     def _action_open_folder(self, session, args, *, text, now, history, **_):
         from io_assistant.files.command import FileCommand
-        return self._file_open(session, FileCommand(action="open", phrase=args.get("name") or text, path=None))
+        return self._file_open(session, FileCommand(action="open", phrase=args.get("name") or text, path=None, original=text))
 
     def _action_search_files(self, session, args, *, text, now, history, **_):
         from io_assistant.files.cards import files_card
@@ -1089,10 +1122,13 @@ class Orchestrator:
         cmd = open_precheck(text)
         if cmd is None or not self._config.files.enabled:
             return None
+        res = self._file_open(session, cmd)
+        if res.miss:                  # nothing found: the normal route may hand it to the agent
+            return None
         _emit("Opening", cmd.phrase or cmd.path or "")
         self._log_utterance(session, text=text, source=source, captured_at=captured_at,
                             resolved_intent="file")
-        return self._file_open(session, cmd)
+        return res
 
     def _register_precheck(self, session, text, *, source, captured_at):
         """"Organise/index/catalogue my Documents folder (and rename it all)":
@@ -1430,7 +1466,7 @@ class Orchestrator:
             # picked: never a close. Store it, through the same store branch
             # (and guarded speculative check) as any other store turn.
             try:
-                extraction = self._backend.extract(text, now, context=history)
+                extraction = self._backend.extract(text, now, context=_for_call(history, "extract"))
             except Exception:  # noqa: BLE001 — store branch reports the failure
                 extraction = None
             return self._dispatch_step(
@@ -1804,6 +1840,35 @@ class Orchestrator:
         return HandleResult("coding", None, r.message, pending=r.pending, cards=r.cards,
                             intent_kind=r.kind, shape="markdown", gate_kind=r.gate_kind)
 
+    # ── Drive files: deterministic first (drive/intent.py, drive/turn.py) ──
+    def _drive_t(self):
+        if self._drive_turn is None:
+            from io_assistant.drive.turn import DriveTurn
+
+            self._drive_turn = DriveTurn(self.drive)
+        return self._drive_turn
+
+    def _drive_precheck(self, session, text, *, source, captured_at):
+        """Patterns only, no model. None -> route as usual."""
+        from io_assistant.drive.intent import parse
+        from io_assistant.drive.localpaths import LocalPaths
+        from io_assistant.files.paths import AccessGate
+
+        intent = parse(text)
+        if intent is None:
+            return None
+        _emit("Google Drive", intent.action)
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="query", marker="drive")
+        local = LocalPaths(session, self._gate or AccessGate(self._config.files),
+                           self._config.files)
+        return self._drive_result(self._drive_t().handle(intent, local))
+
+    @staticmethod
+    def _drive_result(r) -> HandleResult:
+        return HandleResult("drive", None, r.message, pending=r.pending,
+                            intent_kind=r.kind, shape="markdown")
+
     # ── Gmail: deterministic first (mail/intent.py, mail/turn.py) ─────────
     def _mail(self):
         if self._mail_turn is None:
@@ -1823,6 +1888,11 @@ class Orchestrator:
             return None
         if intent.that and not self._mail().last_ids:
             return None          # "archive that" with no mail listed: not about mail
+        if intent.action in ("download", "send_file"):
+            from io_assistant.mail.files import MailFiles
+
+            self._mail().files = MailFiles(session, self._gate, self._config.files,
+                                           folder_not_one=_folder_not_one)
         _emit("Checking Gmail", intent.action)
         self._log_utterance(session, text=text, source=source, captured_at=captured_at,
                                 resolved_intent="query", marker="mail")
@@ -1830,7 +1900,10 @@ class Orchestrator:
 
     @staticmethod
     def _mail_result(r) -> HandleResult:
+        from io_assistant.models_domain import MailFilesCard
+
         return HandleResult("mail", None, r.message, pending=r.pending,
+                            cards=[MailFilesCard(**c) for c in r.cards],
                             intent_kind=r.kind, shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────
@@ -1840,59 +1913,174 @@ class Orchestrator:
         from io_assistant.agent import build_agent
 
         def on_step(step):
-            stage = ("Reading your files" if step.name in _AGENT_READS
+            stage = ("Google Drive" if step.name.startswith("drive_")
+                     else "Reading your files" if step.name in _AGENT_READS
                      else "Changing your files")
             _emit(stage, step.summary or step.name)
 
         _emit("Working on your computer", text)
         session = self._session_factory()
-        loop = build_agent(self._config, session, self._backend, on_step=on_step)
+        loop = build_agent(self._config, session, self._backend, on_step=on_step,
+                           on_always=self._queue_indexing(session),
+                           drive=self.drive)
         # context first, clearly marked; the user's message last (what the
         # model acts on) — so small talk doesn't replay the previous task
+        history = _for_call(history, "agent")
         goal = text if not history else (
             f"Earlier conversation (context only; don't repeat or redo it):\n"
             f"{history}\n\nThe user's message now: {text}")
-        return self._agent_outcome(loop, session, loop.run(goal))
+        res = loop.run(goal)
+        if (res.status == "done" and not res.steps and res.grants in (None, [], ())
+                and _CANNED_REFUSAL.search(res.answer or "")):
+            # the agent looked at nothing and refused: it has no tool for this,
+            # but the user can still be told how to do it themselves
+            session.commit()
+            return self._explain_turn(self._session_factory(), text, history)
+        return self._agent_outcome(loop, session, res)
 
-    def _agent_outcome(self, loop, session, res) -> HandleResult:
+    def _explain_turn(self, session, text: str, history: str | None, *,
+                      source=None, captured_at=None) -> HandleResult:
+        _emit("Answering", text)
+        try:
+            reply = (self._backend.explain(text, context=history) or "").strip()
+        except Exception:
+            reply = ""
+        if not reply:
+            reply = "I couldn't work that one out just now. Try asking again."
+        return HandleResult("unknown", None, reply, intent_kind="answer")
+
+    def _queue_indexing(self, session):
+        """After "always allow" registers a folder, index it in the background."""
+        def queue(_folder):
+            q = getattr(self, "_index_queue", None)
+            if q is not None and self._file_index is not None:
+                q.enqueue_many(n.path for n in self._file_index.stale(session))
+        return queue
+
+    def _agent_outcome(self, loop, session, res, finish=None) -> HandleResult:
         if res.status == "paused" and res.pending is not None:
             session.commit()                     # audit so far; keep the session
             p = res.pending
+            pending = PendingAgent(loop=loop, session=session, finish=finish)
+            if p.kind == "drive_upload":
+                return HandleResult(
+                    "agent", None,
+                    f"I'd like to {p.detail}.\nAllow this upload?",
+                    pending=pending, intent_kind="gate")
+            if p.kind == "access":
+                # soft ask: one line + Allow for this task / Always allow / Don't allow
+                return HandleResult(
+                    "agent", None,
+                    f"I need access to {_tilde(p.folder)} for this — it isn't one of my "
+                    "locations yet. Allow IO to work there?",
+                    pending=pending, intent_kind="gate", gate_kind="access")
             return HandleResult(
                 "agent", None,
-                f"I'd like to make changes in {p.folder} — first: {p.detail}.\n"
+                f"I'd like to make changes in {_tilde(p.folder)} — first: {_tilde(p.detail)}.\n"
                 "Allow changes there for this task?",
-                pending=PendingAgent(loop=loop, session=session),
-                intent_kind="gate")
+                pending=pending, intent_kind="gate", gate_kind="grant")
         session.commit()
-        msg = res.answer or "Done."
+        msg = finish(loop) if (finish is not None and res.status == "done") else (res.answer or "Done.")
+        diffs = [st.diff for st in res.steps if st.diff][:2]
+        shape = "text"
+        if diffs:
+            shape = "markdown"
+            msg += "\n\n" + "\n\n".join(f"```diff\n{d}\n```" for d in diffs)
         if res.grants and res.run_id is not None:
             msg += (f"\n\nI changed files in {', '.join(res.grants)}. "
                     f"Undo it any time: `io agent-undo {res.run_id}`.")
-        return HandleResult("agent", None, msg, intent_kind="answer")
+        return HandleResult("agent", None, msg, intent_kind="answer", shape=shape)
 
-    def _resolve_folder_choice(self, session, pending: "PendingFolderChoice", reply: str, *,
-                               source, captured_at, history) -> HandleResult:
-        """"two" / "the second one" / "the one in Work" -> open that folder.
-        A reply that is neither an answer nor a cancel is a new request."""
-        from io_assistant.files.choice import is_cancel, pick_by_name, pick_index
-        from io_assistant.files.command import FileCommand, open_precheck
+    # ── copy: "copy my Photos folder to Backup" — Python resolves, no model ──
+    def _copy_precheck(self, text: str, history: str | None) -> HandleResult | None:
+        cfg = self._config
+        if not (cfg.agent.enabled and cfg.agent.writes and self._gate is not None):
+            return None
+        from io_assistant.agent import build_agent
+        from io_assistant.agent.types import ToolCall
+        from io_assistant.files.copycmd import copy_answer, parse_copy, resolve_ref
 
-        if is_cancel(reply):
-            return HandleResult("file", None, "Okay, I won't open any of them.", intent_kind="ack")
-        cands = pending.candidates
-        i = pick_index(reply, len(cands))
-        if i is None:
-            i = pick_by_name(reply, cands)
-        if i is None:
-            if open_precheck(reply) is not None or len((reply or "").split()) > 5:
-                return self._handle_in_session(
-                    session, reply, source=source, captured_at=captured_at,
-                    confirmed=False, pending=None, history=history)
-            lines = "\n".join(f"{n}. {p}" for n, p in enumerate(cands, 1))
-            return HandleResult("file", None, f"Still not sure — which one?\n{lines}",
-                                intent_kind="gate", gate_kind="folder_choice", pending=pending)
-        return self._file_open(session, FileCommand(action="open", path=str(cands[i - 1])))
+        ask = parse_copy(text)
+        if ask is None:
+            return None
+        session = self._session_factory()
+        loop = build_agent(cfg, session, self._backend,
+                           on_always=self._queue_indexing(session))
+        home = Path.home()
+
+        def resolve(phrase, want_file):
+            return resolve_ref(phrase, session=session, gate=self._gate, config=cfg.files,
+                               home=home, tools=loop._tools, want_file=want_file)
+
+        src = resolve(ask.src, True)
+        dst = resolve(ask.dst, False) if ask.dst else None
+        for ref, phrase in ((src, ask.src), (dst, ask.dst)):
+            if ref is not None and ref.kind == "many":
+                session.commit()
+                lines = "\n".join(f"{i}. {p}" for i, p in enumerate(ref.candidates, 1))
+                first = ref.candidates[0]
+                return HandleResult(
+                    "file", None,
+                    f"“{phrase}” matches {len(ref.candidates)} places — which one?\n{lines}\n"
+                    f"Tell me which, e.g. “{text.rstrip('.?! ')} (the one in {first.parent.name})”.",
+                    intent_kind="unknown")
+        if src.kind == "none" or (dst is not None and dst.kind == "none"):
+            session.commit()
+            return self._agent_turn(text, history)      # the agent can search and ask
+        _emit("Changing your files", f"copy {ask.src}")
+        call = ToolCall(id="copy1", name="copy", args={
+            "src": src.raw or str(src.path),
+            **({"dst": dst.raw or str(dst.path)} if dst is not None else {})})
+        res = loop.run_calls(text, [call])
+        label = src.raw or str(src.path)
+        return self._agent_outcome(
+            loop, session, res,
+            finish=lambda lp: copy_answer(lp.outcomes, label,
+                                          (dst.raw or str(dst.path)) if dst else None))
+
+    # --- continue the thread (conversation/pending.py) ------------------------
+    def _continuations(self) -> dict:
+        return {"open_folder": self._cont_folder, "register_folder": self._cont_folder}
+
+    def _continue_ask(self, session, ask: PendingQuestion, text: str, *, history=None):
+        """The user's message as the answer to IO's last question. A
+        HandleResult when it is one (the original request continues with the
+        choice filled in, no model call), None when it is a new request."""
+        if ask.expired():
+            return None
+        ans = match_answer(ask, text)
+        if ans is None:
+            return None
+        _emit("Continuing", ask.original[:60] or ask.question[:60])
+        if ans.kind == "ambiguous":          # several fit: narrow the list, ask again
+            subset = [ask.candidates[i] for i in ans.options]
+            q = (f"Still two or more match — which one?\n{numbered_lines(subset)}"
+                 "\nTell me the number.")
+            again = PendingQuestion(
+                handler=ask.handler, original=ask.original, question=q,
+                candidates=subset, args=ask.args, turns=ask.turns + 1)
+            return HandleResult("file", None, q, intent_kind="unknown", ask=again)
+        handler = self._continuations().get(ask.handler)
+        if handler is None:
+            return None
+        return handler(session, ask, ans, text)
+
+    def _cont_folder(self, session, ask: PendingQuestion, ans, text) -> HandleResult:
+        from io_assistant.files.command import FileCommand
+
+        if ans.kind in ("no",):
+            return HandleResult("file", None, "Okay — I won't open anything.",
+                                intent_kind="ack")
+        cand = ask.candidates[ans.index or 0]
+        path = cand.value["path"]
+        if ask.handler == "register_folder":
+            res = self._file_register(session, FileCommand(
+                "register", path=path, verb=ask.args.get("verb"),
+                rearrange=bool(ask.args.get("rearrange"))))
+        else:
+            res = self._file_open(session, FileCommand("open", path=path))
+        res.decision = f"{ask.original or 'folder'} → {path}"
+        return res
 
     def _file_open(self, session, cmd) -> HandleResult:
         from io_assistant.files.cards import gallery_card
@@ -1913,13 +2101,12 @@ class Orchestrator:
                                  self._config.files)
             if res.kind == "one":
                 target = res.path
-            elif res.kind == "many":
-                return HandleResult("file", None, _folder_not_one(res, "open"),
-                                    intent_kind="gate", gate_kind="folder_choice",
-                                    pending=PendingFolderChoice(list(res.candidates), "open"))
             else:
-                return HandleResult("file", None, _folder_not_one(res, "open"),
-                                    intent_kind="unknown", miss=res.kind == "none")
+                msg, ask = _folder_not_one(
+                    res, "open", handler="open_folder",
+                    original=cmd.original or cmd.phrase or "")
+                return HandleResult("file", None, msg, intent_kind="unknown",
+                                    miss=res.kind == "none", ask=ask)
         try:
             card = open_folder(session, target, gate=self._gate,
                                index=self._file_index, config=self._config.files,
@@ -1950,8 +2137,12 @@ class Orchestrator:
             if res.kind == "one":
                 target = res.path
             else:
-                return HandleResult("file", None, _folder_not_one(res, "index"),
-                                    intent_kind="unknown", miss=res.kind == "none")
+                msg, ask = _folder_not_one(
+                    res, "index", handler="register_folder",
+                    original=cmd.original or cmd.phrase or "",
+                    args={"verb": cmd.verb, "rearrange": cmd.rearrange})
+                return HandleResult("file", None, msg, intent_kind="unknown",
+                                    miss=res.kind == "none", ask=ask)
         try:
             result = self._file_index.register(session, target, self._gate,
                                                self._config.files)

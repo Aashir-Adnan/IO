@@ -16,7 +16,7 @@ export const STEPS = [
     target: ".askbar" },
   { id: "memory", title: "Tell IO things, ask later",
     body: "Mention things as they come up, like “Sara’s birthday is 12 May”, then ask about them any time. Everything IO remembers is under Memory.",
-    target: "#memory" },
+    target: '[data-nav="records"]' },
   { id: "tasks", title: "Tasks",
     body: "Say “remind me to call the bank on Friday” and IO adds a task. Open tasks show here on your home screen.",
     target: [".standby-widgets .w-todo", ".standby-widgets"] },

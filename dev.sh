@@ -81,11 +81,6 @@ PY
 }
 
 ensure_ollama() {
-  local provider embedder
-  provider=$(toml_get backend provider); embedder=$(toml_get backend embedder)
-  if [[ "$provider" == "anthropic" && "$embedder" != "ollama" ]]; then
-    ok "Ollama not needed (provider=anthropic)"; return
-  fi
   if http_ok http://127.0.0.1:11434/api/version; then ok "Ollama reachable"; return; fi
   warn "Ollama not reachable"
   if systemctl list-unit-files ollama.service >/dev/null 2>&1; then

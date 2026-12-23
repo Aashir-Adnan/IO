@@ -2,10 +2,8 @@ database_url = "postgresql+psycopg://io:io@localhost:5432/io"
 embedding_dim = 768
 
 [backend]
-provider = "local"          # "local" | "anthropic" | "hybrid"
 decide = "auto"             # "auto" | "combined" | "split" — see docs/superpowers/specs/2026-09-09-unified-decide-pipeline-design.md
 profile = "light"           # "light" | "quality"
-anthropic_model = "claude-haiku-4-5"
 ollama_url = "http://localhost:11434"
 ollama_keep_alive = "15m"   # model stays warm while IO is in use; launch loads it, closing IO unloads it
 instruct_model = "qwen3:4b-instruct-2507-q4_K_M"   # overridden per-profile in load_config
@@ -24,6 +22,9 @@ speak_in_app = false
 kokoro_voice = "af_heart"      # af_heart | bf_emma
 speed = 1.0
 volume = 1.0
+# Voice input: stop recording after this many seconds of silence once you have
+# spoken; the text waits in the ask box for you to press Send. 0 = never.
+silence_stop_s = 2.5
 kokoro_dir = "~/.local/share/io/kokoro"
 # stt_provider:
 #   "whisper"        local, batch — transcribes when you stop talking.
@@ -49,8 +50,6 @@ min_think_ms = 600
 
 [files]
 # IO can read files under these locations and any path you register.
-# NOTE: when [backend].provider is "anthropic" or "hybrid", file text is sent
-# to api.anthropic.com for summarising and answering. Embeddings stay local.
 enabled = true
 allowlist_roots = ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures"]
 max_file_bytes = 2000000
@@ -60,8 +59,7 @@ max_file_bytes = 2000000
 # ("find my lease and tell me when it renews", "add X to my todo"). It reaches
 # exactly what [files] allows (allowlist_roots + registered folders). Changes
 # ask once per folder per task; `io agent-undo <run>` reverses them; writes =
-# false keeps it read-only. With a cloud [backend].provider, file text it
-# reads is sent to api.anthropic.com.
+# false keeps it read-only.
 enabled = true
 max_steps = 24
 num_ctx = 16384
@@ -77,7 +75,7 @@ enabled = false
 
 [importer]
 # Model for importing AI exports / a pasted summary. "" = the instruct model.
-# Always local (imports never use the cloud backend). "qwen3:8b" labels names
+# "qwen3:8b" labels names
 # better; it loads only while an import runs and is unloaded 30 s after.
 model = ""
 
@@ -86,8 +84,6 @@ model = ""
 # Disabled by default: general-knowledge questions stay unanswered, as before.
 # The default engine is a self-hosted SearXNG in IO's own Docker stack
 # (localhost, started by `dev.ps1 up`). Page fetches go direct to result URLs.
-# When [backend].provider is "anthropic"/"hybrid", one synthesis call per
-# uncached news/open question sends page excerpts to api.anthropic.com.
 # See .claude/rules/local-first.md.
 enabled = false
 provider = "searxng"          # "searxng" | "none"
@@ -111,6 +107,15 @@ confidence_gate_threshold = 0.6
 # folder = ""                     # a directory instead of Drive (OneDrive/Dropbox ok)
 # client_id = ""
 # client_secret = ""
+
+# [drive] is Google Drive FILE access (fetch / upload your own files). Nothing is
+# contacted until you press "Connect Drive files" in Settings; it uses the same Google
+# OAuth client as [sync]. Setup: docs/drive-files-setup.md
+# [drive]
+# download_dir = "~/Downloads/IO"
+# upload_folder = "IO uploads"
+# max_download_mb = 2048
+# max_upload_mb = 2048
 
 [faces]
 # Offline face library (Library -> People). Off until you turn it on there and pick
