@@ -442,7 +442,7 @@ button.nav-crumb:hover { color: var(--ink); background: var(--hover); }
 .askbar-bars i:nth-child(4n) { animation-duration: 1.35s; background: var(--color-accent-700); }
 .askbar.transcribing .askbar-bars i { animation-play-state: paused; opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) { .askbar-bars i { animation: none; transform: scaleY(0.6); } }
-.askbar-state { flex: none; font: 400 13px/1 var(--font-body); color: var(--ink-3); white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-width: 7.5em; }
+.askbar-state { flex: none; font: 400 13px/1 var(--font-body); color: var(--ink-3); white-space: nowrap; display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 7.5em; }
 .askbar-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
 .askbar-state[data-s="hearing"] { color: var(--ink); }
 .askbar-state[data-s="hearing"]::before { background: var(--rec); }
