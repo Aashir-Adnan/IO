@@ -11,6 +11,7 @@ from io_assistant.config import Config
 from io_assistant.db import models as m
 from io_assistant.decide.planner import DecidePlanner
 from io_assistant.extract.ack_template import ack_text
+from io_assistant.files.aliases import ORGANISE_VERBS
 from io_assistant.models_domain import ExtractionResult, Intent, Plan, Step
 from io_assistant.orchestrator_cards import query_cards, store_cards
 from io_assistant.persist.writer import PersistError, PersistResult, persist_store
@@ -440,6 +441,24 @@ _AGENT_READS = {t.name for t in _READ_SPECS}
 _YES = re.compile(r"^\s*(y|yes|yeah|yep|sure|ok|okay|allow|go ahead|do it)\b", re.I)
 
 
+def _folder_not_one(res, verb: str) -> str:
+    """Reply when a spoken folder name didn't resolve to exactly one folder.
+    Several: list them to pick from (with a rephrase that picks one). None:
+    closest names first; a direct path is only the last suggestion."""
+    if res.kind == "many":
+        lines = "\n".join(f"{i}. {p}" for i, p in enumerate(res.candidates, 1))
+        first = res.candidates[0]
+        hint = f"{verb} the {first.name} folder in {first.parent.name}"
+        return (f"I found {len(res.candidates)} folders with that name — which one?\n"
+                f"{lines}\nTell me which, e.g. “{hint}”.")
+    if res.suggestions:
+        names = ", ".join(f"{p.name} ({p.parent})" for p in res.suggestions)
+        return (f"I couldn't find a folder with that name. Closest: {names}. "
+                "If it's somewhere else, give me its path.")
+    return ("I couldn't find a folder with that name in the places I can look "
+            "(three levels down). If it's somewhere else, give me its path.")
+
+
 class Orchestrator:
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
@@ -586,6 +605,11 @@ class Orchestrator:
             seen = self._faces_precheck(session, text)
             if seen is not None:
                 return seen
+        if not confirmed and self._config.files.enabled and self._gate is not None:
+            reg = self._register_precheck(session, text, source=source,
+                                          captured_at=captured_at)
+            if reg is not None:
+                return reg
         compound = split and not confirmed and _may_be_compound(text)
         completion = not confirmed and self._complete_precheck(text)
         reuse_uid = None     # utterance a missed completion already flushed
@@ -654,6 +678,14 @@ class Orchestrator:
                 if not isinstance(done, _NoOpenMatch):
                     return done
                 reuse_uid = done.utterance_id
+
+        # "everything I have on <name>" also covers the user's files and tags
+        if not confirmed and reuse_uid is None:
+            gathered = self._everything_precheck(session, text, now, entities,
+                                                 source=source, captured_at=captured_at,
+                                                 history=history)
+            if gathered is not None:
+                return gathered
 
         # Questions about a known person / place / item or the user's own life
         # go to memory, never the agent. After the split, so a compound
@@ -1028,6 +1060,26 @@ class Orchestrator:
                                     gate=self._gate, context=history)
         return HandleResult("file", None, answer.text, cards=[files_card(answer)],
                             intent_kind="files", shape=answer.shape)
+
+    def _register_precheck(self, session, text, *, source, captured_at):
+        """"Organise/index/catalogue my Documents folder (and rename it all)":
+        a register verb (files/aliases.py) with a folder word or a path is a
+        folder command whatever the router would say — no model, no split."""
+        from io_assistant.files.command import classify_file_command
+
+        cmd = classify_file_command(text)
+        if cmd.action != "register":
+            return None
+        folder_word = re.search(r"\b(?:folders?|directory|directories)\b", text, re.I)
+        # a bare "/x" in "remember to ask mum/dad" is not a path
+        if not folder_word and not (cmd.path and cmd.verb in
+                                    {"index", "register", "organise", "organize",
+                                     "catalogue", "catalog", "scan"}):
+            return None
+        _emit("Indexing", cmd.phrase or cmd.path or "")
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="file")
+        return self._file_register(session, cmd)
 
     def _faces_precheck(self, session, text: str):
         """"photos of Areeba" / "how many photos of Dan" / "last photo of
@@ -1592,6 +1644,41 @@ class Orchestrator:
         return HandleResult("query", None, ans.text, cards=query_cards(session, qa),
                             intent_kind="answer", shape="markdown")
 
+    def _everything_precheck(self, session, text, now, entities, *, source,
+                             captured_at, history) -> HandleResult | None:
+        """"I need everything I have on Marlow & Finch": search the user's
+        files (text + tags) first; deterministic shape match, no model to
+        route. Files hit and memory knows nothing named -> the file answer
+        (no planner call). Memory knows the name too -> both, memory first.
+        No file hit -> None, memory answers as before."""
+        from io_assistant.files.cards import files_card
+        from io_assistant.files.everything import everything_subject
+
+        if not (self._config.files.enabled and self._gate is not None):
+            return None
+        subject = everything_subject(text)
+        if subject is None:
+            return None
+        _emit("Searching your files", subject)
+        answer = self._files.search(session, f"all my files on {subject}", now,
+                                    gate=self._gate, context=history)
+        if not answer.hits:
+            return None
+        found = HandleResult("file", None, answer.text, cards=[files_card(answer)],
+                             intent_kind="files", shape=answer.shape)
+        if not entities:
+            session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
+                                    resolved_intent="file"))
+            session.flush()
+            return found
+        mem = self._memory_precheck(session, text, now, entities, source=source,
+                                    captured_at=captured_at, history=history)
+        if mem is None:
+            return found
+        return HandleResult("query", None, f"{mem.message}\n\nIn your files:\n{found.message}",
+                            cards=[*mem.cards, *found.cards], intent_kind="answer",
+                            shape="markdown")
+
     def _memory_precheck(self, session, text, now, entities, *, source, captured_at,
                          history) -> HandleResult | None:
         """Questions about a known person / place / item, or about the user's
@@ -1770,15 +1857,9 @@ class Orchestrator:
                                  self._config.files)
             if res.kind == "one":
                 target = res.path
-            elif res.kind == "many":
-                names = ", ".join(p.name for p in res.candidates)
-                return HandleResult("file", None,
-                                    f"I found a few — which one? {names}",
-                                    intent_kind="unknown")
             else:
-                return HandleResult("file", None,
-                                    "I couldn't find a folder called that.",
-                                    intent_kind="unknown", miss=True)
+                return HandleResult("file", None, _folder_not_one(res, "open"),
+                                    intent_kind="unknown", miss=res.kind == "none")
         try:
             card = open_folder(session, target, gate=self._gate,
                                index=self._file_index, config=self._config.files,
@@ -1808,16 +1889,9 @@ class Orchestrator:
                                           self._config.files)
             if res.kind == "one":
                 target = res.path
-            elif res.kind == "many":
-                names = ", ".join(p.name for p in res.candidates)
-                return HandleResult("file", None,
-                                    f"I found a few — which one? {names}",
-                                    intent_kind="unknown")
             else:
-                return HandleResult(
-                    "file", None,
-                    "I couldn't find that folder under your indexed locations.",
-                    intent_kind="unknown")
+                return HandleResult("file", None, _folder_not_one(res, "index"),
+                                    intent_kind="unknown", miss=res.kind == "none")
         try:
             result = self._file_index.register(session, target, self._gate,
                                                self._config.files)
@@ -1826,11 +1900,12 @@ class Orchestrator:
                                 intent_kind="error")
         for node in self._file_index.stale(session):
             self._indexer.index_path(session, Path(node.path), gate=self._gate)
-        return HandleResult(
-            "file", None,
-            f"Indexed {target.name} — {result.discovered} file(s).",
-            intent_kind="ack",
-        )
+        where = f" ({target})" if not cmd.path else ""
+        msg = f"Indexed {target.name}{where} — {result.discovered} file(s)."
+        if cmd.rearrange or (cmd.verb or "") in ORGANISE_VERBS:
+            msg += (" I index and tag files so you can find them; I never move "
+                    "or rename them, so the folder itself is unchanged.")
+        return HandleResult("file", None, msg, intent_kind="ack")
 
     def _summarize(self, session, result: PersistResult) -> str:
         by_id = {
