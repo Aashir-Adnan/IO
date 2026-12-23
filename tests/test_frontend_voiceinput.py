@@ -289,3 +289,28 @@ def test_a_service_error_is_shown_with_its_reason():
       console.log(JSON.stringify(states[states.length - 1].failure));
     """)
     assert got["text"] == "Transcription failed: model exploded"
+
+
+def test_a_second_start_while_the_mic_is_opening_is_ignored():
+    got = run("""
+      let opened = 0;
+      const slow = () => ({ start: () => new Promise((r) => setTimeout(() => { opened++; r(); }, 30)),
+        stop: async () => ({ transcript: "" }), level: () => 0, streaming: true });
+      const v = createVoiceInput({ input, clock: () => now, submit() {}, onState() {}, createMic: slow });
+      const a = v.start(), b = v.start();
+      console.log(JSON.stringify({ a: await a, b: await b, opened }));
+    """)
+    assert got == {"a": True, "b": False, "opened": 1}
+
+
+def test_after_a_failure_the_strip_marks_the_step_that_failed():
+    got = run("""
+      const v = make(); await v.start();
+      for (now = 0; now <= 9000; now += 100) await v.tick();      // dead mic
+      const dead = states[states.length - 1].steps;
+      micFinal = ""; micLevel = 0.5;
+      const v2 = make(); await v2.start(); for (let i = 0; i < 15; i++) { now += 100; await v2.tick(); } await v2.stop();
+      const empty = states[states.length - 1].steps;
+      console.log(JSON.stringify({ dead: [dead.mic, dead.transcribing], empty: [empty.mic, empty.speech, empty.transcribing] }));
+    """)
+    assert got == {"dead": ["fail", "wait"], "empty": ["ok", "ok", "fail"]}

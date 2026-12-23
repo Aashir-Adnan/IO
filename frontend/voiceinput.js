@@ -28,7 +28,7 @@ export function createVoiceInput({
 } = {}) {
   let mic = null, state = "idle", gen = 0, base = "", heard = false, autoSend = autoSendDefault, hearing = false;
   const diag = createDiag(clock);
-  let hasAudio = false, lastSteps = "";
+  let hasAudio = false, lastSteps = "", starting = false;
   let t0 = 0, lastVoice = 0, lastText = "", ending = null, placeholder0 = "";
 
   const fire = (type) => { try { input.dispatchEvent(new Event(type, { bubbles: true })); } catch { /* ignore */ } };
@@ -41,7 +41,8 @@ export function createVoiceInput({
   };
 
   async function start({ autoSend: auto = autoSendDefault } = {}) {
-    if (state !== "idle") return false;
+    if (state !== "idle" || starting) return false;      // a second tap while the mic is opening is ignored
+    starting = true;
     autoSend = auto;
     const my = ++gen;
     base = input.value || "";
@@ -58,7 +59,8 @@ export function createVoiceInput({
         if (JSON.stringify(diag.steps(state)) !== lastSteps) emit();    // transcript step turns green at once
       },
     });
-    try { await m.start(); } catch { emit({ error: true }); return false; }
+    try { await m.start(); } catch { starting = false; emit({ error: true }); return false; }
+    starting = false;
     mic = m;
     diag.reset();
     heard = hearing = false; lastText = ""; t0 = lastVoice = clock();
@@ -72,6 +74,15 @@ export function createVoiceInput({
 
   // Ends the recording and returns the transcript ("" if none). `discard`
   // throws the audio away instead of transcribing it.
+  // after a failed utterance the strip keeps showing WHICH step failed
+  function failedSteps(failure) {
+    const s = diag.steps("idle");
+    const bad = { no_audio: "mic", not_reaching: "mic", too_quiet: "speech", clipping: "speech", empty: "transcribing", failed: "transcribing" }[failure && failure.code];
+    if (bad) s[bad] = "fail";
+    if (bad === "transcribing") s.transcript = "fail";
+    return { ...s, failure };
+  }
+
   function finish(discard, notice) {
     if (ending) return ending;
     if (state !== "recording" || !mic) return Promise.resolve("");
@@ -96,7 +107,7 @@ export function createVoiceInput({
       else put(base);                        // nothing came back: drop the interim fragment
       state = "idle";
       ending = null;
-      emit(!discard && !transcript && notice ? { notice, failure } : {});
+      emit(!discard && !transcript && notice ? { notice, failure, steps: failedSteps(failure) } : {});
       if (!discard) { try { input.focus(); } catch { /* ignore */ } }
       return discard ? "" : transcript;
     })();

@@ -516,6 +516,19 @@ def create_app(
         _remember(raw, heard)
         return {"raw": _analyze(raw), "heard": _analyze(heard), "denoise": config.voice.denoise}
 
+    @app.post("/voice/warm")
+    async def voice_warm():
+        """The page is about to record (a wake word fired): load the speech model now."""
+        import asyncio as _asyncio
+
+        try:
+            warm = getattr(app.state.voice.streamer(), "warm", None)
+        except VoiceUnavailable:
+            return {"warming": False}
+        if warm:
+            _asyncio.create_task(_asyncio.to_thread(_quiet, warm))
+        return {"warming": bool(warm)}
+
     @app.get("/voice/input")
     def voice_input_get():
         return {"denoise": config.voice.denoise}

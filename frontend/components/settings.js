@@ -8,6 +8,7 @@ import { gmailMessage } from "../gmail.js";
 import { driveMessage, DRIVE_STEPS } from "../drive.js";
 import { mountImport } from "./importer.js";
 import { mountVoiceStudio } from "./voicestudio.js";
+import { mountVoiceTest } from "./voicetest.js";
 import { mountWakeSettings } from "../wake.js";
 
 function esc(s) {
@@ -222,6 +223,7 @@ export function Settings(el, scrim, ctx) {
             <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} />
           </label>
           ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Speech input isn't ready.")}</p>`}
+          <div class="settings-voice-test"></div>
           <div class="settings-voice-studio"></div>
         </section>
         <section class="settings-sec">
@@ -275,6 +277,7 @@ export function Settings(el, scrim, ctx) {
       pendingFile = null;
     }
     mountVoiceStudio(el.querySelector(".settings-voice-studio"), ctx);
+    mountVoiceTest(el.querySelector(".settings-voice-test"), ctx);
     mountWakeSettings(el.querySelector(".settings-wake"), ctx);
     mountFolders(el.querySelector(".settings-folders"), ctx);
     mountAccount(el.querySelector(".settings-account"), ctx);

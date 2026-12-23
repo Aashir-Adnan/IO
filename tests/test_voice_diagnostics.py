@@ -199,3 +199,20 @@ def test_noise_suppression_switch_applies_live_and_persists(config, tmp_path):
         assert tomllib.loads((tmp_path / "config.local.toml").read_text())["voice"]["denoise"] is False
         assert c.get("/voice/stt").json()["denoise"] is False
         assert c.put("/voice/input", json={"denoise": "yes"}).status_code == 400
+
+
+def test_warm_loads_the_model_on_demand_and_on_every_stream(config):
+    calls = []
+
+    class V(AudioVoice):
+        def streamer(self):
+            eng = super().streamer()
+            eng.warm = lambda: calls.append(1)
+            return eng
+
+    with TestClient(_app(config, V())) as c:
+        assert c.post("/voice/warm").json() == {"warming": True}
+        _say(c, pcm16(tone(0.5)))
+    import time
+    time.sleep(0.2)
+    assert len(calls) == 2
