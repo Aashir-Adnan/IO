@@ -10,7 +10,7 @@ from sqlalchemy import func, or_, select
 from io_assistant.config import FilesConfig
 from io_assistant.db import models as m
 from io_assistant.files.paths import AccessDenied, AccessGate
-from io_assistant.files.walk import walk_dir
+from io_assistant.files.walk import RegistrationTooLarge, walk_dir
 
 __all__ = ["FileIndex", "RegisterResult"]
 
@@ -117,16 +117,11 @@ class FileIndex:
     def register(self, session, path: Path, gate: AccessGate,
                  config: FilesConfig) -> RegisterResult:
         # Registering a folder IS the authorization — the user picked this exact
-        # path. The allowlist_roots only gate *implicit* access (phrase-resolved
-        # "open the folder called X", raw file serving). We still refuse a path
-        # that resolves nowhere, sits behind a symlink escape, or is itself an
-        # excluded junk dir (.git, node_modules, …).
+        # path. Neither allowlist_roots (implicit access only), exclude patterns
+        # nor symlinks refuse the picked root itself (callers pass the resolved
+        # path); excludes still filter files inside it. Only a missing path fails.
         if not path.exists():
-            raise AccessDenied(str(path), "path does not resolve")
-        if gate.is_excluded(path):
-            raise AccessDenied(str(path), "matches an exclude pattern")
-        if gate._is_symlink_escape(path):
-            raise AccessDenied(str(path), "symlink (follow_symlinks is off)")
+            raise AccessDenied(str(path), "That folder doesn't exist (any more)")
         is_dir = path.is_dir()
         root = self.upsert_node(
             session, path=str(path), path_key=gate.key(path),
@@ -138,14 +133,18 @@ class FileIndex:
         discovered = 0
         skipped: list[str] = []
         if is_dir:
-            for fp in walk_dir(path, config, gate):
-                self.upsert_node(
-                    session, path=str(fp.path), path_key=gate.key(fp.path),
-                    parent_key=gate.key(fp.path.parent), kind="file",
-                    mime=fp.mime, media_kind=fp.media_kind,
-                    size_bytes=fp.size, mtime=fp.mtime, status="pending",
-                )
-                discovered += 1
+            try:
+                for fp in walk_dir(path, config, gate):
+                    self.upsert_node(
+                        session, path=str(fp.path), path_key=gate.key(fp.path),
+                        parent_key=gate.key(fp.path.parent), kind="file",
+                        mime=fp.mime, media_kind=fp.media_kind,
+                        size_bytes=fp.size, mtime=fp.mtime, status="pending",
+                    )
+                    discovered += 1
+            except RegistrationTooLarge:
+                # the folder is still added; only the first `cap` files are indexed
+                skipped.append(f"more than {config.max_files_per_registration} files; indexed the first {discovered}")
         return RegisterResult(root_id=root.id, discovered=discovered, skipped=skipped)
 
     def link_entity(self, session, file_id: int, etype: str, entity_id: int,
