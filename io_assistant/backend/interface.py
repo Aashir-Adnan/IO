@@ -78,6 +78,11 @@ class Backend(Protocol):
         only restates it, never adds or decides."""
         ...
 
+    def explain(self, question: str, *, context: str | None = None) -> str:
+        """How-to / general-knowledge answer in IO's voice. One call, no
+        tools; the user runs any command themselves."""
+        ...
+
     def summarize_file(self, title: str, head_text: str, *,
                        mime: str | None = None) -> dict:
         """One-time file summary for the index. Returns

@@ -97,6 +97,30 @@ _I_PREFIX = rf"{_I_SUBJ}?"
 # A completion refers to something IO already knows about, so the object has to
 # be definite: "I finished the report" closes a task, "I finished a book last
 # night" is new information and belongs to the planner.
+# "how do I ...", "how to ...", "what's the command ...": the user wants the
+# way to do something themselves. IO explains (one `explain` call); it never
+# runs the thing and never sends this to the file agent. Questions that are
+# about the user's own files/memory are left to their own routes.
+_HOWTO = re.compile(
+    r"^\W*(?:(?:ok|okay|so|and|then|but)\W+)?(?:"
+    r"how\s+(?:do|can|could|should|would|to)\b"
+    r"|(?:what(?:'s|\s+is|s)|which)\s+(?:the\s+)?(?:\w+\s+)?(?:command|commands|syntax|flag)\b"
+    r"|what\s+command\b|whats\s+the\s+command\b)", re.I)
+_HOWTO_OWN = re.compile(
+    r"\b(?:files?|folders?|director(?:y|ies)|documents?|notes?|lease|invoice|"
+    r"tasks?|reminders?|e-?mails?|gmail|photos?|gallery|memory|remember|my\s+\w*\s*(?:list|calendar))\b", re.I)
+_CANNED_REFUSAL = re.compile(
+    r"\b(?:cannot|can't|can not|unable to)\b.{0,200}?"
+    r"(?:not accessible|requires|task cannot be completed|not (?:possible|supported)|"
+    r"don't have (?:a )?(?:tool|access)|file operations)"
+    r"|\btask cannot be completed\b", re.I | re.S)
+
+
+def _howto_question(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(_HOWTO.match(t)) and not _HOWTO_OWN.search(t)
+
+
 _DEFINITE = r"(?:the|my|our|that|this|those|these|it|them|him|her)\b"
 
 _COMPLETE_DONE = re.compile(
@@ -664,6 +688,10 @@ class Orchestrator:
                                              history=history)
             if recalled is not None:
                 return recalled
+
+        if not confirmed and reuse_uid is None and _howto_question(text):
+            return self._explain_turn(session, text, history,
+                                      source=source, captured_at=captured_at)
 
         _emit("Planning your request")
         if planned is not None:
@@ -1732,7 +1760,25 @@ class Orchestrator:
         goal = text if not history else (
             f"Earlier conversation (context only; don't repeat or redo it):\n"
             f"{history}\n\nThe user's message now: {text}")
-        return self._agent_outcome(loop, session, loop.run(goal))
+        res = loop.run(goal)
+        if (res.status == "done" and not res.steps and res.grants in (None, [], ())
+                and _CANNED_REFUSAL.search(res.answer or "")):
+            # the agent looked at nothing and refused: it has no tool for this,
+            # but the user can still be told how to do it themselves
+            session.commit()
+            return self._explain_turn(self._session_factory(), text, history)
+        return self._agent_outcome(loop, session, res)
+
+    def _explain_turn(self, session, text: str, history: str | None, *,
+                      source=None, captured_at=None) -> HandleResult:
+        _emit("Answering", text)
+        try:
+            reply = (self._backend.explain(text, context=history) or "").strip()
+        except Exception:
+            reply = ""
+        if not reply:
+            reply = "I couldn't work that one out just now. Try asking again."
+        return HandleResult("unknown", None, reply, intent_kind="answer")
 
     def _agent_outcome(self, loop, session, res) -> HandleResult:
         if res.status == "paused" and res.pending is not None:

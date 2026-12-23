@@ -304,6 +304,15 @@ class LocalBackend:
             json_mode=False,
         ).strip()
 
+    def explain(self, question: str, *, context: str | None = None) -> str:
+        return self._chat(
+            "You explain how to do things on a computer, briefly and exactly.",
+            _load_prompt("explain.txt").format(
+                context=render_context(context), question=question
+            ),
+            json_mode=False,
+        ).strip()
+
     def summarize_file(self, title: str, head_text: str, *,
                        mime: str | None = None) -> dict:
         out = self._chat(
