@@ -4,8 +4,8 @@
 // and then forgotten (voice diagnostics: GET /voice/last/*); nothing is stored or sent elsewhere.
 import { WavRecorder } from "../vendor/recorder.js";
 import { playLast, paintBars, stopPlayback } from "../voiceui.js";
+import { esc } from "../widgets/util.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const SECONDS = 5;
 
 export function mountVoiceTest(box, ctx) {

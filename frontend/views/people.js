@@ -3,8 +3,8 @@
 // anything but IO's own service. Opt-in per folder; off until the user starts it.
 import { icon } from "../vendor/icons.js";
 import { Lightbox } from "../components/lightbox.js";
+import { esc } from "../widgets/util.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || p;
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
 

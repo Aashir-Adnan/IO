@@ -9,6 +9,7 @@ import { thoughtLabel, personaMode } from "../progress.js";
 import { BlackHole } from "../components/blackhole.js";
 import { titleAfter, provisionalTitle, errorLine } from "../turns.js";
 import { personaState } from "../motion.js";
+import { esc } from "../widgets/util.js";
 
 let session = { recalls: 0, writes: 0 };
 
@@ -17,10 +18,6 @@ let session = { recalls: 0, writes: 0 };
 let persona = null;
 // #win[data-persona] lets motion.css react (status word, clock weight)
 const setPersona = (m) => { if (persona) persona.setMode(m); personaState(m); };
-
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 export async function mount(root, ctx) {
   root.innerHTML = `

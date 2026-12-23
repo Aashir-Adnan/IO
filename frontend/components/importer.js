@@ -2,14 +2,10 @@
 // from their official data exports. Local only: the file goes to IO's own
 // service, which parses it, extracts in the background and stages the result
 // for review here. Wording lives in ../imports.js.
+import { esc } from "../widgets/util.js";
 import {
   commitBody, jobMessage, looksLikeExport, previewSummary, serviceName,
 } from "../imports.js";
-
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 const GROUPS = [
   ["people", "People"], ["places", "Places"], ["items", "Things"],

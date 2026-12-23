@@ -35,5 +35,3 @@ def make_session_factory(engine_or_connection):
         future=True,
     )
 
-
-SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False, future=True)

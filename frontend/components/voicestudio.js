@@ -3,10 +3,8 @@
 // The server owns every range and rule (speak/studio.py); this renders what
 // /voice/studio describes.
 import { lengthStatus } from "../speech.js";
+import { esc } from "../widgets/util.js";
 
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 const fmt = (v) => String(Number(Number(v).toFixed(2)));
 
 export function mountVoiceStudio(box, ctx) {

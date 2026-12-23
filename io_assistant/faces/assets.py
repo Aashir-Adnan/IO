@@ -9,10 +9,11 @@ no identifiers. See .claude/rules/local-first.md case 12 and
 frontend/vendor/faces-LICENSES.txt for the licence texts."""
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+
+from io_assistant.download import ChecksumError, download_verified
 
 __all__ = ["FaceModels", "FaceModelError", "REVISION", "MODELS"]
 
@@ -74,25 +75,18 @@ class FaceModels:
             progress(0, total)
         for a in todo:
             dest = self.root / a.name
-            part = dest.with_name(dest.name + ".part")
-            h = hashlib.sha256()
+
+            def tick(n: int) -> None:
+                nonlocal done
+                done += n
+                if progress:
+                    progress(done, total)
+
             try:
-                with httpx.stream("GET", f"{self._url}/{a.path}", follow_redirects=True,
-                                  headers={"User-Agent": "io-assistant"}, timeout=60) as r:
-                    r.raise_for_status()
-                    with part.open("wb") as f:
-                        for chunk in r.iter_bytes(1 << 18):
-                            f.write(chunk)
-                            h.update(chunk)
-                            done += len(chunk)
-                            if progress:
-                                progress(done, total)
-                if h.hexdigest() != a.sha256:
-                    raise FaceModelError(f"Face model download failed its checksum check: {a.name}")
-                part.replace(dest)
+                download_verified(f"{self._url}/{a.path}", dest, a.sha256, on_chunk=tick)
+            except ChecksumError:
+                raise FaceModelError(f"Face model download failed its checksum check: {a.name}") from None
             except httpx.HTTPError as e:
                 raise FaceModelError(f"Face model download failed ({a.name}): {e}") from e
-            finally:
-                part.unlink(missing_ok=True)
         if progress:
             progress(total, total)

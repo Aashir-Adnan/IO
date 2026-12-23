@@ -137,10 +137,6 @@ def decode_row(ids: IdMap, table: str, payload: dict) -> dict:
     return out
 
 
-def link_key(a_sync: str, b_sync: str) -> str:
-    return f"{a_sync}:{b_sync}"
-
-
 def encode_link(ids: IdMap, table: str, obj) -> dict:
     _, (a_col, a_tbl), (b_col, b_tbl) = LINK[table]
     return {"t": table, "a": ids.sync_of(a_tbl, getattr(obj, a_col)),

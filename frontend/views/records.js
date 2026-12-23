@@ -2,10 +2,8 @@
 // The place to clean up bad / misunderstood extractions.
 import { icon } from "../vendor/icons.js";
 import { holdToConfirm, collapse, roll, checkSvg, skeleton } from "../fx.js";
+import { esc } from "../widgets/util.js";
 
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 const KIND_GLYPH = {
   event: "clockCounterClockwise", task: "listChecks", chore: "listChecks",
   note: "fileText", fact: "fileText", habit: "clockCounterClockwise",
