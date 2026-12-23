@@ -31,6 +31,13 @@ def test_pubspec_must_exceed_the_pinned_code():
     assert "not higher" in vc.check_pubspec(PUB, json.dumps({"versionCode": 7}))
     assert "not higher" in vc.check_pubspec(PUB, json.dumps({"versionCode": 9}))
     assert vc.check_pubspec(PUB, "{}") is None            # nothing pinned yet
+    # an APK is pinned but the fields are missing: fail loudly, never pass
+    assert "no integer versionCode" in vc.check_pubspec(PUB, json.dumps({"url": "u", "sha256": "h"}))
+
+
+def test_the_repo_pin_records_its_apk_version():
+    d = json.loads((ROOT / "packaging" / "phone_apk.json").read_text())
+    assert isinstance(d["versionCode"], int) and d["versionName"]
 
 
 def test_apk_must_match_pubspec():
@@ -64,5 +71,7 @@ def test_stager_rejects_an_apk_that_is_not_what_the_pin_says(tmp_path):
     with pytest.raises(SystemExit):
         sp.stage(tmp_path / "bad", apk=apk, pin=None, version="0.1.0",
                  pin_doc={"versionCode": 8, "versionName": "0.1.0"})
-    # no versionCode recorded (older pin): no check, as before
-    sp.stage(tmp_path / "old", apk=apk, pin=None, version="0.1.0", pin_doc={"url": "x"})
+    # an APK pinned with no versionCode is refused; an empty pin is not a pin
+    with pytest.raises(SystemExit):
+        sp.stage(tmp_path / "old", apk=apk, pin=None, version="0.1.0", pin_doc={"url": "x"})
+    sp.stage(tmp_path / "none", apk=apk, pin=None, version="0.1.0", pin_doc={})

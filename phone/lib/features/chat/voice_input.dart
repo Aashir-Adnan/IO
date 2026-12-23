@@ -171,6 +171,12 @@ class VoiceInput extends ChangeNotifier {
 
   void _onError(VoiceUnavailable why) {
     if (!active) return;
+    // Cancelled while the words are being finalised (e.g. the turn's Stop):
+    // the capture is dropped and nothing is sent.
+    if (_ending != null) {
+      _aborted = true;
+      unawaited(_backend.cancel().catchError((_) {}));
+    }
     _ending ??= () async {
       try {
         await _backend.cancel();
@@ -209,7 +215,7 @@ class VoiceInput extends ChangeNotifier {
       finalText = _partial; // the link dropped: keep the interim words
     }
     final text = finalText.trim().isEmpty ? _partial : finalText;
-    _box.text = _join(text);
+    _box.text = _aborted ? _base : _join(text);
     if (nothingHeardNotice && text.trim().isEmpty) notice = "Didn't hear anything.";
     phase = VoicePhase.idle;
     _ending = null;
@@ -224,15 +230,24 @@ class VoiceInput extends ChangeNotifier {
     return _sending = () async {
       await stop();
       _sending = null;
-      if (_box.text.trim().isNotEmpty) onSend(_box.text.trim());
+      final aborted = _aborted;
+      _aborted = false;
+      if (!aborted && _box.text.trim().isNotEmpty) onSend(_box.text.trim());
     }();
   }
 
   Future<void>? _sending;
+  bool _aborted = false;
 
   /// Cancel: stop, throw the capture away, put the box back as it was.
   Future<void> cancel() async {
     if (!active) return;
+    // Cancelled while the words are being finalised (e.g. the turn's Stop):
+    // the capture is dropped and nothing is sent.
+    if (_ending != null) {
+      _aborted = true;
+      unawaited(_backend.cancel().catchError((_) {}));
+    }
     _ending ??= () async {
       try {
         await _backend.cancel();

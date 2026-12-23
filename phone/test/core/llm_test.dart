@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:io_phone/core/home_server.dart';
 import 'package:io_phone/core/llm.dart';
 import 'package:io_phone/core/plan.dart';
+import 'package:io_phone/core/stop.dart';
 
 final now = DateTime.utc(2026, 9, 8, 12, 0); // a Tuesday
 
@@ -33,6 +34,7 @@ String storeJson() => jsonEncode({
     });
 
 void main() {
+  stopClientTests();
   group('renderPrompt', () {
     test('substitutes named placeholders and unescapes doubled braces', () {
       final out = renderPrompt('A {{"k": 1}} {name} {{x}}', {'name': 'Bob'});
@@ -235,6 +237,28 @@ void main() {
       final llm = llmWith(MockClient((r) async => throw http.ClientException('no route')));
       expect(() => llm.acknowledge('x'),
           throwsA(isA<ModelUnavailable>().having((e) => e.message, 'message', contains('reach'))));
+    });
+  });
+}
+
+void stopClientTests() {
+  group('HomeStop', () {
+    const home = HomeServer('http://100.64.0.2:8765', 'tok-1234567890abcdef');
+    test('posts /stop with the bearer token', () async {
+      late http.Request req;
+      final ok = await HomeStop(MockClient((r) async {
+        req = r;
+        return http.Response('{"stopped":1}', 200);
+      }), () async => home)();
+      expect(ok, isTrue);
+      expect(req.method, 'POST');
+      expect(req.url.toString(), 'http://100.64.0.2:8765/stop');
+      expect(req.headers['authorization'], 'Bearer tok-1234567890abcdef');
+    });
+    test('unreachable, rejected or unpaired is false, never a throw', () async {
+      expect(await HomeStop(MockClient((r) async => throw const SocketException('x')), () async => home)(), isFalse);
+      expect(await HomeStop(MockClient((r) async => http.Response('', 401)), () async => home)(), isFalse);
+      expect(await HomeStop(MockClient((r) async => http.Response('', 200)), () async => null)(), isFalse);
     });
   });
 }

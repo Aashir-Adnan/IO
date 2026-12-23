@@ -39,6 +39,12 @@ class _ChatScreenState extends State<ChatScreen> {
     widget.state.send(text);
   }
 
+  /// Stop the turn, and any dictation still being finalised for it.
+  void _stop() {
+    if (_voice?.active ?? false) _voice!.cancel();
+    widget.state.stop();
+  }
+
   @override
   void dispose() {
     _tick?.cancel();
@@ -118,7 +124,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               hintText: (_voice?.listening ?? false) ? 'Listening…' : 'Ask IO anything'),
                         ),
                       ),
-                      if (_voice != null && _voice!.active) ..._listeningControls(_voice!)
+                      if (_voice != null && _voice!.active && !s.busy) ..._listeningControls(_voice!)
                       else ...[
                         if (_voice != null)
                           IconButton(
@@ -128,12 +134,21 @@ class _ChatScreenState extends State<ChatScreen> {
                             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                             onPressed: s.busy ? null : _voice!.start,
                           ),
-                        IconButton(
-                          key: const Key('chat-send'),
-                          tooltip: 'Send',
-                          icon: const Icon(Icons.arrow_upward),
-                          onPressed: s.busy ? null : _send,
-                        ),
+                        if (s.busy)
+                          IconButton.filled(
+                            key: const Key('chat-stop'),
+                            tooltip: 'Stop',
+                            icon: const Icon(Icons.stop),
+                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                            onPressed: _stop,
+                          )
+                        else
+                          IconButton(
+                            key: const Key('chat-send'),
+                            tooltip: 'Send',
+                            icon: const Icon(Icons.arrow_upward),
+                            onPressed: _send,
+                          ),
                       ],
                     ],
                   ),

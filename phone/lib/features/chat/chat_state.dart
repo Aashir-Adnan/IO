@@ -7,4 +7,7 @@ abstract class ChatState implements Listenable {
   bool get busy;
   Future<void> send(String text);
   Future<void> newChat();
+
+  /// Stop the running turn; a no-op when none is running or it is already stopping.
+  Future<void> stop();
 }

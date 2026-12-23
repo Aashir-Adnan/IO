@@ -12,6 +12,7 @@ import 'core/secure_store.dart';
 import 'features/chat/chat_controller.dart';
 import 'features/tasks/tasks_controller.dart';
 import 'features/update/update_state.dart';
+import 'core/stop.dart';
 import 'sync/auth.dart';
 import 'sync/drive_store.dart';
 import 'sync/sync_manager.dart';
@@ -31,7 +32,7 @@ Future<AppServices> bootstrapServices() async {
   );
   final web = HomeWebClient(http.Client(), home.load);
   final chat = ChatController(ChatStore(db), Orchestrator(db, llm, web: web),
-      onTurnDone: sync.poke);
+      onTurnDone: sync.poke, stopDesktop: HomeStop(http.Client(), home.load).call);
   final tasks = TasksController(db, onChanged: sync.poke);
   await chat.load();
   await sync.refresh();

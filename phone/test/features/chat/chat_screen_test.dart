@@ -15,6 +15,9 @@ class FakeChat extends ChangeNotifier implements ChatState {
   @override
   Future<void> send(String text) async => sent.add(text);
   @override
+  Future<void> stop() async => stops++;
+  var stops = 0;
+  @override
   Future<void> newChat() async => newChats++;
 }
 
@@ -61,7 +64,17 @@ void main() {
     final s = FakeChat()..busy = true;
     await tester.pumpWidget(host(s));
     expect(find.text('Thinking…'), findsOneWidget);
-    expect(tester.widget<IconButton>(find.byKey(const Key('chat-send'))).onPressed, isNull);
+    // Send becomes a Stop icon while the turn runs; tapping it stops the turn.
+    expect(find.byKey(const Key('chat-send')), findsNothing);
+    expect(find.descendant(of: find.byKey(const Key('chat-stop')), matching: find.byType(Text)),
+        findsNothing); // an icon, no extra text
+    await tester.tap(find.byKey(const Key('chat-stop')));
+    expect(s.stops, 1);
+    s.busy = false;
+    s.notifyListeners();
+    await tester.pump();
+    expect(find.byKey(const Key('chat-stop')), findsNothing);
+    expect(find.byKey(const Key('chat-send')), findsOneWidget);
   });
 
   testWidgets('new chat button starts a fresh conversation', (tester) async {

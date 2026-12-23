@@ -42,10 +42,21 @@ def pinned_code(pin_text: str) -> int | None:
     return v if isinstance(v, int) else None
 
 
+def _is_pinned(pin_text: str) -> bool:
+    try:
+        d = json.loads(pin_text)
+    except ValueError:
+        return False
+    return bool(d.get("url") or d.get("sha256"))
+
+
 def check_pubspec(pubspec_text: str, pin_text: str) -> str | None:
     """None when fine, else the reason."""
     _name, code = pubspec_version(pubspec_text)
     pinned = pinned_code(pin_text)
+    if pinned is None and _is_pinned(pin_text):
+        return ("packaging/phone_apk.json pins an APK but has no integer versionCode/versionName: "
+                "read them with `version_check.py apk <the pinned apk>` and add them.")
     if pinned is not None and code <= pinned:
         return (f"pubspec versionCode +{code} is not higher than the pinned APK's ({pinned}). "
                 f"Bump `version:` in phone/pubspec.yaml (e.g. +{pinned + 1}) before building a release.")

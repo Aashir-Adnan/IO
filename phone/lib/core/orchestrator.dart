@@ -13,6 +13,7 @@ import 'persist.dart';
 import 'plan.dart';
 import 'query.dart';
 import 'resolver.dart';
+import 'stop.dart';
 import 'web.dart';
 
 class TurnResult {
@@ -49,12 +50,12 @@ class Orchestrator {
       {DateTime Function()? clock, this.confidenceGate = 0.6, this.web})
       : clock = clock ?? (() => DateTime.now().toUtc());
 
-  Future<TurnResult> handle(String text, {String? context}) async {
+  Future<TurnResult> handle(String text, {String? context, TurnStop? stop}) async {
     try {
       final pending = _pending;
       _pending = null; // anything but an explicit yes abandons the gate
       if (pending != null && _affirm.hasMatch(text)) {
-        return await _replay(pending, context);
+        return await _replay(pending, context, stop);
       }
       final now = clock();
       final webTurn = await _maybeWeb(text, now);
@@ -62,9 +63,13 @@ class Orchestrator {
       final plan = await llm.decide(text, now, context: context);
       final results = <TurnResult>[];
       for (final step in plan.steps) {
-        results.add(await _dispatch(step, text, now, context));
+        stop?.check(); // a stopped turn starts no further step
+        results.add(await _dispatch(step, text, now, context, stop));
       }
+      stop?.check();
       return _merge(results);
+    } on TurnStopped {
+      return TurnResult('answer', stoppedText(stop!.notes));
     } on NotPaired {
       return const TurnResult('error',
           "Pair with your desktop in Settings first: IO on your phone uses your computer's local model.");
@@ -101,12 +106,13 @@ class Orchestrator {
     }
   }
 
-  Future<TurnResult> _dispatch(Step step, String text, DateTime now, String? context) async {
+  Future<TurnResult> _dispatch(
+      Step step, String text, DateTime now, String? context, TurnStop? stop) async {
     switch (step.kind) {
       case 'store':
-        return _store(step, text, now, context);
+        return _store(step, text, now, context, stop);
       case 'query':
-        return _query(step.question ?? text, text, now, context);
+        return _query(step.question ?? text, text, now, context, stop);
       default:
         return const TurnResult('unknown', _unknownReply);
     }
@@ -114,7 +120,8 @@ class Orchestrator {
 
   // --- store ---------------------------------------------------------------
 
-  Future<TurnResult> _store(Step step, String text, DateTime now, String? context) async {
+  Future<TurnResult> _store(
+      Step step, String text, DateTime now, String? context, TurnStop? stop) async {
     final ext = step.extraction;
     if (ext == null) {
       return const TurnResult('unknown', "I couldn't make sense of that — could you rephrase?");
@@ -127,20 +134,24 @@ class Orchestrator {
       return TurnResult('gate',
           "I'm not sure about this: ${res.gateReasons.join('; ')}. Say yes to save it anyway.");
     }
-    return _ack(res, context);
+    return _ack(res, context, stop);
   }
 
-  Future<TurnResult> _replay(_Pending p, String? context) async {
+  Future<TurnResult> _replay(_Pending p, String? context, TurnStop? stop) async {
     final now = clock();
     final res = await persistStore(db, EntityResolver(db),
         utteranceText: p.text, source: 'text', capturedAt: now, extraction: p.extraction,
         now: now, confidenceGate: confidenceGate, confirmed: true,
         existingUtteranceId: p.utteranceId);
-    return _ack(res, context);
+    return _ack(res, context, stop);
   }
 
-  Future<TurnResult> _ack(PersistResult res, String? context) async {
+  Future<TurnResult> _ack(PersistResult res, String? context, TurnStop? stop) async {
     final facts = await _facts(res.recordIds);
+    if (stop != null && res.recordIds.isNotEmpty) {
+      stop.notes.add('Saved to memory: ${facts.replaceAll('\n', '; ')}');
+      stop.check(); // saved already, but no reply is phrased after a stop
+    }
     return TurnResult('ack', await llm.acknowledge(facts, context: context),
         recordIds: res.recordIds);
   }
@@ -175,13 +186,15 @@ class Orchestrator {
 
   // --- query ---------------------------------------------------------------
 
-  Future<TurnResult> _query(String question, String text, DateTime now, String? context) async {
+  Future<TurnResult> _query(
+      String question, String text, DateTime now, String? context, TurnStop? stop) async {
     final nowIso = now.toIso8601String();
     await db.insert('utterances', {
       'text': text, 'source': 'text', 'captured_at': nowIso,
       'resolved_intent': 'query', 'sync_id': newSyncId(), 'updated_at': nowIso,
     });
     final qp = groundPlan(await llm.plan(question, now, context: context), now);
+    stop?.check();
     final resolver = EntityResolver(db);
 
     final byId = <int, Map<String, Object?>>{};
