@@ -56,6 +56,9 @@ PATHS.stop = '<path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16
 PATHS.planet = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round"><circle cx="128" cy="128" r="60"/><path d="M76 158C38 178 18 198 26 210c12 18 86-2 166-46s130-92 118-110c-7-11-34-8-70 6"/></g>';
 // not from Phosphor: a side-panel glyph (IO's own) for the sidebar toggle
 PATHS.sidebar = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><rect x="32" y="48" width="192" height="160" rx="24"/><path d="M96 48v160"/></g>';
+// not from Phosphor: phone and refresh (IO's own, same stroke style as sidebar)
+PATHS.phone = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><rect x="72" y="24" width="112" height="208" rx="24"/><path d="M116 200h24"/></g>';
+PATHS.refresh = '<g fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M216 128a88 88 0 0 1-152 60M40 128a88 88 0 0 1 152-60"/><path d="M200 24v48h-48M56 232v-48h48"/></g>';
 PATHS.caretRight = PATHS.chevronRight;
 PATHS.caretLeft = PATHS.chevronLeft;
 PATHS.arrowLeft = PATHS.chevronLeft;

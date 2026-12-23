@@ -151,3 +151,27 @@
   --orb-halo: radial-gradient(circle, rgba(145, 132, 217, 0.34), transparent 70%);
 }
 
+
+/* ── motion utilities (the rules live in .claude/knowledge/motion-rules.md) ─
+   .mo-collapse  height auto <-> 0 without measuring: a one-row grid that goes
+                 0fr -> 1fr; content fades with it. Add .open to expand.
+   .mo-chev      a chevron that turns 90deg when its row is open.
+   .mo-fade-in   a short fade + 6px rise for content swapped in place.
+   Enter = --ease-out over --dur-base; exit = --ease-in over --dur-fast. */
+.mo-collapse {
+  display: grid; grid-template-rows: 0fr; opacity: 0;
+  transition: grid-template-rows var(--dur-fast) var(--ease-in), opacity var(--dur-fast) var(--ease-in);
+}
+.open > .mo-collapse, .mo-collapse.open {
+  grid-template-rows: 1fr; opacity: 1;
+  transition: grid-template-rows var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+}
+.mo-collapse-in { min-height: 0; overflow: hidden; }
+.mo-chev { transition: transform var(--dur-base) var(--ease-out); }
+.open > * > .mo-chev, .open > .mo-chev { transform: rotate(90deg); }
+@keyframes mo-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.mo-fade-in { animation: mo-fade-in var(--dur-base) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .mo-collapse, .open > .mo-collapse, .mo-collapse.open, .mo-chev { transition: opacity var(--dur-fast) linear; }
+  .mo-fade-in { animation: none; }
+}

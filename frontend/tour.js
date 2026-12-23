@@ -31,7 +31,7 @@ export const STEPS = [
     target: "#settings", panel: "settings" },
   { id: "phone", title: "Pair your phone",
     body: "IO has an Android app. Show the pairing QR here and scan it from the phone app, and your phone can reach this computer.",
-    target: ['[data-tour="pair"]', "#settings"], panel: "settings" },
+    target: ['[data-tour="pair"]', "#settings"], panel: "phone" },
 ];
 
 // ── pure helpers (tested under node) ─────────────────────────────────────
