@@ -43,7 +43,8 @@ const store = createStore({
   voiceOk: false,
   voiceReason: null,
   sttStreaming: false,
-  silenceStopS: 2.5,
+  silenceStopS: 1.2,
+  autoSend: true,
   sttProvider: "whisper",
   connection: "connecting",
   typingCps: 45,
@@ -322,7 +323,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     store.set({
       sttStreaming: !!stt.streaming,
       sttProvider: stt.provider || "whisper",
-      silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 2.5,
+      silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 1.2,
+      autoSend: stt.auto_send !== false,
       voiceOk: store.get().voiceOk || !!stt.streaming,
     });
   } catch { /* keep defaults */ }

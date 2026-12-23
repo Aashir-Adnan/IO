@@ -58,9 +58,10 @@ export function mount(root, ctx) {
           <button type="button" class="askbar-act" data-act="widgets" aria-label="Edit widgets" title="Edit widgets">${icon("squaresFour", { size: 17 })}</button>
           <button type="button" class="askbar-cancel" aria-label="Cancel recording" title="Cancel — discard this recording">${icon("x", { size: 16 })}</button>
           <button type="submit" class="askbar-send" aria-label="Send">${icon("arrowUp", { size: 17 })}</button>
-          <div class="askbar-live" aria-hidden="true">
-            <span class="askbar-bars">${"<i></i>".repeat(6)}</span>
-            <span class="askbar-elapsed lbl">0:00</span>
+          <div class="askbar-live">
+            <span class="askbar-bars" aria-hidden="true">${"<i></i>".repeat(6)}</span>
+            <span class="askbar-state" role="status" aria-live="polite" data-s="listening">Listening…</span>
+            <span class="askbar-elapsed lbl" aria-hidden="true">0:00</span>
           </div>
         </form>
       </div>
@@ -168,14 +169,22 @@ export function mount(root, ctx) {
     raf = voice.recording ? requestAnimationFrame(loop) : null;
   };
 
-  const onVoiceState = ({ state, notice, error }) => {
+  const stateEl = root.querySelector(".askbar-state");
+  const STATE_LABEL = { listening: "Listening…", hearing: "Hearing you", processing: "Processing…", sent: "Sent" };
+  const setStateLabel = (k) => { stateEl.dataset.s = k; stateEl.textContent = STATE_LABEL[k]; };
+
+  const onVoiceState = ({ state, hearing, notice, error }) => {
+    if (state === "recording") setStateLabel(hearing ? "hearing" : "listening");
+    else if (state === "transcribing") setStateLabel("processing");
+    else if (state === "sent") { setStateLabel("sent"); form.classList.add("sent"); }
     const rec = state === "recording", busy = state === "transcribing";
     form.classList.toggle("recording", rec);
     form.classList.toggle("transcribing", busy);
+    form.classList.toggle("sent", state === "sent");
     micBtn.disabled = busy;
     micBtn.innerHTML = rec ? stopIcon : micIcon;
     micBtn.setAttribute("aria-label", rec ? "Stop recording" : "Voice input");
-    micBtn.title = rec ? "Stop — keep the text so you can edit and send" : "Voice input";
+    micBtn.title = rec ? "Stop — keep the text so you can edit it, then press Send" : "Voice input";
     if (rec) {
       freezePlaceholder();
       orb.setMode("listening"); personaState("listening");
@@ -204,7 +213,8 @@ export function mount(root, ctx) {
     createMic: ({ onText }) => createMic(ctx, { onText, preroll: wk.takePreroll() }),
     submit: (t) => { wk.voiceSubmit(); submit(t); },
     onState: onVoiceState,
-    silenceMs: Math.round((ctx.store.get().silenceStopS ?? 2.5) * 1000),
+    silenceMs: Math.round((ctx.store.get().silenceStopS ?? 1.2) * 1000),
+    autoSend: ctx.store.get().autoSend !== false,
   });
 
   micBtn.addEventListener("click", () => {

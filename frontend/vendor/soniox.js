@@ -15,7 +15,7 @@ export class SonioxStream {
     this._level = 0;
     this._err = null;
 
-    this._stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this._stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
     this._ctx = new (window.AudioContext || window.webkitAudioContext)();
     const inRate = this._ctx.sampleRate;
     this._src = this._ctx.createMediaStreamSource(this._stream);

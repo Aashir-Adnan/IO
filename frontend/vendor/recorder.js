@@ -42,7 +42,7 @@ function downsample(data, inRate, outRate) {
 
 export class WavRecorder {
   async start() {
-    this._stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this._stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
     this._ctx = new (window.AudioContext || window.webkitAudioContext)();
     this._src = this._ctx.createMediaStreamSource(this._stream);
     this._proc = this._ctx.createScriptProcessor(4096, 1, 1);

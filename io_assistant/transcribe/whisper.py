@@ -9,14 +9,9 @@ __all__ = ["WhisperTranscriber"]
 
 
 def _pick_device() -> tuple[str, str]:
-    try:
-        import torch
+    from io_assistant.transcribe.device import pick
 
-        if torch.cuda.is_available():
-            return "cuda", "int8_float16"
-    except Exception:
-        pass
-    return "cpu", "int8"
+    return pick()
 
 
 class WhisperTranscriber:
