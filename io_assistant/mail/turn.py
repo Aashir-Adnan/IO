@@ -31,7 +31,19 @@ UNAVAILABLE = {
     "not_connected": "Gmail isn't connected. Connect it in Account → Settings → Account & sync.",
     "reconnect": ("Gmail needs reconnecting before I can read or send mail: "
                   "Account → Settings → Account & sync → Reconnect Gmail."),
+    "expired": ("Google ended IO's Gmail access (it expired or was revoked), so I can't read "
+                "or send mail. Reconnect Gmail below. (A consent screen left in \"Testing\" "
+                "makes Google do this every 7 days.)"),
 }
+
+
+def unavailable(e) -> "MailReply":
+    """The reply for a MailUnavailable: its words plus a Connect/Reconnect card."""
+    from io_assistant.connect import connect_card
+
+    text = UNAVAILABLE["expired"] if e.why == "expired" else UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"])
+    state = e.reason if e.reason in ("not_set_up", "reconnect") else "not_connected"
+    return MailReply(text, "error", cards=[connect_card("gmail", state, e.why)])
 
 
 @dataclass
@@ -105,10 +117,16 @@ def _gate_text(d: Draft, what: str) -> str:
             f"{_quote(d.body)}\n\nAllow to send it, or Don't allow to drop it.")
 
 
-def _error(e: Exception) -> MailReply:
+def _error(e: Exception, conn=None) -> MailReply:
+    from io_assistant.widgets.gmail import MailUnavailable, is_auth_failure
+
     s = str(e) or type(e).__name__
     if "insufficient" in s.lower() and "scope" in s.lower():
-        return MailReply(UNAVAILABLE["reconnect"], "error")
+        return unavailable(MailUnavailable("reconnect", "scope"))
+    if is_auth_failure(e):
+        if hasattr(conn, "note_failure"):
+            conn.note_failure(e)          # Settings stops saying "connected"
+        return unavailable(MailUnavailable("reconnect", "expired"))
     return MailReply(f"Gmail error: {s}", "error")
 
 
@@ -125,13 +143,13 @@ class MailTurn:
         try:
             client = self._conn.client()
         except MailUnavailable as e:
-            return MailReply(UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]), "error")
+            return unavailable(e)
         try:
             return getattr(self, "_" + i.action)(client, i, text)
         except BackendParseError:
             return MailReply("I couldn't write that email. Try rephrasing what it should say.", "error")
         except Exception as e:  # noqa: BLE001 — quota, revoked token, network
-            return _error(e)
+            return _error(e, self._conn)
 
     # --- read ------------------------------------------------------------------
     def _query(self, i: MailIntent, **over) -> MailQuery:
@@ -411,7 +429,7 @@ class MailTurn:
         try:
             c = self._conn.client()
         except MailUnavailable as e:
-            return MailReply(UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]), "error")
+            return unavailable(e)
         started = False
         try:
             cancel.check()
@@ -434,4 +452,4 @@ class MailTurn:
                         f"Stopped before the {what} was sent: nothing was sent or changed.")
             raise
         except Exception as e:  # noqa: BLE001
-            return _error(e)
+            return _error(e, self._conn)

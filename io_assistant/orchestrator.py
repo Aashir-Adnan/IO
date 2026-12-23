@@ -1891,7 +1891,10 @@ class Orchestrator:
 
     @staticmethod
     def _drive_result(r) -> HandleResult:
+        from io_assistant.models_domain import ConnectCard
+
         return HandleResult("drive", None, r.message, pending=r.pending,
+                            cards=[ConnectCard(**c) for c in r.cards],
                             intent_kind=r.kind, shape="markdown")
 
     # ── Gmail: deterministic first (mail/intent.py, mail/turn.py) ─────────
@@ -1925,10 +1928,11 @@ class Orchestrator:
 
     @staticmethod
     def _mail_result(r) -> HandleResult:
-        from io_assistant.models_domain import MailFilesCard
+        from io_assistant.models_domain import ConnectCard, MailFilesCard
 
         return HandleResult("mail", None, r.message, pending=r.pending,
-                            cards=[MailFilesCard(**c) for c in r.cards],
+                            cards=[ConnectCard(**c) if c.get("type") == "connect"
+                                   else MailFilesCard(**c) for c in r.cards],
                             intent_kind=r.kind, shape="markdown")
 
     # ── phase 4: the agent loop, from chat ────────────────────────────────
