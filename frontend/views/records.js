@@ -25,14 +25,12 @@ export function mount(root, ctx) {
       <div class="records-head">
         <h1>Memory</h1>
         <span class="records-count lbl"></span>
-        <button class="records-galaxy" title="See it as a galaxy">${icon("planet", { size: 15 })}<span>Galaxy</span></button>
         <div class="records-filters"></div>
         <div class="records-collections"></div>
       </div>
       <div class="records-list"></div>
     </section>`;
 
-  root.querySelector(".records-galaxy").onclick = () => ctx.goto("galaxy");
   const listEl = root.querySelector(".records-list");
   const filtersEl = root.querySelector(".records-filters");
   const collectionsEl = root.querySelector(".records-collections");
@@ -46,7 +44,8 @@ export function mount(root, ctx) {
   function render() {
     const rows = all.filter((r) =>
       (!domain || (r.domain || "—") === domain) && (!kind || r.kind === kind));
-    countEl.textContent = `${rows.length} of ${all.length}`;
+    countEl.textContent = rows.length === all.length ? String(all.length) : `${rows.length}/${all.length}`;
+    countEl.title = `${rows.length} of ${all.length} shown`;
 
     const domains = [...new Set(all.map((r) => r.domain || "—"))].sort();
     filtersEl.innerHTML =
