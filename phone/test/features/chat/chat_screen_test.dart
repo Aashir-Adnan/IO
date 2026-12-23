@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:io_phone/core/chat_store.dart';
 import 'package:io_phone/features/chat/chat_screen.dart';
 import 'package:io_phone/features/chat/chat_state.dart';
+import 'package:io_phone/features/chat/voice_input.dart';
 
 class FakeChat extends ChangeNotifier implements ChatState {
   @override
@@ -20,6 +21,7 @@ class FakeChat extends ChangeNotifier implements ChatState {
 Widget host(ChatState s) => MaterialApp(home: ChatScreen(state: s));
 
 void main() {
+  voiceTests();
   testWidgets('shows the conversation, user and assistant lines', (tester) async {
     final s = FakeChat()
       ..messages = [
@@ -76,5 +78,79 @@ void main() {
     s.notifyListeners();
     await tester.pump();
     expect(find.text('Saved.'), findsOneWidget);
+  });
+}
+
+class _Backend implements VoiceBackend {
+  VoiceListener? l;
+  String finalText = 'water the plants';
+  @override
+  Future<void> start(VoiceListener listener) async => l = listener;
+  @override
+  Future<String> stop() async => finalText;
+  @override
+  Future<void> cancel() async {}
+}
+
+void voiceTests() {
+  Widget hostV(ChatState s, VoiceBackend b) =>
+      MaterialApp(home: ChatScreen(state: s, voice: b));
+  String boxText(WidgetTester t) =>
+      t.widget<TextField>(find.byKey(const Key('chat-input'))).controller!.text;
+
+  testWidgets('no voice backend, no mic button', (tester) async {
+    await tester.pumpWidget(host(FakeChat()));
+    expect(find.byKey(const Key('chat-mic')), findsNothing);
+  });
+
+  testWidgets('mic starts, words show in the real field, Stop leaves them for Send', (tester) async {
+    final s = FakeChat();
+    final b = _Backend();
+    await tester.pumpWidget(hostV(s, b));
+    await tester.tap(find.byKey(const Key('chat-mic')));
+    await tester.pump();
+    expect(find.byKey(const Key('voice-stop')), findsOneWidget);
+    expect(find.byKey(const Key('voice-send')), findsOneWidget);
+    expect(find.byKey(const Key('voice-cancel')), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop dictation'), findsOneWidget);
+    b.l!.onPartial('water the pla');
+    await tester.pump();
+    expect(boxText(tester), 'water the pla');
+    await tester.tap(find.byKey(const Key('voice-stop')));
+    await tester.pump();
+    await tester.pump();
+    expect(boxText(tester), 'water the plants');
+    expect(s.sent, isEmpty);
+    expect(find.byKey(const Key('chat-mic')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat-send')));
+    await tester.pump();
+    expect(s.sent, ['water the plants']);
+  });
+
+  testWidgets('Send while listening sends once and clears the box', (tester) async {
+    final s = FakeChat();
+    await tester.pumpWidget(hostV(s, _Backend()));
+    await tester.tap(find.byKey(const Key('chat-mic')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('voice-send')));
+    await tester.pump();
+    await tester.pump();
+    expect(s.sent, ['water the plants']);
+    expect(boxText(tester), isEmpty);
+  });
+
+  testWidgets('Cancel clears the interim text and sends nothing', (tester) async {
+    final s = FakeChat();
+    final b = _Backend();
+    await tester.pumpWidget(hostV(s, b));
+    await tester.tap(find.byKey(const Key('chat-mic')));
+    await tester.pump();
+    b.l!.onPartial('never mind');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('voice-cancel')));
+    await tester.pump();
+    await tester.pump();
+    expect(boxText(tester), isEmpty);
+    expect(s.sent, isEmpty);
   });
 }

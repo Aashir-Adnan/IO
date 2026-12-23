@@ -19,6 +19,8 @@ Models (you can tick these off and let IO fetch them on first use):
   - Memory-search model .... ~520 MB   huggingface.co (nomic-embed-text v1.5)
   - Voice (Kokoro) ......... ~327 MB   huggingface.co (onnx-community/Kokoro-82M-v1.0-ONNX).
     Until it is downloaded IO answers in text; Settings -> Voice has a button.
+  - "Hey IO" speech check .. ~78 MB    huggingface.co (Systran/faster-whisper-tiny.en)
+    Lets IO listen for "Hey IO" while it is open; IO offers it on first launch.
 
 Total: about 4.8 GB, ~7.5 GB on disk. Nothing about you is sent anywhere.
 After setup, IO only goes online for things you turn on (see the README's

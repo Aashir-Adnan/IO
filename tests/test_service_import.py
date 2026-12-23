@@ -152,12 +152,9 @@ def test_paste_text_flow(config, fake_backend, db, monkeypatch):
 
 
 def test_imports_always_use_the_local_model(config):
-    """Imports never go to the cloud, whatever the chat backend is."""
     from io_assistant.backend.local import LocalBackend
     from io_assistant.service.imports import make_import_backend
-    for provider in ("local", "anthropic", "hybrid"):
-        cfg = config.model_copy(update={"backend": config.backend.model_copy(update={"provider": provider})})
-        b = make_import_backend(cfg)
-        assert isinstance(b, LocalBackend) and b._model == cfg.backend.instruct_model
+    b = make_import_backend(config)
+    assert isinstance(b, LocalBackend) and b._model == config.backend.instruct_model
     cfg = config.model_copy(update={"importer": config.importer.model_copy(update={"model": "qwen3:8b"})})
     assert make_import_backend(cfg)._model == "qwen3:8b"

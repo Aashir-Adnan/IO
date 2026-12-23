@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import socket
+import threading
+from urllib.parse import urlsplit
 from datetime import datetime
 
 import httpx
@@ -73,16 +77,57 @@ class LocalBackend:
         last: dict = {}
         if self._interrupt():
             raise ModelCallPreempted("a chat turn is running")
-        with httpx.Client(timeout=timeout) as client:
-            with client.stream("POST", self._url, json=body) as resp:
-                resp.raise_for_status()
-                for line in resp.iter_lines():
-                    if self._interrupt():
-                        raise ModelCallPreempted("a chat turn started")
-                    if not line.strip():
-                        continue
-                    last = json.loads(line)
-                    parts.append(((last.get("message") or {}).get("content")) or "")
+        # Plain http.client so a watcher thread can shut the socket down the
+        # moment `interrupt` turns true: that wakes a read blocked on a silent
+        # prompt evaluation (the first ~0.3-1 s, no stream line to poll) and
+        # Ollama, seeing the disconnect, stops. Waiting for the next line would
+        # let the background call hold the one-request-at-a-time model while a
+        # chat turn queues behind it.
+        u = urlsplit(self._url)
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
+        done, preempted = threading.Event(), threading.Event()
+
+        def watch():
+            while not done.wait(0.01):
+                if self._interrupt():
+                    preempted.set()
+                    try:
+                        if conn.sock is not None:
+                            conn.sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    return
+
+        threading.Thread(target=watch, name="preempt-watch", daemon=True).start()
+        try:
+            conn.request("POST", u.path or "/", json.dumps(body),
+                         {"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            if resp.status >= 400:
+                raise httpx.HTTPError(f"HTTP {resp.status}")
+            while True:
+                line = resp.readline()
+                if not line:
+                    break
+                if preempted.is_set() or self._interrupt():
+                    raise ModelCallPreempted("a chat turn started")
+                if not line.strip():
+                    continue
+                last = json.loads(line)
+                parts.append(((last.get("message") or {}).get("content")) or "")
+            if preempted.is_set():          # the watcher cut the stream: EOF, not "done"
+                raise ModelCallPreempted("a chat turn started")
+        except ModelCallPreempted:
+            raise
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if preempted.is_set():
+                raise ModelCallPreempted("a chat turn started") from e
+            if isinstance(e, ValueError):
+                raise
+            raise httpx.HTTPError(str(e)) from e
+        finally:
+            done.set()
+            conn.close()
         return {**last, "message": {"role": "assistant", "content": "".join(parts)}}
 
     def _options(self) -> dict:
@@ -140,6 +185,12 @@ class LocalBackend:
             raise LocalBackendError(
                 f"ollama chat returned an unexpected body: {data!r}"
             ) from e
+
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+        """One plain chat call for an already-rendered prompt: the paired
+        phone's decide / plan / phrase / acknowledge turns (POST
+        /phone/complete). Same model, options and keep_alive as every call."""
+        return self._chat(system, user, json_mode=json_mode)
 
     def agent_step(self, messages: list[dict], tools: list) -> "AgentTurn":
         """One round of the agent loop via Ollama native tool calling."""
@@ -300,6 +351,22 @@ class LocalBackend:
             "You confirm saved items as a calm personal assistant.",
             _load_prompt("acknowledge.txt").format(
                 context=render_context(context), facts=facts
+            ),
+            json_mode=False,
+        ).strip()
+
+    def summarize_chat(self, gist: str, turns: str) -> str:
+        return self._chat(
+            "You keep a very short running summary of a conversation.",
+            _load_prompt("summarize_chat.txt").format(gist=gist or "(none yet)", turns=turns),
+            json_mode=False,
+        ).strip()
+
+    def explain(self, question: str, *, context: str | None = None) -> str:
+        return self._chat(
+            "You explain how to do things on a computer, briefly and exactly.",
+            _load_prompt("explain.txt").format(
+                context=render_context(context), question=question
             ),
             json_mode=False,
         ).strip()

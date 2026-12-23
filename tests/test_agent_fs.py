@@ -18,7 +18,8 @@ def tree(tmp_path):
     (root / "notes" / "lease.md").write_text("Rent is $1200.\nRenewal date: 2027-03-01\n")
     (root / "notes" / "todo.txt").write_text("buy milk\ncall mom\n")
     (root / "big.txt").write_text("".join(f"line {i}\n" for i in range(1, 1001)))
-    (root / ".env").write_text("SECRET=1\n")
+    (root / "server.pem").write_text("SECRET=1\n")
+    (root / ".env").write_text("TOKEN=abc\n")
     (tmp_path / "outside.txt").write_text("not allowed\n")
     return tmp_path
 
@@ -32,7 +33,8 @@ def _tools(tree, **agent_kw):
 def test_list_dir_shows_children_and_hides_excluded(tree):
     out = _tools(tree).list_dir(path=str(tree / "Documents"))
     assert "notes/" in out and "big.txt" in out
-    assert ".env" not in out
+    assert "server.pem" not in out          # credential files stay hidden
+    assert ".env" in out                     # an env file is an ordinary file
 
 
 def test_list_dir_depth_two_shows_grandchildren(tree):
@@ -67,9 +69,13 @@ def test_symlink_escape_is_refused(tree):
         _tools(tree).read_file(path=str(link))
 
 
+def test_env_files_are_readable(tree):
+    assert "TOKEN=abc" in _tools(tree).read_file(path=str(tree / "Documents" / ".env"))
+
+
 def test_excluded_file_is_refused(tree):
     with pytest.raises(ToolError):
-        _tools(tree).read_file(path=str(tree / "Documents" / ".env"))
+        _tools(tree).read_file(path=str(tree / "Documents" / "server.pem"))
 
 
 def test_ios_own_checkout_is_never_readable(tmp_path):

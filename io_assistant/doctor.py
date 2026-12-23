@@ -53,18 +53,6 @@ def _ollama_tags(config: Config) -> list[str]:
 
 
 def _check_backend(config: Config) -> Check:
-    provider = config.backend.provider
-    if provider in ("anthropic", "hybrid"):
-        has = bool(
-            os.environ.get("ANTHROPIC_API_KEY")
-            or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-        )
-        return Check(
-            "backend",
-            has,
-            f"{provider}: credential present" if has
-            else f"{provider}: set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN",
-        )
     try:
         tags = _ollama_tags(config)
     except Exception as e:  # noqa: BLE001
@@ -128,6 +116,17 @@ def fetch_voice(config: Config) -> str:
         return "Voice already downloaded."
     assets.download(lambda done, total, name: None)
     return "Voice ready." if assets.ready() else "Voice download did not complete."
+
+
+def fetch_wake(config: Config) -> str:
+    """Download the "Hey IO" confirm model now (~78 MB; installers' optional step)."""
+    from io_assistant.wake.assets import ConfirmModel
+
+    m = ConfirmModel(config.wake.models_dir)
+    if m.ready():
+        return "Hey IO speech check already downloaded."
+    m.download()
+    return "Hey IO speech check ready." if m.ready() else "Hey IO download did not complete."
 
 
 def _check_voice(config: Config) -> Check:

@@ -11,16 +11,26 @@ import { WavRecorder } from "./vendor/recorder.js";
 import { SonioxStream } from "./vendor/soniox.js";
 import { LocalStream } from "./vendor/localstream.js";
 
-export function createMic(ctx, { onText } = {}) {
+export function createMic(ctx, { onText, preroll } = {}) {
   let impl = null;
   let mode = null;   // "whisper-stream" | "soniox" | "batch"
+  let held = false;  // the "Hey IO" detector is paused while we record (wake.js)
+  const hold = (on) => {
+    if (!ctx.wake || held === on) return;
+    held = on; on ? ctx.wake.hold("mic") : ctx.wake.release("mic");
+  };
 
   async function start() {
+    await start_();
+    hold(true);
+  }
+
+  async function start_() {
     const s = ctx.store.get();
     if (s.sttStreaming && s.sttProvider === "whisper-stream") {
       try {
         const ls = new LocalStream();
-        await ls.start({ onText });
+        await ls.start({ onText, preroll });
         impl = ls; mode = "whisper-stream";
         return;
       } catch { impl = null; }
@@ -39,9 +49,13 @@ export function createMic(ctx, { onText } = {}) {
   }
 
   async function stop() {
+    try { return await stop_(); } finally { hold(false); }
+  }
+
+  async function stop_() {
     if (!impl) return { transcript: "" };
     const cur = impl; impl = null;
-    if (mode === "soniox") {
+    if (mode === "soniox" || mode === "whisper-stream") {
       const text = await cur.stop();
       return { transcript: text };
     }

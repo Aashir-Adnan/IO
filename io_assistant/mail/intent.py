@@ -42,6 +42,105 @@ _HAS_SENDER = re.compile(r"^(?:has|have|did)\s+(?P<who>.+?)\s+(?:e-?mail(?:ed)?|
 _MAIL_FROM = re.compile(rf"^(?:the\s+|all\s+(?:the\s+)?|my\s+)?(?:unread\s+)?{_MAIL}\s+from\s+(?P<who>.+)$", re.I)
 
 
+# --- attachments: download / list (incoming), attach (outgoing) -------------------
+_DL = re.compile(r"^(?:please\s+)?(?:download|save|get|grab|fetch)\s+(?:me\s+)?(?:all\s+(?:of\s+)?)?"
+                 r"(?:the\s+|my\s+|any\s+)?(?P<kind>attachments?|pdfs?|spreadsheets?|images?|pictures?|"
+                 r"photos?|docx?|documents?|files?)\b(?P<rest>.*)$", re.I)
+_ATT_LIST = re.compile(r"^(?:what|which|show(?:\s+me)?|list|any|are\s+there\s+any|did\s+\w+\s+send\s+any)"
+                       r"\s+(?:the\s+|new\s+|recent\s+)?attachments?\b(?P<rest>.*)$", re.I)
+_ATT_HAS = re.compile(r"^(?:does|did)\s+(?:the\s+)?(?:e-?mail|mail|message)\s+(?:from\s+(?P<who>.+?)\s+)?"
+                      r"(?:have|include|come\s+with|contain)\s+(?:an?\s+)?attachments?$", re.I)
+_DEST = re.compile(r"\s+(?:to|into)\s+(?P<dest>(?:my\s+|the\s+|~|/).+)$", re.I)
+_SRC = re.compile(r"(?:\b(?:that|which)\s+)?\b(?:from|in|of|attached\s+to)\s+(?P<who>.+?)$", re.I)
+_SENT = re.compile(r"(?:\b(?:that|which)\s+|\bdid\s+)?(?P<who>.+?)\s+(?:sent|send|e-?mailed|e-?mail|mailed)\b"
+                   r"(?:\s+me)?", re.I)
+_KIND_EXT = {"pdf": "pdf", "spreadsheet": "xls,xlsx,csv", "image": "jpg,jpeg,png,gif,webp,heic",
+             "picture": "jpg,jpeg,png,gif,webp,heic", "photo": "jpg,jpeg,png,gif,webp,heic",
+             "doc": "doc,docx", "document": "doc,docx,pdf,txt,odt"}
+
+_EXT_FILE = (r"(?:\"[^\"]+\"|(?:~|/)[^\"]*?\.[A-Za-z0-9]{1,5}|[\w\-]+(?:[.\-][\w\-]+)*\.[A-Za-z0-9]{1,5})")
+_NOUN_FILE = (r"(?:[\w\-]+\s+){0,4}?(?:file|pdf|document|doc|spreadsheet|sheet|report|presentation|slides|"
+              r"photo|picture|image|invoice|resume|cv|receipt|contract|statement)")
+_FILE_TERM = r"(?=\s+(?:with|saying|and\s+say|and\s+tell|to)\b|$)"
+_NOTE = (r"(?:\s+(?:with\s+(?:an?\s+|the\s+)?(?:note|message)(?:\s+(?:saying|that\s+says|says))?"
+         r"|saying|and\s+say|and\s+tell\s+(?:him|her|them))(?:\s+(?P<what>.+))?)?$")
+_SEND_FILE_B = re.compile(rf"^(?:please\s+)?(?:send|e-?mail|mail|attach)\s+(?:(?:the|my|a)\s+)?"
+                          rf"(?P<file>{_EXT_FILE}|{_NOUN_FILE}){_FILE_TERM}\s+to\s+(?P<who>.+?){_NOTE}", re.I)
+_SEND_FILE_A = re.compile(rf"^(?:please\s+)?(?:e-?mail|mail|send)\s+(?P<who>.+?)\s+"
+                          rf"(?:(?:the|my|a)\s+(?P<file>{_EXT_FILE}|{_NOUN_FILE})|(?P<bare>{_EXT_FILE}))"
+                          rf"{_FILE_TERM}{_NOTE}", re.I)
+_DEFAULT_NOTE = "a short, friendly note to go with the attached file"
+
+
+def _clean_who(who: str) -> tuple[str, list[str]]:
+    """'Priya's email' → ('Priya', []); 'the invoice emails' → ('', ['invoice'])."""
+    w = who.strip().rstrip(".?!")
+    m = re.match(r"^(?P<n>.+?)['’]s\s+(?:e-?mails?|mails?|messages?)$", w, re.I)
+    if m:
+        return m["n"].strip(), []
+    m = re.match(r"^(?:the\s+|my\s+|all\s+(?:the\s+)?)?(?P<t>.+?)\s+(?:e-?mails?|mails?|messages?)$", w, re.I)
+    if m:
+        return "", [m["t"].strip()]
+    return re.sub(r"^(?:the\s+|an?\s+)?(?:e-?mails?|mails?)\s+from\s+", "", w, flags=re.I).strip(), []
+
+
+def _source(rest: str, people) -> tuple[str | None, list[str], bool]:
+    """(sender, topic, mail_signal) from the tail of an attachment request."""
+    rest = rest.strip()
+    signal = bool(re.search(rf"\b{_MAIL}\b|\b(?:sent|e-?mailed|mailed)\b", rest, re.I))
+    for rx in (_SRC, _SENT):
+        m = rx.search(rest)
+        if m:
+            who, topic = _clean_who(m["who"])
+            return (_person(who, people) if who else None), topic, signal
+    return None, [], signal
+
+
+def _attachment_intent(t: str, people) -> "MailIntent | None":
+    m = _ATT_HAS.match(t)
+    if m:
+        return MailIntent("attachments", sender=_person(m["who"], people) if m["who"] else None)
+    m = _ATT_LIST.match(t)
+    if m:
+        sender, topic, signal = _source(m["rest"], people)
+        if sender or topic:
+            return MailIntent("attachments", sender=sender, topic=topic)
+        return None
+    m = _DL.match(t)
+    if not m:
+        return None
+    rest, dest = m["rest"], None
+    d = _DEST.search(rest)
+    if d:
+        dest, rest = d["dest"].strip().strip("\"'"), rest[:d.start()]
+    sender, topic, signal = _source(rest, people)
+    kind = m["kind"].lower()
+    plural = kind.endswith("s") and not kind.endswith("ss") or bool(re.search(r"\ball\b", t, re.I))
+    base = kind.rstrip("s") if kind.endswith("s") else kind
+    if not (sender or topic) or not (base == "attachment" or signal):
+        return None
+    return MailIntent("download", sender=sender, topic=topic, dest=dest or None,
+                      ext=_KIND_EXT.get(base), all=plural)
+
+
+def _send_file_intent(t: str, people) -> "MailIntent | None":
+    m = _SEND_FILE_B.match(t)
+    file, who = (m["file"], m["who"]) if m else (None, None)
+    if m is None:
+        m = _SEND_FILE_A.match(t)
+        if m:
+            file, who = (m["file"] or m["bare"]), m["who"]
+    if not m or not file or who.lower() in ("me", "myself", "us"):
+        return None
+    file = re.sub(r"^(?:the|my|a)\s+", "", file.strip(), flags=re.I).strip("\"'")
+    what = (m["what"] or "").strip()
+    asked_note = bool(re.search(r"\b(?:note|message|saying|say|tell)\b", t[m.start("file"):], re.I)) \
+        and not re.search(r"\bmessage\.\w+$", file)
+    return MailIntent("send_file", to=_person(who, people), files=[file],
+                      instruction=what or (_DEFAULT_NOTE if asked_note and re.search(
+                          r"\bwith\s+(?:an?\s+|the\s+)?(?:note|message)\s*$", t, re.I) else ""))
+
+
 @dataclass
 class MailIntent:
     action: str                    # list|summarize|ask|reply|draft|send|archive|mark_read
@@ -54,6 +153,10 @@ class MailIntent:
     instruction: str = ""
     that: bool = False             # "archive those": the mail IO listed last
     when: str = ""                 # "today", "this week", … (for templates)
+    dest: str | None = None        # download: the folder phrase, "my Documents folder"
+    ext: str | None = None         # download: only this file type, "pdf"
+    all: bool = False              # download: every matching email, not just the newest
+    files: list[str] = field(default_factory=list)   # send_file: file names / paths as typed
 
 
 def _person(name: str, people) -> str:
@@ -101,6 +204,11 @@ def parse(text: str, today: dt.date, people=()) -> MailIntent | None:
     t = " ".join((text or "").split()).rstrip("?.! ")
     if not t or _NOT_A_REQUEST.match(t):
         return None
+
+    for fn in (_send_file_intent, _attachment_intent):
+        got = fn(t, people)
+        if got:
+            return got
 
     m = _REPLY.match(t)
     if m:

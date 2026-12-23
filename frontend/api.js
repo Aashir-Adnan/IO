@@ -105,9 +105,12 @@ export function Api(base = "") {
       }));
     },
     async uiPrefs() { return j(await fetch(`${b}/ui/prefs`)); },
-    async saveUiPrefs(prefs) {
+    // PUT replaces the whole document, so merge the patch into what is saved
+    async saveUiPrefs(patch) {
+      let cur = {};
+      try { cur = await j(await fetch(`${b}/ui/prefs`)); } catch { /* first write */ }
       return j(await fetch(`${b}/ui/prefs`, {
-        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(prefs),
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cur, ...patch }),
       }));
     },
     async weatherSearch(q) { return j(await fetch(`${b}/weather/search?q=` + encodeURIComponent(q))); },
@@ -117,6 +120,18 @@ export function Api(base = "") {
     async gmail() { return j(await fetch(`${b}/gmail`)); },
     async gmailConnect() { return j(await fetch(`${b}/gmail/connect`, { method: "POST" })); },
     async gmailDisconnect() { return j(await fetch(`${b}/gmail/disconnect`, { method: "POST" })); },
+    async drive() { return j(await fetch(`${b}/drive`)); },
+    async driveConnect() { return j(await fetch(`${b}/drive/connect`, { method: "POST" })); },
+    async driveDisconnect() { return j(await fetch(`${b}/drive/disconnect`, { method: "POST" })); },
+    async mailAttachmentDownload(it) {
+      const r = await fetch(`${b}/mail/attachment/download`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message_id: it.message_id, attachment_id: it.attachment_id, name: it.name }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
+      return body;
+    },
     async gmailImportant() { return j(await fetch(`${b}/gmail/important`)); },
     async sync() { return j(await fetch(`${b}/sync`)); },
     async syncNow() { return j(await fetch(`${b}/sync/now`, { method: "POST" })); },
@@ -198,6 +213,9 @@ export function Api(base = "") {
     async filesStatus() { return j(await fetch(`${b}/files/status`)); },
     async fileContent(path) {
       return j(await fetch(`${b}/files/content?path=` + encodeURIComponent(path)));
+    },
+    async fileText(path) {
+      return j(await fetch(`${b}/files/text?path=` + encodeURIComponent(path)));
     },
     async openFolder({ path, phrase } = {}) {
       return j(await fetch(`${b}/files/open`, {

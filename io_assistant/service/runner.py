@@ -108,6 +108,11 @@ def waiting_html() -> str:
         )
     except OSError:
         font_face = ""
+    try:
+        fail_js = (project_root() / "frontend" / "components" / "launchfail.js").read_text()
+        fail_js = fail_js.replace("</script", "<\\/script")
+    except OSError:
+        fail_js = ""
     steps = json.dumps(_STEP_TEXT)
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>IO</title>
 <style>
@@ -118,14 +123,35 @@ def waiting_html() -> str:
     justify-content:center;gap:18px}}
   #nexus{{position:relative;width:min(86vw,720px);height:min(40vh,340px)}}
   #msg{{letter-spacing:.14em;text-transform:uppercase;font-size:11px;font-weight:500;color:#8a84a3}}
-  #err{{display:none;max-width:520px;text-align:center;color:#b4aec8;white-space:pre-wrap}}
-  body.failed #msg{{color:#f0a6b8}} body.failed #err{{display:block}}
+  #err{{display:none;max-width:520px;text-align:center;color:#b4aec8;
+    flex-direction:column;align-items:center;gap:10px;-webkit-user-select:text;user-select:text}}
+  body.failed #msg{{color:#f0a6b8}} body.failed #err{{display:flex}}
+  .fh{{font-size:15px;font-weight:400;color:#ece9f5}}
+  .fd{{font-size:13px;line-height:1.5;white-space:pre-wrap}}
+  .fbar{{width:min(78vw,360px);height:6px;border-radius:99px;background:rgba(255,255,255,.09);
+    overflow:hidden;margin-top:4px}}
+  .ffill{{height:100%;border-radius:99px;background:#a78bfa}}
+  .fline{{font-size:12px;color:#8a84a3;font-variant-numeric:tabular-nums}}
+  .fbtns{{display:flex;gap:10px;margin-top:6px}}
+  .fbtn{{font:500 13px "Sora",sans-serif;color:#ece9f5;cursor:pointer;padding:9px 18px;
+    border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}}
+  .fbtn:hover{{background:rgba(255,255,255,.12)}}
+  .fbtn.primary{{color:#c9bdfd;border-color:rgba(167,139,250,.4);background:rgba(167,139,250,.18)}}
+  .fbtn.primary:hover{{background:rgba(167,139,250,.28)}}
+  .fbtn:focus-visible{{outline:2px solid #a78bfa;outline-offset:2px}}
+  .fcmd{{margin-top:8px;font-size:11px;color:#6f6a86;display:flex;gap:8px;align-items:baseline}}
+  .fcmd code{{font:400 11px "IBM Plex Mono",ui-monospace,monospace;color:#8a84a3}}
+  @media (prefers-reduced-motion:no-preference){{
+    .ffill{{transition:width .25s ease}} .fbtn{{transition:background .13s ease}}
+  }}
   #drag{{position:absolute;top:0;left:0;right:0;height:40px;-webkit-app-region:drag}}
 </style></head><body>
 <div id="drag" class="pywebview-drag-region"></div>
 <div id="stage"><div id="nexus"></div><div id="msg">Starting IO</div><div id="err"></div></div>
 <script type="module">
 {nexus}
+{fail_js}
 try {{ window.__nexus = BlackHole(document.getElementById("nexus"),
   {{ variant: "nexus", mode: "thinking", fill: true }}); }} catch (e) {{}}
 const STEPS = {steps}, live = new Set();
@@ -134,18 +160,38 @@ window.ioStep = (name, state) => {{
   const cur = [...live].pop();
   document.getElementById("msg").textContent = (cur && STEPS[cur]) || "Starting IO";
 }};
-window.ioFail = (text) => {{
+const panel = mountLaunchFail(document.getElementById("err"),
+  () => window.pywebview && window.pywebview.api);
+window.ioFail = (payload) => {{
   document.body.classList.add("failed");
   document.getElementById("msg").textContent = "IO can't start";
-  document.getElementById("err").textContent = text;
+  panel.fail(payload);
   window.__nexus && window.__nexus.setMode("standby");
+}};
+window.ioPull = (state) => {{
+  document.getElementById("msg").textContent =
+    state.state === "pulling" ? "Getting IO ready" : "IO can't start";
+  panel.pull(state);
+}};
+window.ioRetrying = () => {{
+  document.body.classList.remove("failed");
+  document.getElementById("msg").textContent = "Starting IO";
+  panel.clear();
+  window.__nexus && window.__nexus.setMode("thinking");
 }};
 </script></body></html>"""
 
 
 def _prepare_qt() -> None:
     """Create the QApplication pywebview will reuse, named "io". WebEngine must
-    be imported before any QApplication exists, or Qt refuses to load it."""
+    be imported before any QApplication exists, or Qt refuses to load it.
+    IO's own window may play its own voice without a click first: a spoken
+    "Hey IO" command has no gesture, and Chromium would keep the AudioContext
+    suspended (the reply would never be heard)."""
+    flag = "--autoplay-policy=no-user-gesture-required"
+    cur = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    if flag not in cur:
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (cur + " " + flag).strip()
     try:
         import qtpy.QtWebEngineWidgets  # noqa: F401  (order matters)
         from qtpy.QtWidgets import QApplication
@@ -328,12 +374,52 @@ def _save_geometry(window) -> None:
         pass
 
 
+def fail_payload(e: Exception) -> dict:
+    """What the launch screen shows for a boot failure."""
+    if hasattr(e, "payload"):
+        return e.payload()
+    msg = getattr(e, "message", None) or str(e) or e.__class__.__name__
+    return {"kind": "error", "headline": msg, "detail": "", "models": [],
+            "command": "", "link": None, "retry": True}
+
+
+def boot_until_ready(boot, report, *, show_fail, retry: threading.Event,
+                     is_open=lambda: True, on_retry=lambda: None) -> bool:
+    """Run `boot`; on failure show it and wait for Try again (or a finished
+    download, which sets `retry`), then run it again. True once boot passes;
+    False if the failure has no retry or the window closed meanwhile."""
+    while True:
+        try:
+            boot(report)
+            return True
+        except Exception as e:  # noqa: BLE001 — shown to the user, window stays
+            payload = fail_payload(e)
+            retry.clear()
+            show_fail(payload)
+            if not payload.get("retry", True):
+                return False
+            while not retry.wait(0.5):
+                if not is_open():
+                    return False
+            on_retry()
+
+
+def dialog_types(kind: str) -> tuple[str, ...]:
+    """File-dialog filters for the ask bar's "+" menu: pictures only, or any file.
+    Plain data, no model. (pywebview wants 'Label (*.a;*.b)' strings.)"""
+    if kind == "image":
+        return ("Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.heic;*.bmp)",)
+    return ("All files (*.*)",)
+
+
 def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
-                boot=None) -> None:
+                boot=None, ollama_url: str = "http://localhost:11434") -> None:
     """Open the IO window at `url`. With `boot(report)`, the window opens at
     once on the waiting screen; boot runs on a background thread (reporting
     its steps to the screen) and the window moves to `url` when it returns.
-    A BootstrapError from boot is shown on the waiting screen."""
+    A BootstrapError from boot is shown on the waiting screen, with the action
+    that fixes it (Download / Get Ollama / Try again); after a finished
+    download or a click on Try again, boot runs again and startup carries on."""
     try:
         import webview
     except Exception as e:  # pragma: no cover - platform dependent
@@ -353,6 +439,16 @@ def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
             if not res:
                 return None
             return res[0] if isinstance(res, (list, tuple)) else res
+
+        def pick_files(self, kind="file"):
+            """Native multi-file dialog for the ask bar's "+" menu. Returns absolute
+            paths (the library's POST /files then registers them on send)."""
+            try:
+                res = window.create_file_dialog(
+                    webview.OPEN_DIALOG, allow_multiple=True, file_types=dialog_types(kind))
+            except Exception:
+                return []
+            return [str(p) for p in (res or [])]
 
         def minimize(self):
             try:
@@ -388,6 +484,53 @@ def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
             except Exception:
                 return False
 
+        # ── launch-screen actions (the page can only ask for these) ──
+        def pull_model(self):
+            """The user clicked Download: ask the local Ollama to pull the
+            models the current failure named (never a name from the page)."""
+            names = [m["name"] for m in (launch["fail"] or {}).get("models", [])]
+            return bool(names) and puller.start(names)
+
+        def cancel_pull(self):
+            puller.cancel()
+
+        def retry(self):
+            retry.set()
+
+        def open_link(self, key):
+            from io_assistant.service.bootstrap import LINKS
+            url_ = LINKS.get(key)
+            if not url_:
+                return False
+            try:
+                import webbrowser
+                return bool(webbrowser.open(url_))
+            except Exception:
+                return False
+
+    launch = {"fail": None}
+    retry = threading.Event()
+
+    def _js(call: str) -> None:
+        try:
+            window.evaluate_js(call)
+        except Exception:
+            pass
+
+    def _show_fail(payload):
+        launch["fail"] = payload
+        _js(f"window.ioFail && window.ioFail({json.dumps(payload)})")
+
+    def _pull_finished(st):
+        if st.get("state") == "done":
+            retry.set()          # model is in: carry on starting, no second click
+
+    from io_assistant.service.modelpull import ModelPuller
+    puller = ModelPuller(
+        ollama_url,
+        on_update=lambda st: _js(f"window.ioPull && window.ioPull({json.dumps(st)})"),
+        on_finish=_pull_finished)
+
     geo = _load_geometry()
     kw = dict(
         width=geo.get("width", 1180), height=geo.get("height", 760),
@@ -411,14 +554,10 @@ def open_window(url: str, *, title: str = "IO", fullscreen: bool = True,
                 window.evaluate_js(f"window.ioStep && window.ioStep({json.dumps(name)}, {json.dumps(state)})")
             except Exception:
                 pass
-        try:
-            boot(report)
-        except Exception as e:  # noqa: BLE001 — shown to the user, window stays
-            msg = getattr(e, "message", None) or str(e) or e.__class__.__name__
-            try:
-                window.evaluate_js(f"window.ioFail && window.ioFail({json.dumps(msg)})")
-            except Exception:
-                print(msg)
+        if not boot_until_ready(boot, report, show_fail=_show_fail, retry=retry,
+                                is_open=lambda: _WINDOW is not None,
+                                on_retry=lambda: (launch.update(fail=None),
+                                                  _js("window.ioRetrying && window.ioRetrying()"))):
             return
         window.load_url(url)
 

@@ -11,13 +11,18 @@ import datetime as dt
 import time
 from dataclasses import dataclass, field
 
+import os
+from pathlib import Path
+
 from io_assistant.backend.interface import BackendParseError
+from io_assistant.mail import attachments as att
 from io_assistant.mail.client import Draft, MailMeta, MailQuery
 from io_assistant.mail.intent import MailIntent
 from io_assistant.mail.recipients import addresses_in, check
 
 APPROVAL_TTL_S = 15 * 60
 LIST_MAX, SUMMARY_MAX, CHANGE_MAX = 8, 8, 25
+ATT_MAILS, ATT_FILES, SEND_FILES = 10, 20, 5
 
 UNAVAILABLE = {
     "not_set_up": ("Gmail isn't set up yet: IO needs your Google OAuth client in "
@@ -43,6 +48,24 @@ class MailReply:
     message: str
     kind: str = "answer"                       # answer | gate | error
     pending: PendingMail | None = None
+    cards: list[dict] = field(default_factory=list)   # MailFilesCard fields
+
+
+class _DefaultFiles:
+    """Used until the orchestrator wires real folder/file resolvers (gate-checked)."""
+    default_dir = Path(os.path.expanduser(att.DEFAULT_DIR))
+
+    def folder(self, phrase):
+        return None, f"I couldn't find a folder called {phrase}."
+
+    def file(self, phrase):
+        return None, f"I couldn't find a file called {phrase}."
+
+
+def _short(p) -> str:
+    s = str(p)
+    home = os.path.expanduser("~")
+    return "~" + s[len(home):] if s == home or s.startswith(home + os.sep) else s
 
 
 def _n(k: int, word: str = "email") -> str:
@@ -73,7 +96,11 @@ def _quote(body: str) -> str:
 
 
 def _gate_text(d: Draft, what: str) -> str:
-    return (f"{what}\n\n**To:** {', '.join(d.to)}\n**Subject:** {d.subject}\n\n"
+    files = ""
+    if d.attachments:
+        files = ("\n**Attachments:** " + ", ".join(f"{a.name} ({att.human_size(a.size)})"
+                                                  for a in d.attachments) + "\n")
+    return (f"{what}\n\n**To:** {', '.join(d.to)}\n**Subject:** {d.subject}\n{files}\n"
             f"{_quote(d.body)}\n\nAllow to send it, or Don't allow to drop it.")
 
 
@@ -89,6 +116,7 @@ class MailTurn:
         self._conn = connector
         self._backend = backend
         self.last_ids: list[str] = []              # the mail IO listed last (memory only)
+        self.files = _DefaultFiles()               # folder/file resolvers; the orchestrator swaps in gated ones
 
     def handle(self, i: MailIntent, text: str) -> MailReply:
         from io_assistant.widgets.gmail import MailUnavailable
@@ -209,8 +237,133 @@ class MailTurn:
         problem = check(d.to, allowed)
         if problem:
             return MailReply(problem, "error")
+        cards = []
+        if d.attachments:
+            cards = [dict(type="mail_files", mode="outgoing", subject=d.subject, items=[
+                dict(name=a.name, size=a.size, mime=a.mime) for a in d.attachments])]
         return MailReply(_gate_text(d, what), "gate",
-                         PendingMail("send", draft=d, digest=d.digest()))
+                         PendingMail("send", draft=d, digest=d.digest()), cards)
+
+    # --- attachments ---------------------------------------------------------------
+    def _matching(self, c, i):
+        """[(mail, [real attachments])] newest first, filtered by file type."""
+        exts = [e for e in (i.ext or "").lower().split(",") if e]
+        q = self._query(i, has_attachment=True, ext=exts[0] if len(exts) == 1 else None)
+        out = []
+        for m in c.search(q, ATT_MAILS):
+            infos = [a for a in att.real(c.attachments(m.id))
+                     if not exts or a.filename.lower().rsplit(".", 1)[-1] in exts]
+            if infos:
+                out.append((m, infos))
+        return out
+
+    @staticmethod
+    def _item(a, **extra) -> dict:
+        base = dict(name=a.filename, size=a.size, mime=a.mime, risky=att.risk(a.filename),
+                    message_id=a.message_id, attachment_id=a.attachment_id,
+                    saved_path=None, note=None)
+        return {**base, **extra}
+
+    def _attachments(self, c, i, text):
+        found = self._matching(c, i)
+        if not found:
+            return MailReply(f"No emails{_scope(i)} have attachments.")
+        self.last_ids = [m.id for m, _ in found]
+        items = [self._item(a) for _, infos in found for a in infos]
+        n = len(items)
+        lines = "\n".join(f"- **{m.subject}**, {m.who}: " + ", ".join(
+            f"{a.filename} ({att.human_size(a.size)})" for a in infos) for m, infos in found)
+        return MailReply(f"{_n(n, 'attachment')}{_scope(i)}. Use the download buttons, or say "
+                         f"\"download the attachments from …\".\n\n{lines}",
+                         cards=[dict(type="mail_files", mode="available", items=items)])
+
+    def download_one(self, c, message_id: str, attachment_id: str, dest=None) -> att.Saved:
+        """One attachment into `dest` (default ~/Downloads/IO/mail). Also what the
+        card's download button and other features (Drive) call."""
+        return att.fetch_attachment(c, message_id, attachment_id, dest or self.files.default_dir)
+
+    def _download(self, c, i, text):
+        dest = self.files.default_dir
+        if i.dest:
+            dest, problem = self.files.folder(i.dest)
+            if dest is None:
+                return MailReply(problem)
+        found = self._matching(c, i)
+        if not found:
+            return MailReply(f"No emails{_scope(i)} have attachments"
+                             f"{' of that type' if i.ext else ''}. No attachments to download.")
+        if not i.all:
+            found = found[:1]
+        picked = [(m, a) for m, infos in found for a in infos][:ATT_FILES]
+        self.last_ids = [m.id for m, _ in found]
+        items, lines, warns, saved = [], [], [], 0
+        for m, a in picked:
+            try:
+                s = att.fetch_attachment(c, m.id, a.attachment_id, dest, filename=a.filename)
+            except (att.TooLarge, att.AttachmentError) as e:
+                items.append(self._item(a, note=str(e)))
+                lines.append(f"- {a.filename}: {e}")
+                continue
+            saved += 1
+            note = f"already had {a.filename}, saved as {s.path.name}" if s.renamed else None
+            items.append(self._item(a, saved_path=str(s.path), note=note, size=s.size))
+            lines.append(f"- {s.path.name} ({att.human_size(s.size)})"
+                         + (f", {note}" if note else ""))
+            if s.risky:
+                warns.append(f"⚠ {s.path.name}: {s.risky}")
+            if s.large:
+                warns.append(f"⚠ {s.path.name} is large ({att.human_size(s.size)}).")
+        if len({m.id for m, _ in picked}) == 1:
+            m0 = picked[0][0]
+            origin = f" from {m0.who}'s email \"{m0.subject}\""
+        else:
+            origin = f" from {len({m.id for m, _ in picked})} emails"
+        head = (f"Saved {_n(saved, 'file')}{origin} to {_short(dest)}." if saved
+                else f"I couldn't save anything{origin}.")
+        tail = "\n\nI haven't opened them." if saved else ""
+        extra = "\n\n" + "\n".join(warns) if warns else ""
+        return MailReply(head + "\n\n" + "\n".join(lines) + extra + tail,
+                         cards=[dict(type="mail_files", mode="saved", items=items, folder=str(dest))])
+
+    def _send_file(self, c, i, text):
+        addr, allowed, problem = self._recipient(c, i, text)
+        if problem:
+            return MailReply(problem)
+        paths = []
+        for phrase in i.files[:SEND_FILES]:
+            p, problem = self.files.file(phrase)
+            if p is None:
+                return MailReply(problem)
+            p = Path(p)
+            try:
+                if not p.is_file() or not os.access(p, os.R_OK):
+                    return MailReply(f"I can't read {p.name}.", "error")
+                if p.stat().st_size > att.MAX_SEND_TOTAL:
+                    return MailReply(att.check_total([att.OutFile(str(p), p.name, "", p.stat().st_size, "")]),
+                                     "error")
+            except OSError as e:
+                return MailReply(f"I can't read {p.name}: {e.strerror or e}.", "error")
+            paths.append(p)
+        if not paths:
+            return MailReply("Which file should I attach?")
+        files = [att.OutFile.from_path(p) for p in paths]
+        too_big = att.check_total(files)
+        if too_big:
+            return MailReply(too_big, "error")
+        if i.instruction:
+            out = self._backend.compose_mail(i.instruction, to_name=i.to or addr, reply_to=None)
+            subject, body = out["subject"] or self._file_subject(files), out["body"]
+        else:
+            first = (i.to or "").split()[0] if i.to and "@" not in i.to else ""
+            names = ", ".join(f.name for f in files)
+            subject = self._file_subject(files)
+            body = f"Hi{' ' + first if first else ''},\n\nI've attached {names}.\n"
+        d = Draft(to=(addr,), subject=subject, body=body, attachments=tuple(files))
+        return self._gate_send(d, allowed, f"Send this email to {i.to or addr}?")
+
+    @staticmethod
+    def _file_subject(files) -> str:
+        return files[0].name if len(files) == 1 else f"{len(files)} files"
 
     # --- inbox changes -----------------------------------------------------------
     def _change(self, c, i, kind):
@@ -254,7 +407,10 @@ class MailTurn:
             return MailReply(UNAVAILABLE.get(e.reason, UNAVAILABLE["not_connected"]), "error")
         try:
             if p.kind == "send":
-                c.send(p.draft)
+                try:
+                    c.send(p.draft)
+                except att.AttachmentError as e:
+                    return MailReply(str(e), "error")
                 return MailReply(f"Sent to {', '.join(p.draft.to)}: \"{p.draft.subject}\".")
             if p.kind == "archive":
                 c.modify(p.ids, remove=["INBOX"])

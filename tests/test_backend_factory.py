@@ -1,34 +1,24 @@
+import importlib.util
+
 from io_assistant.backend.factory import build_backend
 from io_assistant.backend.local import LocalBackend
-from io_assistant.backend.hybrid import HybridBackend
 
 
 def test_local(config):
     assert isinstance(build_backend(config), LocalBackend)
 
 
-def test_hybrid(config):
-    config.backend.provider = "hybrid"
-    b = build_backend(config)
-    assert isinstance(b, HybridBackend)
+def test_no_cloud_backend_ships():
+    """IO only runs local models: the Anthropic and hybrid backends are gone,
+    and the anthropic SDK is not a dependency."""
+    for mod in ("io_assistant.backend.anthropic_backend", "io_assistant.backend.hybrid"):
+        assert importlib.util.find_spec(mod) is None, mod
+    from io_assistant.agent import wire
+    assert not any("anthropic" in n for n in dir(wire))
 
 
-def test_hybrid_routes_split(config):
-    class L:
-        def route(self, u, *, context=None): return "store"
-        def extract(self, *a, **k): return "LOCAL"
-        def plan(self, *a, **k): ...
-        def phrase(self, *a, **k): ...
-        def acknowledge(self, *a, **k): ...
-
-    class C:
-        def route(self, u, *, context=None): return "query"
-        def extract(self, *a, **k): return "CLOUD"
-        def plan(self, *a, **k): ...
-        def phrase(self, *a, **k): ...
-        def acknowledge(self, *a, **k): ...
-
-    from io_assistant.backend.hybrid import HybridBackend
-    h = HybridBackend(L(), C())
-    assert h.route("x") == "store"
-    assert h.extract("x", None) == "CLOUD"
+def test_anthropic_sdk_is_not_a_dependency():
+    import tomllib
+    from pathlib import Path
+    deps = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
+    assert not any(d.startswith("anthropic") for d in deps["project"]["dependencies"])

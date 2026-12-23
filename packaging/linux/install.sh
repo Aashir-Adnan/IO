@@ -280,13 +280,14 @@ What setup downloads (each step asks or tells you first):
   Local AI model           2.5 GB   ollama.com ($MODEL, asks first)
   Memory-search model     ~520 MB   huggingface.co (asks first)
   Voice (Kokoro)          ~327 MB   huggingface.co (asks first)
+  "Hey IO" speech check    ~78 MB   huggingface.co (asks first)
 
 Total: about 4.8 GB of downloads, ~7.5 GB on disk."
 
 GPU_TXT=${GPU:-"none found (IO runs on the CPU; replies are slower)"}
 WARN=""
 (( MEM < 8 )) && WARN+="
-!! Under 8 GB RAM: the local model will struggle. Consider the Anthropic backend."
+!! Under 8 GB RAM: the local model will struggle (replies will be slow)."
 (( DISK < 10 )) && WARN+="
 !! Under 10 GB free in your home folder; setup needs about 7 GB."
 show "Your computer" "Memory: ${MEM} GB  (8 GB minimum, 16 GB recommended)
@@ -393,7 +394,7 @@ Install it now? This runs:
       curl -fsSL https://ollama.com/install.sh -o "$tmp" && sh "$tmp"; rm -f "$tmp"
     fi
   else
-    warn "Ollama skipped. Install it later (https://ollama.com/download) or pick the Anthropic backend in IO's Account panel."
+    warn "Ollama skipped. Install it later (https://ollama.com/download): IO needs it to answer."
   fi
 fi
 if command -v ollama >/dev/null; then
@@ -428,6 +429,13 @@ if ask "Voice" "Download IO's speaking voice now? (Kokoro, ~327 MB, huggingface.
 Otherwise IO answers in text until you press Download voice in Settings -> Voice." y; then
   ( cd "$PREFIX" && "$PREFIX/.venv/bin/io" doctor --fetch-voice >/dev/null 2>&1 )
   [[ -f "$IO_DATA/kokoro/model.onnx" ]] && ok "voice ready" || warn "voice download failed; Settings -> Voice has a Download button"
+fi
+
+if ask "Hey IO" "Download the small speech check for the \"Hey IO\" wake word now? (~78 MB, huggingface.co)
+Hey IO listens only while IO is open, entirely on this computer, and can be turned off any time.
+Otherwise IO offers the download the first time it opens." y; then
+  ( cd "$PREFIX" && "$PREFIX/.venv/bin/io" doctor --fetch-wake >/dev/null 2>&1 )
+  [[ -f "$IO_DATA/models/wake/faster-whisper-tiny.en/model.bin" ]] && ok "Hey IO ready" || warn "download failed; IO offers it again when it opens"
 fi
 
 step "Done"

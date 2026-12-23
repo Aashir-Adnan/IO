@@ -15,8 +15,7 @@ class ModelCallPreempted(Exception):
 
 class BackendParseError(Exception):
     """Raised by any backend when the model's extract output can't be parsed
-    into an ExtractionResult. Single shared class; re-exported by local.py and
-    anthropic_backend.py."""
+    into an ExtractionResult. Single shared class; re-exported by local.py."""
 
 
 def render_context(context: str | None) -> str:
@@ -76,6 +75,16 @@ class Backend(Protocol):
         """One natural sentence confirming what persist_store just wrote.
         `facts` is a plain-text list built from the written rows — the model
         only restates it, never adds or decides."""
+        ...
+
+    def summarize_chat(self, gist: str, turns: str) -> str:
+        """Background polish (idle only): the previous one-paragraph gist of a
+        chat plus the turns folded since -> an updated gist (<= ~300 chars)."""
+        ...
+
+    def explain(self, question: str, *, context: str | None = None) -> str:
+        """How-to / general-knowledge answer in IO's voice. One call, no
+        tools; the user runs any command themselves."""
         ...
 
     def summarize_file(self, title: str, head_text: str, *,

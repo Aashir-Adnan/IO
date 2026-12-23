@@ -22,7 +22,11 @@ def _no_real_embedder(monkeypatch, stub_embedder):
 
 
 @pytest.fixture
-def files_config(config, tmp_path):
+def files_config(config, tmp_path, monkeypatch):
+    # folder names are also looked up under $HOME: keep that off the real one
+    home = tmp_path / "_home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
     config.files = FilesConfig(enabled=True, allowlist_roots=[str(tmp_path)])
     return config
 

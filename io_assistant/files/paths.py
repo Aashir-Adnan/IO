@@ -76,9 +76,10 @@ class AccessGate:
         except AccessDenied:
             return False
 
-    def assert_allowed(self, path: Path, *, registered_keys: set[str]) -> None:
+    def assert_allowed(self, path: Path, *, registered_keys: set[str],
+                       check_excludes: bool = True) -> None:
         p = path if path.is_absolute() else path.resolve(strict=False)
-        if self.is_excluded(p):
+        if check_excludes and self.is_excluded(p):
             raise AccessDenied(str(p), "matches an exclude pattern")
         if self._is_symlink_escape(p):
             raise AccessDenied(str(p), "symlink (follow_symlinks is off)")

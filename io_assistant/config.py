@@ -1,10 +1,13 @@
 from __future__ import annotations
+import logging
 import os
 import tomllib
 from os.path import expanduser
 from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, ValidationError, field_validator
+
+_log = logging.getLogger(__name__)
 
 class ConfigError(Exception):
     pass
@@ -15,12 +18,13 @@ PROFILE_DEFAULTS = {
 }
 
 class BackendConfig(BaseModel):
-    provider: Literal["local", "anthropic", "hybrid"]
+    # IO only runs local models (Ollama, plus the in-process embedder). The
+    # old `provider` / `anthropic_model` keys were removed 2026-12-22; see
+    # _drop_legacy_backend_keys.
     profile: Literal["light", "quality"]
-    anthropic_model: str
-    # "auto": one combined route+extract+plan call on anthropic/hybrid (and
-    # local "quality"), the tuned two-step on local "light". "combined" /
-    # "split" force it. Parse failure always falls back to split.
+    # "auto": one combined route+extract+plan call on local "quality", the
+    # tuned two-step on local "light". "combined" / "split" force it. Parse
+    # failure always falls back to split.
     decide: Literal["auto", "combined", "split"] = "auto"
     ollama_url: str
     ollama_keep_alive: str
@@ -63,6 +67,9 @@ class VoiceConfig(BaseModel):
     volume: float = 1.0
     kokoro_voice: str = "af_heart"
     kokoro_dir: str = "~/.local/share/io/kokoro"
+    # Voice input stops by itself after this many seconds of quiet once you have
+    # spoken (the text waits in the ask box for you to send). 0 = never.
+    silence_stop_s: float = 2.5
 
     @field_validator("kokoro_voice", mode="before")
     @classmethod
@@ -169,6 +176,20 @@ class FacesConfig(BaseModel):
     threads: int = 0                   # 0 = (physical cores - 2), at least 1
 
 
+class WakeConfig(BaseModel):
+    """The "Hey IO" wake word: a small local detector that listens only while IO
+    is running (see .claude/knowledge/wake-word.md, rules/local-first.md case 14).
+    The on/off switch the user flips lives in ui.json; ``enabled`` here is the
+    install-wide master (False = never opens the microphone)."""
+    enabled: bool = True
+    threshold: float = 0.5             # loose trigger; the confirm step does the rest
+    confirm: bool = True               # Whisper tiny.en checks the last ~2 s on a trigger
+    models_dir: str = "~/.local/share/io/models/wake"
+    silence_ms: int = 2500             # a wake command auto-sends after this much quiet
+    idle_unload_s: int = 300           # free the confirm model after this long unused
+    threads: int = 2                   # cpu threads for the confirm model (bursts only)
+
+
 class WebConfig(BaseModel):
     # Opt-in web-backed answers. Default engine is a self-hosted SearXNG in
     # IO's own Docker stack (localhost). A cloud provider is a deliberate
@@ -207,6 +228,16 @@ class SyncConfig(BaseModel):
     interval_s: float = 60.0
 
 
+class DriveConfig(BaseModel):
+    # Google Drive FILE access (fetch / upload the user's own files). Always opt-in
+    # at runtime: nothing is contacted until "Connect Drive files" in Settings.
+    # Uses the same user-supplied OAuth client as [sync]. See local-first.md case 14.
+    download_dir: str = "~/Downloads/IO"   # where "get X from my Drive" saves by default
+    upload_folder: str = "IO uploads"      # the Drive folder IO puts uploads in
+    max_download_mb: int = 2048
+    max_upload_mb: int = 2048
+
+
 class AgentConfig(BaseModel):
     # The multi-step tool loop (system access). Opt-in. Reach is the same
     # AccessGate as [files]; see the 2026-12-12 system-access spec.
@@ -219,6 +250,10 @@ class AgentConfig(BaseModel):
     max_matches: int = 100       # grep/glob result cap
     writes: bool = True          # offer write tools (each folder still needs a per-run grant)
     undo_keep_days: int = 7      # pre-images for undo are pruned after this
+    copy_max_files: int = 5000   # files one copy call transfers; the rest continues with resume
+    copy_max_bytes: int = 4_000_000_000   # largest tree one copy call will start
+    edit_max_bytes: int = 64_000_000      # largest text file edit_file will load
+    read_max_bytes: int = 1_000_000_000   # largest file read_file will stream by range
 
 
 class ImporterConfig(BaseModel):
@@ -227,6 +262,17 @@ class ImporterConfig(BaseModel):
     # A bigger model (e.g. "qwen3:8b") labels names better; it runs only while
     # an import does, in the background, and is unloaded 30 s after.
     model: str = ""
+
+
+class ContextConfig(BaseModel):
+    # Per-chat managed context: a running summary of older turns + the recent
+    # turns (conversation/). The summary itself is deterministic and free; the
+    # optional model-written "gist" is a polish that runs in the background,
+    # only when IO is idle, and yields to the next chat turn at once.
+    polish: bool = True
+    polish_every: int = 6          # folded turns before a new gist is worth writing
+    polish_idle_s: float = 20.0    # quiet time (no chat turn) before a polish may start
+    pending_ttl_s: int = 600       # how long IO waits for the answer to its question
 
 
 class CodingConfig(BaseModel):
@@ -264,10 +310,13 @@ class Config(BaseModel):
     web: WebConfig = WebConfig()
     updates: UpdatesConfig = UpdatesConfig()
     sync: SyncConfig = SyncConfig()
+    drive: DriveConfig = DriveConfig()
     agent: AgentConfig = AgentConfig()
     importer: ImporterConfig = ImporterConfig()
     coding: CodingConfig = CodingConfig()
     faces: FacesConfig = FacesConfig()
+    wake: WakeConfig = WakeConfig()
+    context: ContextConfig = ContextConfig()
 
     @property
     def owner_name(self) -> str:
@@ -315,6 +364,26 @@ def _read_toml(p: Path) -> dict:
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"invalid TOML in {p}: {e}") from e
 
+def _drop_legacy_backend_keys(backend: dict) -> None:
+    """The Anthropic/hybrid backends are gone (2026-12-22): IO never sends
+    your data to a third-party model API. A cloud provider in an old config
+    fails validation rather than silently changing which model answers;
+    `provider = "local"` and `anthropic_model` are no-ops, dropped with a
+    warning."""
+    provider = backend.pop("provider", None)
+    if provider is not None and provider != "local":
+        raise ConfigError(
+            f'backend.provider = "{provider}" is no longer supported: IO only runs '
+            f'local models. Remove the backend.provider line from config.toml '
+            f'(and config.local.toml).')
+    ignored = [f"backend.{k}" for k, v in (("provider", provider),
+                                           ("anthropic_model", backend.pop("anthropic_model", None)))
+               if v is not None]
+    if ignored:
+        _log.warning("config: ignoring removed key(s) %s (IO only runs local models)",
+                     ", ".join(ignored))
+
+
 def load_config(path: str | Path | None = None) -> Config:
     p = config_source(path)
     if not p.exists():
@@ -330,8 +399,11 @@ def load_config(path: str | Path | None = None) -> Config:
     if env_db := os.environ.get("IO_DATABASE_URL"):
         raw["database_url"] = env_db
 
-    # profile defaults override the file's instruct_model
     backend = raw.get("backend", {})
+    if isinstance(backend, dict):
+        _drop_legacy_backend_keys(backend)
+
+    # profile defaults override the file's instruct_model
     profile = backend.get("profile")
     if profile in PROFILE_DEFAULTS:
         backend["instruct_model"] = PROFILE_DEFAULTS[profile]["instruct_model"]

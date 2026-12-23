@@ -106,17 +106,10 @@ def test_local_first_no_foreign_sockets(config, monkeypatch):
     assert foreign == [], f"foreign sockets opened: {foreign}"
 
 
-def test_local_provider_structurally_cannot_be_anthropic(config, monkeypatch):
-    """Documents the structural half: only provider='anthropic' can ever
-    produce an AnthropicBackend — local mode cannot reach the API."""
-    from io_assistant.backend.anthropic_backend import AnthropicBackend
+def test_backend_is_structurally_local(config):
+    """Documents the structural half: the only backend IO can build is the
+    local one, so no configuration can reach a cloud model API."""
     from io_assistant.backend.factory import build_backend
     from io_assistant.backend.local import LocalBackend
 
     assert isinstance(build_backend(config), LocalBackend)
-
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-used")
-    remote = config.model_copy(
-        update={"backend": config.backend.model_copy(update={"provider": "anthropic"})}
-    )
-    assert isinstance(build_backend(remote), AnthropicBackend)  # no call made

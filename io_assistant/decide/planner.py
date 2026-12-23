@@ -9,8 +9,8 @@ Two modes:
   to split, so a bad model response can never break a turn.
 
 `[backend].decide` picks: "split" / "combined" force it; "auto" (default) uses
-combined on anthropic / hybrid backends and on local "quality", split on local
-"light" (small models are brittle with the big combined prompt).
+combined on the "quality" profile and split on "light" (small models are
+brittle with the big combined prompt).
 
 See docs/superpowers/specs/2026-09-09-unified-decide-pipeline-design.md.
 """
@@ -42,9 +42,7 @@ class DecidePlanner:
         if setting in ("split", "combined"):
             return setting
         # auto
-        if config.backend.provider in ("anthropic", "hybrid"):
-            return "combined"
-        if config.backend.provider == "local" and config.backend.profile == "quality":
+        if config.backend.profile == "quality":
             return "combined"
         return "split"
 

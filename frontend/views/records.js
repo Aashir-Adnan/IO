@@ -23,18 +23,14 @@ export function mount(root, ctx) {
   root.innerHTML = `
     <section class="records">
       <div class="records-head">
-        <button class="records-back" aria-label="Back to chat">${icon("chatDots", { size: 18 })}</button>
         <h1>Memory</h1>
         <span class="records-count lbl"></span>
-        <button class="records-galaxy" title="See it as a galaxy">${icon("planet", { size: 15 })}<span>Galaxy</span></button>
         <div class="records-filters"></div>
         <div class="records-collections"></div>
       </div>
       <div class="records-list"></div>
     </section>`;
 
-  root.querySelector(".records-back").onclick = () => ctx.goto("conversation");
-  root.querySelector(".records-galaxy").onclick = () => ctx.goto("galaxy");
   const listEl = root.querySelector(".records-list");
   const filtersEl = root.querySelector(".records-filters");
   const collectionsEl = root.querySelector(".records-collections");
@@ -48,7 +44,8 @@ export function mount(root, ctx) {
   function render() {
     const rows = all.filter((r) =>
       (!domain || (r.domain || "—") === domain) && (!kind || r.kind === kind));
-    countEl.textContent = `${rows.length} of ${all.length}`;
+    countEl.textContent = rows.length === all.length ? String(all.length) : `${rows.length}/${all.length}`;
+    countEl.title = `${rows.length} of ${all.length} shown`;
 
     const domains = [...new Set(all.map((r) => r.domain || "—"))].sort();
     filtersEl.innerHTML =
@@ -69,9 +66,21 @@ export function mount(root, ctx) {
       listEl.innerHTML = `<div class="records-empty">Nothing stored${domain ? " in this domain" : " yet"}.</div>`;
       return;
     }
+    // First screenful now, the rest in idle-time batches: mounting 300 rows in
+    // one task stalled the view change by >100 ms.
     listEl.innerHTML = "";
-    for (const r of rows) listEl.appendChild(rowEl(r));
+    const mine = ++paintSeq;
+    let i = 0;
+    const batch = (n) => {
+      if (mine !== paintSeq) return;
+      const frag = document.createDocumentFragment();
+      for (const end = Math.min(rows.length, i + n); i < end; i++) frag.appendChild(rowEl(rows[i]));
+      listEl.appendChild(frag);
+      if (i < rows.length) (window.requestIdleCallback || setTimeout)(() => batch(50), { timeout: 200 });
+    };
+    batch(24);
   }
+  let paintSeq = 0;
 
   function rowEl(r) {
     const row = document.createElement("div");

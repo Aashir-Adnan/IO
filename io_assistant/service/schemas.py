@@ -54,6 +54,7 @@ class TurnResponse(BaseModel):
     cards: list[dict] = Field(default_factory=list)
     pending_token: str | None = None
     gate_kind: str | None = None       # "confirm_done" = yes/no "Did you finish X?"
+    ask_open: bool = False             # IO asked a question and the next message answers it (the voice flow listens again)
     conversation_id: int
     conversation_title: str | None = None
     message_id: int
@@ -151,6 +152,12 @@ class FileContentOut(BaseModel):
     text: str
 
 
+class MailAttachmentIn(BaseModel):
+    message_id: str = Field(max_length=128)
+    attachment_id: str = Field(default="", max_length=2048)
+    name: str = Field(default="", max_length=255)    # for tiny parts that have no attachment id
+
+
 class FileOpenIn(BaseModel):
     path: str | None = None
     phrase: str | None = None
@@ -172,3 +179,12 @@ class CaptionOut(BaseModel):
     gated: bool = False
     reasons: list[str] = Field(default_factory=list)
     pending_token: str | None = None
+
+
+class WakeIn(BaseModel):
+    enabled: bool
+class PhoneCompleteIn(BaseModel):
+    """POST /phone/complete: one prompt the paired phone rendered."""
+    system: str = Field(max_length=50_000)
+    user: str = Field(max_length=200_000)
+    json_: bool = Field(False, alias="json")

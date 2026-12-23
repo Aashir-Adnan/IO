@@ -80,3 +80,20 @@ def test_forget(client_files):
     client_files.post("/files", json={"path": str(client_files.tmp)})
     r = client_files.request("DELETE", "/files", json={"path": str(client_files.tmp)})
     assert r.status_code == 200 and r.json()["forgotten"] >= 2
+
+
+@requires_db
+def test_text_endpoint_opens_odd_files_by_content_and_refuses_binary(client_files):
+    d = client_files.tmp
+    (d / "Makefile").write_text("all:\n\techo hi\n")
+    (d / "notes.weird").write_bytes(b"\xef\xbb\xbfcaf\xc3\xa9 notes\r\n")
+    (d / "pic.txt").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 200)
+    client_files.post("/files", json={"path": str(d)})
+    r = client_files.get("/files/text", params={"path": str(d / "Makefile")})
+    assert r.status_code == 200 and "echo hi" in r.json()["text"]
+    r = client_files.get("/files/text", params={"path": str(d / "notes.weird")})
+    assert r.json()["text"] == "café notes\n"
+    assert client_files.get("/files/text", params={"path": str(d / "pic.txt")}).status_code == 415
+    (d / "big.txt").write_text("x" * 5000)
+    r = client_files.get("/files/text", params={"path": str(d / "big.txt"), "max_bytes": 1000})
+    assert r.json()["truncated"] is True

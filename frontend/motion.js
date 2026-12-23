@@ -17,10 +17,15 @@ export const ease = {
   in: "cubic-bezier(.3,0,.8,.15)",        // emphasized-accelerate: exits
 };
 
-const LAND = 200;        // text starts rising once Nexus has faded in
-const RISE = 460;        // rise duration
-const STEP = 30;         // list stagger
+// Durations mirror --dur-* in tokens.css (one scale for CSS and WAAPI).
+// A view change must feel instant: the old view is gone in ~150 ms and the new
+// one is moving after ~60 ms (it was ~490 ms to first movement, ~1.05 s to settle).
+export const DUR = { fast: 120, base: 200, slow: 320 };
+const LAND = 60;         // text starts rising once Nexus has begun to fade in
+const RISE = DUR.slow + 20;   // rise duration
+const STEP = 22;         // list stagger
 const CAP = 8;           // …capped, so long lists never drag
+const LEAVE = DUR.fast;
 
 export const reduced = () =>
   typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -73,21 +78,22 @@ export function stagger(els, frames, { step = STEP, cap = CAP, delay = 0, ...o }
   return Promise.all([...els].map((el, i) => anim(el, frames, { ...o, delay: d[i] })));
 }
 
-const riseFrames = [{ transform: "translateY(22px)", opacity: 0 }, { transform: "none", opacity: 1 }];
+const riseFrames = [{ transform: "translateY(16px)", opacity: 0 }, { transform: "none", opacity: 1 }];
 export const rise = (els, o = {}) => stagger(els, riseFrames, { duration: RISE, easing: ease.out, ...o });
 
-// Title cascade: letters rise with a weight fall (820 → the element's own).
+// Title cascade: letters rise and fade in. Transform + opacity only: animating
+// the variable-font weight changes glyph advance, i.e. forces a layout every
+// frame (measured: the Account panel dropped 8 frames in 60 because of it).
 // Text is restored afterwards so nothing else ever sees the spans.
 export function cascade(el, { delay = 0 } = {}) {
   if (!el || reduced() || el.children.length) return Promise.resolve();
   const text = el.textContent;
   if (!text.trim() || text.length > 80) return Promise.resolve();
-  const w = getComputedStyle(el).fontWeight || 400;
   el.innerHTML = letterSpans(text);
   const restore = () => { if (el.querySelector(".k-l")) el.textContent = text; };
   return stagger(el.children, [
-    { transform: "translateY(.55em)", opacity: 0, fontVariationSettings: '"wght" 820' },
-    { transform: "none", opacity: 1, fontVariationSettings: `"wght" ${w}` },
+    { transform: "translateY(.55em)", opacity: 0 },
+    { transform: "none", opacity: 1 },
   ], { duration: 480, easing: ease.out, step: 14, cap: 40, delay }).then(restore, restore);
 }
 
@@ -108,9 +114,9 @@ export function leaveView(view) {
   const parts = [...view.querySelectorAll(TIERS.join(", "))];
   const nexus = [...view.querySelectorAll(NEXUS)];
   return Promise.all([
-    stagger(parts.reverse(), [{ transform: "none", opacity: 1 }, { transform: "translateY(-14px)", opacity: 0 }],
-      { duration: 200, easing: ease.in, step: 15, cap: 6, fill: "forwards" }),
-    stagger(nexus, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "linear", step: 0, fill: "forwards" }),
+    stagger(parts.reverse(), [{ transform: "none", opacity: 1 }, { transform: "translateY(-8px)", opacity: 0 }],
+      { duration: LEAVE, easing: ease.in, step: 8, cap: 4, fill: "forwards" }),
+    stagger(nexus, [{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE, easing: "linear", step: 0, fill: "forwards" }),
   ]);
 }
 
@@ -119,12 +125,12 @@ export function enterView(view) {
   lateObserver?.disconnect();
   const nexus = view.querySelectorAll(NEXUS);
   stagger(nexus, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }],
-    { duration: 320, easing: ease.out, step: 0 });
+    { duration: DUR.slow, easing: ease.out, step: 0 });
   const seen = new Set();
   TIERS.forEach((sel, i) => {
     const els = [...view.querySelectorAll(sel)].filter((e) => !seen.has(e));
     els.forEach((e) => seen.add(e));
-    rise(els, { delay: LAND + i * 50, step: i === 3 ? STEP : 0 });
+    rise(els, { delay: LAND + i * 36, step: i === 3 ? STEP : 0 });
   });
   view.querySelectorAll(TITLES).forEach((t) => cascade(t, { delay: LAND + 60 }));
   // Lists that load after mount (widgets, history, records) rise as they

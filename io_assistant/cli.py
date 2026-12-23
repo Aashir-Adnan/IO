@@ -130,7 +130,8 @@ def run() -> None:
             report("service", "done")
 
         try:
-            open_window(url, fullscreen=fs, boot=boot)
+            open_window(url, fullscreen=fs, boot=boot,
+                        ollama_url=config.backend.ollama_url)
         finally:
             server = started.get("server")
             if server is not None:
@@ -143,9 +144,8 @@ def run() -> None:
 
                 def release_model():
                     # IO is closing: free the GPU/RAM now, not after keep_alive
-                    if config.backend.provider != "anthropic":
-                        from io_assistant.backend.local import LocalBackend
-                        LocalBackend(config).release()
+                    from io_assistant.backend.local import LocalBackend
+                    LocalBackend(config).release()
 
                 stop_concurrently([stop_service, release_model], timeout=3.5)
 
@@ -180,6 +180,9 @@ def doctor(
     fetch_voice: bool = typer.Option(
         False, "--fetch-voice",
         help="Download IO's speaking voice (Kokoro, ~330 MB) now."),
+    fetch_wake: bool = typer.Option(
+        False, "--fetch-wake",
+        help="Download the small speech check for the Hey IO wake word (~78 MB) now."),
 ) -> None:
     """Check the local stack (Postgres, pgvector, models, Whisper, the Kokoro voice)."""
     from io_assistant import doctor as d
@@ -189,6 +192,8 @@ def doctor(
         print(d.fetch_embedder(config))
     if fetch_voice:
         print(d.fetch_voice(config))
+    if fetch_wake:
+        print(d.fetch_wake(config))
     checks = d.run_checks(config)
     print(d.format_report(checks))
     raise typer.Exit(0 if all(c.ok for c in checks) else 1)
@@ -296,7 +301,7 @@ def agent(goal: list[str],
 
     def show(step):
         mark = "ok " if step.ok else "err"
-        if step.ok and step.name in {"write_file", "edit_file", "make_dir", "move", "delete"}:
+        if step.ok and step.name in {"write_file", "edit_file", "make_dir", "move", "copy", "delete"}:
             typer.echo(f"  [{mark}] {step.summary}")
             return
         arg = next(iter(step.args.values()), "") if step.args else ""
@@ -309,6 +314,11 @@ def agent(goal: list[str],
             res = loop.run(" ".join(goal))
             while res.status == "paused":
                 p = res.pending
+                if p.kind == "access":
+                    typer.echo(f"\n  IO needs access to {p.folder} ({p.detail})")
+                    ok = yes or typer.confirm("  Allow IO to work there for this task?", default=False)
+                    res = loop.resume(approve=ok)
+                    continue
                 typer.echo(f"\n  IO wants to change files in {p.folder}")
                 typer.echo(f"  first: {p.detail}")
                 ok = yes or typer.confirm("  Allow changes there for this task?", default=False)
@@ -404,9 +414,6 @@ def _files_ctx():
 def files_add(path: str, no_index: bool = typer.Option(False, "--no-index")):
     """Register a file or folder and index it."""
     config, engine, factory, gate, index, indexer, backend, embedder = _files_ctx()
-    if config.backend.provider != "local":
-        typer.echo("Note: file text will be sent to api.anthropic.com "
-                   "(backend.provider is not 'local').")
     from pathlib import Path
     try:
         with factory() as s:

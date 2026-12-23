@@ -1,38 +1,24 @@
 import 'package:flutter/material.dart';
-import '../../core/anthropic_client.dart';
-import '../../core/secure_store.dart';
-import 'api_key_screen.dart';
 
-/// First-run intro: what IO is, that it works with your desktop, pairing,
-/// the Anthropic key (only when there is none), and a few tips. Fixed copy.
-/// Settings → Replay intro shows it again (with a key, the key page is left out).
+/// First-run intro: what IO is, that it works with your desktop, pairing, and
+/// a few tips. Fixed copy. Settings → Replay intro shows it again.
 class IntroScreen extends StatefulWidget {
-  final bool needsKey;
-  final SecureStore store;
-  final AnthropicClient client;
   final VoidCallback onDone;
 
   /// Opens the QR PairScreen (the host builds it from its services); the
   /// Pair button is hidden when null.
   final VoidCallback? onPair;
-  const IntroScreen({
-    super.key, required this.needsKey, required this.store,
-    required this.client, required this.onDone, this.onPair,
-  });
+  const IntroScreen({super.key, required this.onDone, this.onPair});
 
   @override
   State<IntroScreen> createState() => _IntroScreenState();
 }
 
-enum _Page { what, desktop, pair, key, tips }
+enum _Page { what, desktop, pair, tips }
 
 class _IntroScreenState extends State<IntroScreen> {
   final _pager = PageController();
-  late final List<_Page> _pages = [
-    _Page.what, _Page.desktop, _Page.pair,
-    if (widget.needsKey) _Page.key,
-    _Page.tips,
-  ];
+  static const _pages = [_Page.what, _Page.desktop, _Page.pair, _Page.tips];
   int _i = 0;
 
   @override
@@ -52,11 +38,6 @@ class _IntroScreenState extends State<IntroScreen> {
 
   void _next() => _i == _pages.length - 1 ? widget.onDone() : _go(_i + 1);
 
-  // Skip jumps to the key when one is still needed; otherwise it finishes.
-  void _skip() {
-    final k = _pages.indexOf(_Page.key);
-    k >= 0 && _i < k ? _go(k) : widget.onDone();
-  }
 
   Widget _page(_Page p) {
     switch (p) {
@@ -70,9 +51,10 @@ class _IntroScreenState extends State<IntroScreen> {
       case _Page.desktop:
         return const _Text(
           title: 'Works with your desktop',
-          body: 'IO on your phone works with IO on your computer. Your desktop '
-              'looks things up on the web for the phone, and memory can sync '
-              'through your own Google Drive.',
+          body: 'IO on your phone works with IO on your computer. Your desktop\'s '
+              'local model understands what you say, so nothing goes to a cloud AI. '
+              'It also looks things up on the web for the phone, and memory can '
+              'sync through your own Google Drive.',
           icon: Icons.computer,
         );
       case _Page.pair:
@@ -86,16 +68,6 @@ class _IntroScreenState extends State<IntroScreen> {
             onPressed: widget.onPair,
             icon: const Icon(Icons.qr_code_scanner),
             label: const Text('Pair with desktop'),
-          ),
-        );
-      case _Page.key:
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: ApiKeyForm(
-            store: widget.store, client: widget.client,
-            note: 'IO on your phone uses your own Anthropic key. '
-                'It stays in this phone\'s secure keystore.',
-            onSaved: () => _go(_i + 1),
           ),
         );
       case _Page.tips:
@@ -113,15 +85,15 @@ class _IntroScreenState extends State<IntroScreen> {
           Expanded(
             child: PageView(
               controller: _pager,
-              physics: const NeverScrollableScrollPhysics(), // buttons only: the key gates the tips
+              physics: const NeverScrollableScrollPhysics(), // buttons only
               children: [for (final p in _pages) _page(p)],
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: Row(children: [
-              if (page != _Page.key && !last)
-                TextButton(key: const Key('intro-skip'), onPressed: _skip, child: const Text('Skip')),
+              if (!last)
+                TextButton(key: const Key('intro-skip'), onPressed: widget.onDone, child: const Text('Skip')),
               if (_i > 0)
                 TextButton(
                     key: const Key('intro-back'),
@@ -130,12 +102,11 @@ class _IntroScreenState extends State<IntroScreen> {
               const Spacer(),
               _Dots(count: _pages.length, index: _i),
               const Spacer(),
-              if (page != _Page.key)
-                FilledButton(
-                  key: const Key('intro-next'),
-                  onPressed: _next,
-                  child: Text(last ? 'Start' : page == _Page.pair ? 'Not now' : 'Next'),
-                ),
+              FilledButton(
+                key: const Key('intro-next'),
+                onPressed: _next,
+                child: Text(last ? 'Start' : page == _Page.pair ? 'Not now' : 'Next'),
+              ),
             ]),
           ),
         ]),
