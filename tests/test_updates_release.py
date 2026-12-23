@@ -194,3 +194,33 @@ def _swap(srv: _Server, files: dict[str, bytes]) -> None:
             orig(self)
 
     h.do_GET = do_GET
+
+
+# ── pre-release channel ─────────────────────────────────────────────────────
+
+STABLE = "https://github.com/o/r/releases/latest/download/latest.json"
+CHANNEL = "https://github.com/o/r/releases/download/prerelease-channel/latest.json"
+
+
+def test_manifest_url_stable_install_keeps_baked_url():
+    assert rel.manifest_url_for(_info(STABLE, "0.1.0")) == STABLE
+
+
+def test_manifest_url_prerelease_install_reads_the_channel():
+    assert rel.manifest_url_for(_info(STABLE, "0.1.0-rc4")) == CHANNEL
+
+
+def test_manifest_url_prerelease_with_other_host_is_untouched():
+    u = "http://127.0.0.1:1/latest.json"
+    assert rel.manifest_url_for(_info(u, "0.1.0-rc4")) == u
+
+
+def test_explicit_override_wins_over_the_channel():
+    assert rel.manifest_url_for(_info(STABLE, "0.1.0-rc4"), "http://x/y.json") == "http://x/y.json"
+
+
+def test_check_404_is_quiet_no_manifest_yet():
+    srv = _Server({})
+    with srv:
+        s = rel.check_release(_info(f"{srv.url}/nothing.json"))
+    assert s.error is None and not s.available and not s.latest

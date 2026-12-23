@@ -102,15 +102,39 @@ def _get(url: str, timeout: float):
     return r
 
 
+_STABLE_PATH = "/releases/latest/download/"
+_CHANNEL_PATH = "/releases/download/prerelease-channel/"
+
+
+def manifest_url_for(info: InstallInfo, override: str = "") -> str:
+    """Where to read the manifest. GitHub's `releases/latest` skips
+    pre-releases, so a pre-release install (version has a "-") reads the
+    `prerelease-channel` release instead, which CI refreshes on every tag."""
+    if override:
+        return override
+    url = info.manifest_url
+    if "-" in info.version:
+        return url.replace(_STABLE_PATH, _CHANNEL_PATH)
+    return url
+
+
 def check_release(info: InstallInfo, manifest_url: str = "",
                   timeout: float = 15.0) -> UpdateStatus:
-    """Never raises; failures land in `.error`."""
+    """Never raises; failures land in `.error`. A 404 means no manifest is
+    published yet (e.g. only pre-releases exist): not an error."""
+    import httpx
+
     s = UpdateStatus(kind="release", version=info.version, checked_at=time.time())
     try:
-        url = manifest_url or info.manifest_url
+        url = manifest_url_for(info, manifest_url)
         if not url:
             raise ReleaseError("no manifest URL")
-        m = _get(url, timeout).json()
+        try:
+            m = _get(url, timeout).json()
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return s
+            raise
         s.latest = str(m["version"])
         s.notes_url = str(m.get("notes_url", ""))
         if not is_newer(s.latest, info.version):
