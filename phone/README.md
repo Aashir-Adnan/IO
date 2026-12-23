@@ -112,6 +112,9 @@ installed one, so bump `+N` for every release you hand out, e.g.
 `1.0.0+1` → `1.0.1+2`. You can also override it for a single build:
 `flutter build apk --release --build-name 1.0.1 --build-number 2`.
 
+`tool/build_release.sh` refuses to build unless `+N` is higher than the `versionCode` pinned in
+`packaging/phone_apk.json`; the phone's in-app "Update available" (from the paired desktop) relies on it.
+
 ## Layout
 
 - `lib/core/`: Dart ports of the desktop modules (dates, resolver, extraction,
