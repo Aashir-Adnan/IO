@@ -15,6 +15,7 @@ from io_assistant.route.reminder import is_reminder_request
     "Take a photo", "Scan this QR code", "Print my boarding pass", "Set the TV to channel 4",
     "Check into my flight now", "Message the family group that dinner is at 7",
     "Text Sam that I'm running late", "whatsapp mum saying I landed at 3",
+    "Add a world clock for Mumbai", "show me a clock for Tokyo", "set up a time zone for Sydney",
 ])
 def test_cannot(t):
     c = cannot(t, reminder=is_reminder_request(t))

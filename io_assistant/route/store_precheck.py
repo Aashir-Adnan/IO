@@ -68,6 +68,12 @@ _SAVE_CUE = re.compile(
     r"(?!\s+(?:to|me|what|when|where|who|whom|why|how|if|whether|which)\b)"
     r"(?:\s+(?:that|this|the\s+fact\s+that))?\s*:?\s*\S"
     r"|^\W*(?:fyi|for\s+the\s+record|just\s+so\s+you\s+know|heads\s+up|note\s+to\s+self)\b[\s,:]*\S", re.I)
+# a polite ask to put something on a list: "any chance you could pop 'buy lightbulbs' onto my to-do?"
+_ADD_TO_LIST = re.compile(
+    r"^\W*(?:[^,?]{3,60},\s*)?(?:(?:hey|ok(?:ay)?|so|please|pls|io)[\s,]+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|"
+    r"any\s+chance\s+you\s+(?:could|can)\s+|(?:would|do)\s+you\s+mind\s+|please\s+|i'?d\s+like\s+you\s+to\s+)?"
+    r"(?:just\s+)?(?:add|put|pop|stick|throw|chuck|jot|write)(?:ing|ting|ping)?\s+.{1,60}?\s+(?:on|onto|to|in|into)\s+(?:my|the|our)\s+"
+    r"(?:[\w'-]+\s+){0,3}?(?:to-?do(?:\s+list)?|list|todo|todos|shopping|groceries|basket|notes|calendar|diary|planner)\b", re.I)
 # a first-person preference / habit / identity statement
 _ADV = (r"(?:really|do|don'?t|do\s+not|no\s+longer|never|always|usually|normally|generally|kind\s+of|sort\s+of|"
         r"quite|absolutely|totally|definitely|not|still|also|actually|mostly|only|now)\s+")
@@ -90,7 +96,7 @@ def is_store_statement(text: str) -> bool:
     t = (text or "").strip()
     if not t or len(t.split()) > 25:
         return False
-    if _SAVE_CUE.match(t) and not _FILESY.search(t):
+    if (_SAVE_CUE.match(t) or _ADD_TO_LIST.match(t)) and not _FILESY.search(t):
         return True
     if _QUESTION.search(t) or _FILESY.search(t):
         return False

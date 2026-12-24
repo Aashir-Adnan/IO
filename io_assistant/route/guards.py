@@ -198,6 +198,11 @@ _TABLE: list[tuple[str, re.Pattern, str, bool, bool]] = [
      re.compile(rf"{_P}(?:play\s+(?:me\s+)?(?:some|a|the|my|any)\s+.+|play\s+(?:music|jazz|rock|pop|something)\b"
                 r"|put\s+on\s+(?:some\s+)?\w+|(?:pause|stop|skip|resume)\s+(?:the\s+)?(?:music|song|track|podcast|video)\b)", re.I),
      "I can't play music or other media; I don't control any audio on your device.", False, True),
+    ("world_clock",
+     re.compile(rf"{_P}(?:add|set\s+up|show|create|put)\s+(?:me\s+)?(?:a|an|the|my)?\s*(?:world\s+clock|clock|time\s*zone|"
+                r"timezone)s?\s+(?:for|in|of|showing)\s+\S", re.I),
+     "I can't add clocks from chat. The Time zones widget on Home shows other cities: add it from "
+     "Home → Customise, then pick the city.", False, False),
 ]
 
 

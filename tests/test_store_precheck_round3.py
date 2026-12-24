@@ -15,6 +15,9 @@ from io_assistant.route.store_precheck import is_store_statement
     "could you remember that my locker code is 4471?", "FYI the bins go out on Thursday", "note: gate code 1234",
     "Opening hours of the farmers market: Saturday 8 to 1", "make a note that the boiler was serviced",
     "just so you know, Raf is vegan",
+    "Any chance you could pop 'buy lightbulbs' onto my to-do?", "can you add oat milk to the shopping list?",
+    "would you mind putting the dentist in my calendar", "I'm going to crush my goals, add 'run a marathon' to my list",
+    "stick bin bags on the list", "could you please add eggs to my grocery list",
 ])
 def test_stored(t):
     assert is_store_statement(t), t
@@ -25,7 +28,8 @@ def test_stored(t):
     "remember to call mum", "Remember what I said about Dan?", "what's my favourite film?",
     "I'm looking for my keys", "I've had a bad day, can you just listen", "How much is the rent?",
     "save the file to my documents folder", "https://example.com is down", "Hey: are you there?",
-    "I hate this", "I'd like to book a table",
+    "I hate this", "I'd like to book a table", "can you add up my groceries from this month?",
+    "can you put the file in my documents folder",
 ])
 def test_not_stored_by_precheck(t):
     assert not is_store_statement(t), t
