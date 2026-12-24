@@ -30,7 +30,9 @@ _STATUS_KINDS = {"task", "chore"}
 def _is_someday(rec) -> bool:
     """A bare task whose date phrasing says 'no rush' / 'someday' — keep it
     dateless instead of defaulting it to due-today."""
-    return is_someday_phrase(rec.when_phrase) or is_someday_phrase(rec.due_phrase)
+    # an event-triggered reminder ("next time I go grocery shopping") has no date
+    return (is_someday_phrase(rec.when_phrase) or is_someday_phrase(rec.due_phrase)
+            or bool((rec.attributes or {}).get("trigger")))
 
 
 _SPAN_PRECISIONS = {"week", "month", "year"}

@@ -828,8 +828,9 @@ class Orchestrator:
     def _planner_for(self, text, confirmed=False):
         """Deterministic first: a plain possession/date fact skips the router
         (route/store_precheck.py) and goes straight to the store plan."""
+        from io_assistant.route.reminder import is_reminder_request
         from io_assistant.route.store_precheck import is_store_statement
-        if not confirmed and is_store_statement(text):
+        if not confirmed and (is_store_statement(text) or is_reminder_request(text)):
             return self._planner.store_plan
         return self._planner.plan
 
@@ -984,6 +985,9 @@ class Orchestrator:
 
         # step.kind == "store"
         extraction = step.extraction
+        from io_assistant.route.reminder import is_reminder_request, shape_reminder
+        if is_reminder_request(text):       # a reminder is always a write
+            extraction = shape_reminder(session, extraction, text)
         if extraction is None:
             if reuse_utterance_id is not None:
                 utt = session.get(m.Utterance, reuse_utterance_id)

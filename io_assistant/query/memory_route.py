@@ -27,6 +27,8 @@ from dataclasses import dataclass
 
 from sqlalchemy import text as sql
 
+from io_assistant.route.reminder import is_reminder_request
+
 __all__ = [
     "KnownEntity", "MemoryRoute", "classify_memory_question",
     "find_known_entities", "match_entities",
@@ -175,7 +177,7 @@ def classify_memory_question(text: str, entities: list[KnownEntity]) -> MemoryRo
     t = _strip_lead(text)
     if not t or not _is_question(t) or len(t.split()) > 25:
         return None
-    if _NOT_MEMORY.search(t) or _COMPOUND.search(t) or _COMMAND.match(t) \
+    if is_reminder_request(t) or _NOT_MEMORY.search(t) or _COMPOUND.search(t) or _COMMAND.match(t) \
             or _WHATS_IN.match(t):
         return None
 
