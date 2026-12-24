@@ -18,6 +18,7 @@ from io_assistant.resolve.dates import (
     is_past_tense,
     is_someday_phrase,
     recover_phrase,
+    recover_recurrence,
     start_of_day,
     to_rrule,
 )
@@ -56,6 +57,22 @@ def _record_dates(rec, utterance: str, now: datetime, *, past: bool,
     when_p, due_p = rec.when_phrase, rec.due_phrase
     kind = normalize_kind(rec.kind)
     todo = kind in _STATUS_KINDS and rec.status not in _CLOSED
+    # a repeat the model left in a date slot ("each day") or dropped ("yearly on
+    # March 3rd") is a recurrence, not a date to ground
+    if not rec.recurrence_phrase and not is_past_tense(utterance):
+        slot = next((p for p in (rec.when_phrase, rec.due_phrase) if p and to_rrule(p)), None)
+        rec.recurrence_phrase = slot or (recover_recurrence(utterance) if todo else None)
+    # "on the last day of the month" is a date, not a repeat, when nothing says "every"
+    if rec.recurrence_phrase and not to_rrule(rec.recurrence_phrase):
+        g = ground(rec.recurrence_phrase, now)
+        if g.ok and g.value is not None and not (rec.when_phrase or rec.due_phrase):
+            rec.when_phrase, rec.recurrence_phrase = rec.recurrence_phrase, None
+    if rec.recurrence_phrase:
+        if to_rrule(rec.when_phrase):
+            rec.when_phrase = None
+        if to_rrule(rec.due_phrase):
+            rec.due_phrase = None
+    when_p, due_p = rec.when_phrase, rec.due_phrase
     if not _is_someday(rec):
         if when_p is None and due_p is None:
             if single and not rec.recurrence_phrase:

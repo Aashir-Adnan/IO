@@ -183,3 +183,10 @@ def test_past_fact_never_keeps_a_due_date():
     r2 = _check("I lent my camera to Sam last weekend",
                 _one("note", "lent camera to Sam", due_phrase="last weekend"))
     assert r2.due_phrase is None and r2.when_phrase == "last weekend"
+
+
+def test_foreign_remind_verbs_are_todo_cues():
+    from io_assistant.extract.validate import has_todo_cue
+    for u in ("Recuérdame comprar leche mañana", "Rappelle-moi d'appeler maman demain",
+              "mujhe kal doctor ko call karna hai yaad dilana"):
+        assert has_todo_cue(u), u

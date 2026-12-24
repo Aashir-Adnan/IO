@@ -25,6 +25,7 @@ __all__ = [
     "DateResult",
     "ground",
     "to_rrule",
+    "recover_recurrence",
     "start_of_day",
     "is_someday_phrase",
 ]
@@ -67,7 +68,9 @@ _WEEKDAYS = {
 # particular date".
 _SOMEDAY = re.compile(
     r"\b(some\s?day|eventually|some\s?point|no rush|no hurry|whenever|"
-    r"at some point|down the line|in the future)\b",
+    r"at some point|down the line|in the future|"
+    # event-triggered ("next time I go shopping", "when I get home"): no date
+    r"next time i\b|when i (?:get|am|'m|reach|arrive)\b(?! on\b))\b",
     re.IGNORECASE,
 )
 
@@ -315,7 +318,7 @@ def _extract_time(text: str) -> tuple[str, int, int] | None:
 
 _PERIOD_RE = re.compile(r"(last|this|next|past|coming) (week|month|year)")
 _WEEKEND_RE = re.compile(r"(?:(last|this|next|past|coming) )?weekend")
-_END_OF_RE = re.compile(r"(?:the )?end of (?:the |this )?(next )?(week|month|year)")
+_END_OF_RE = re.compile(r"(?:the )?(?:end|last day) of (?:the |this )?(next )?(week|month|year)")
 _WEEKDAY_RE = re.compile(r"(?:(last|this|next|coming|past) )?(" + _WEEKDAY_ALT + r")")
 _MONTH_ONLY_RE = re.compile(
     r"(?:(?:in|during|since|early|mid|late|the month of)[ -])?"
@@ -383,15 +386,39 @@ def _month_only(now: datetime, qual: str | None, month: int, year: str | None,
     return _span(start, end, "month")
 
 
+_NAMED_DAYS = {  # name: (month, day)
+    "new year's eve": (12, 31), "new years eve": (12, 31),
+    "new year's day": (1, 1), "new years day": (1, 1), "new year": (1, 1),
+    "christmas eve": (12, 24), "christmas day": (12, 25), "christmas": (12, 25),
+}
+_NAMED_DAY_RE = re.compile("(" + "|".join(sorted(_NAMED_DAYS, key=len, reverse=True)) + ")")
+
+
+def _named_day(now: datetime, name: str, past: bool) -> DateResult:
+    month, day = _NAMED_DAYS[name]
+    d = now.replace(month=month, day=day)
+    if _day(d).value.date() < now.date() and not past:
+        d = d.replace(year=d.year + 1)
+    elif past and _day(d).value.date() > now.date():
+        d = d.replace(year=d.year - 1)
+    return _day(d)
+
+
 def _ground_day(text: str, now: datetime, past: bool) -> DateResult | None:
     """A day/period with no clock time; None when nothing matched."""
     text = _strip_filler(text)
     if text in ("", "today", "this", "now"):
         return _day(now)
-    if text == "yesterday":
+    # a few everyday words from other languages (voice/typing in Spanish, French, Hindi/Urdu)
+    if text in ("yesterday", "ayer", "hier") or (text == "kal" and past):
         return _day(now - timedelta(days=1))
-    if text == "tomorrow":
+    if text in ("tomorrow", "mañana", "manana", "demain", "kal"):
         return _day(now + timedelta(days=1))
+    if text in ("hoy", "aujourd'hui", "aaj"):
+        return _day(now)
+    m = _NAMED_DAY_RE.fullmatch(text)
+    if m:
+        return _named_day(now, m.group(1), past)
     if text in ("day after tomorrow", "the day after tomorrow"):
         return _day(now + timedelta(days=2))
     if text in ("day before yesterday", "the day before yesterday"):
@@ -632,7 +659,9 @@ _TOKEN_RE = re.compile(
     r"|\b(?:today|tonight|tomorrow|yesterday)\b"
     r"|\b(?:last|this|next|past|coming)\s+(?:week|weekend|month|year|morning|afternoon|evening|night)\b"
     r"|\b(?:over\s+)?the\s+weekend\b"
-    r"|\bend\s+of\s+(?:the\s+|this\s+|next\s+)?(?:week|month|year)\b"
+    r"|\b(?:end|last\s+day)\s+of\s+(?:the\s+|this\s+|next\s+)?(?:week|month|year)\b"
+    r"|\b(?:mañana|manana|demain|kal|hoy|ayer|hier|aaj)\b"
+    r"|\bnew\s+year(?:'?s)?(?:\s+(?:eve|day))?\b|\bchristmas(?:\s+(?:eve|day))?\b"
     r"|\b(?:in\s+)?" + _QTY + r"\s+" + _UNIT_ALT + r"\s+(?:ago|from\s+now)\b"
     r"|\bin\s+" + _QTY + r"\s+" + _UNIT_ALT + r"\b"
     r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:" + _MON_FULL + r"|may|" + _MON_ABBR + r")\b(?:,?\s+\d{4})?"
@@ -723,15 +752,25 @@ def recover_phrase(utterance: str | None, phrase: str | None) -> str | None:
 
 
 def to_rrule(phrase: str | None) -> str | None:
+    """RFC-5545 rule for a repeat phrase, or None when it can't be read (the
+    gate then asks). A time of day in the phrase ("every weekday at 9", "every
+    Sunday evening") is dropped: the rule is the days only."""
     if phrase is None or not phrase.strip():
         return None
-
     text = _normalize(phrase)
+    had_time = False
+    for rx in (_TIME_RE, _PART_RE):
+        text, n = rx.subn(" ", text)
+        had_time = had_time or bool(n)
+    text = re.sub(r"\b(?:on|at|in the|of|the)\b", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
 
-    if text in ("every day", "daily", "each day"):
+    if text in ("every day", "daily", "each day", "everyday") or (had_time and text in ("every", "each", "daily")):
         return "FREQ=DAILY"
-    if text in ("every weekday", "weekdays", "every week day"):
+    if text in ("every weekday", "weekdays", "every week day", "each weekday"):
         return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+    if text in ("every weekend", "weekends", "each weekend"):
+        return "FREQ=WEEKLY;BYDAY=SA,SU"
     if text in ("every week", "weekly"):
         return "FREQ=WEEKLY"
     if text in ("every month", "monthly"):
@@ -739,12 +778,51 @@ def to_rrule(phrase: str | None) -> str | None:
     if text in ("every year", "yearly", "annually"):
         return "FREQ=YEARLY"
 
-    m = re.fullmatch(r"every ([a-z]+)", text)
-    if m and m.group(1) in _WEEKDAYS:
-        return f"FREQ=WEEKLY;BYDAY={_RRULE_WEEKDAY_CODE[_WEEKDAYS[m.group(1)]]}"
+    # "every other Tuesday" / "every second week" / "every 3 days" / "every two weeks"
+    m = re.fullmatch(r"every (?:(other|second)|" + _QTY + r") ?([a-z]+?)s?", text)
+    if m:
+        n = 2 if m.group(1) else _qty(m.group(2))
+        unit = m.group(3)
+        if unit in _WEEKDAYS and m.group(1):
+            return f"FREQ=WEEKLY;INTERVAL=2;BYDAY={_RRULE_WEEKDAY_CODE[_WEEKDAYS[unit]]}"
+        elif unit in ("day", "week", "month", "year"):
+            freq = unit.upper().replace("DAY", "DAILY").replace("WEEK", "WEEKLY") \
+                .replace("MONTH", "MONTHLY").replace("YEAR", "YEARLY")
+            return f"FREQ={freq}" + (f";INTERVAL={n}" if n > 1 else "")
 
-    m = re.fullmatch(r"([a-z]+)s", text)
-    if m and m.group(1) in _WEEKDAYS:
-        return f"FREQ=WEEKLY;BYDAY={_RRULE_WEEKDAY_CODE[_WEEKDAYS[m.group(1)]]}"
+    # "every Monday and Thursday", "every Friday", "fridays"
+    m = re.fullmatch(r"(?:every |each )?((?:[a-z]+?s?)(?: and [a-z]+?s?)*)", text)
+    if m:
+        days = [d if d in _WEEKDAYS else d[:-1] for d in m.group(1).split(" and ")]
+        if all(d in _WEEKDAYS for d in days) and (text.startswith(("every ", "each ")) or text.endswith("s")):
+            return "FREQ=WEEKLY;BYDAY=" + ",".join(
+                _RRULE_WEEKDAY_CODE[_WEEKDAYS[d]] for d in days)
 
+    # day of the month: "first of the month", "1st of every month", "last day of every month"
+    m = re.fullmatch(r"(?:(\d{1,2})(?:st|nd|rd|th)?|(first)|(last day)) (?:every|each) month", text)
+    if m:
+        day = -1 if m.group(3) else (1 if m.group(2) else int(m.group(1)))
+        if day == -1 or 1 <= day <= 31:
+            return f"FREQ=MONTHLY;BYMONTHDAY={day}"
+
+    # yearly on a date: "yearly March 3rd", "every March 3rd"
+    m = re.fullmatch(r"(?:yearly|annually|every year|every) (" + _MONTH_ALT + r") (\d{1,2})(?:st|nd|rd|th)?", text)
+    if m and 1 <= int(m.group(2)) <= 31:
+        return f"FREQ=YEARLY;BYMONTH={_MONTHS[m.group(1)]};BYMONTHDAY={int(m.group(2))}"
+    return None
+
+
+_CUE_RE = re.compile(r"\b(?:yearly|annually|daily|weekly|monthly|every|each)\b[^,.;!?]*", re.IGNORECASE)
+
+
+def recover_recurrence(utterance: str | None) -> str | None:
+    """The repeat phrase the utterance states ("yearly on March 3rd", "every
+    other Tuesday"), for when the model put it in a date slot or dropped it.
+    Starts at a cue word and shortens until it parses; None if nothing does."""
+    for m in _CUE_RE.finditer(utterance or ""):
+        words = m.group(0).split()
+        for n in range(len(words), 0, -1):
+            cand = " ".join(words[:n])
+            if to_rrule(cand):
+                return cand
     return None
