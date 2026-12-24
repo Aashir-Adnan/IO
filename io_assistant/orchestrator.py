@@ -119,24 +119,44 @@ _CANNED_REFUSAL = re.compile(
     r"|\btask cannot be completed\b", re.I | re.S)
 
 
+# a question about the user's own life: memory answers it even with no rows
+# ("I don't have that yet"); a bare request with no rows may be file work
+_MEMORY_QUESTION = re.compile(
+    r"^\W*(?:who|whom|whose|what|when|where|which|how\s+(?:many|much|long|old|often)|"
+    r"do\s+i|did\s+i|am\s+i|have\s+i|i\s+was\s+wondering|can\s+you\s+tell|tell\s+me|"
+    r"is|are|was|were|does)\b|\?\s*$", re.I)
+_TYPED_FILE = re.compile(
+    r"(?:\.?\b(?:zip|pdf|csv|tar|tar\.gz|tgz|gz|iso|png|jpe?g|gif|mp[34]|txt|docx?|xlsx?|"
+    r"json|log|md|py|sh|html?)\s+files?\b|\S+\.\w{2,4}\s+files?\b)", re.I)
+
+
 def _howto_question(text: str) -> bool:
     t = (text or "").strip()
-    return bool(_HOWTO.match(t)) and not _HOWTO_OWN.search(t)
+    # "how do I unzip a tar.gz file": the file type is the topic, not the user's files
+    return bool(_HOWTO.match(t)) and not _HOWTO_OWN.search(_TYPED_FILE.sub("", t))
 
 
 _DEFINITE = r"(?:the|my|our|that|this|those|these|it|them|him|her)\b"
 
+_ALREADY_DONE = r"i\s+(?:already|just|finally)\s+\w+"
+_DROP_IT = (r"[,;]?\s*(?:(?:you\s+can|please|go\s+ahead\s+and)\s+)?"
+            r"(?:drop|remove|cross\s+off|delete|forget|clear)\s+(?:it|that)")
+_ALREADY_DROP = re.compile(rf"^\s*{_ALREADY_DONE}\s+.*{_DROP_IT}\s*$", re.I)
 _COMPLETE_DONE = re.compile(
     rf"^\s*{_I_PREFIX}(?:{_DONE_VERB})\s+(?:up\s+|off\s+|with\s+)?{_DEFINITE}"
     rf"|^\s*(?:{_I_SUBJ}(?:{_MEDIA_VERB})|{_I_PREFIX}{_MEDIA_DONE})\s+"
     r"(?!(?:a|an|some|another|that|about)\b)\w"
     rf"|^\s*(?:i\s+)?(?:{_MARK_VERB})\b.*\b(?:done|complete|completed|finished|off)\b"
     r"|^\s*(?:that'?s|it'?s|this is|those are)\s+(?:all\s+)?"
-    r"(?:done|finished|handled|sorted|taken care of)\b",
+    r"(?:done|finished|handled|sorted|taken care of)\b"
+    rf"|^\s*{_ALREADY_DONE}\s+(?:for\s+)?{_DEFINITE}.*{_DROP_IT}\s*$",
     re.I,
 )
+_OFF_LIST = (r"(?:take|remove|delete|clear|get)\s+(?P<x>.+?)\s+(?:off|from|out\s+of)\s+"
+             r"(?:the|my|our)\s+(?:[\w-]+\s+){0,2}?(?:list|to-?do)s?\s*[.!]*$")
 _COMPLETE_DROP = re.compile(
-    rf"^\s*(?:{_DROP_VERB})\s+(?:about\s+)?(?!it\b|that\s*$)"
+    rf"^\s*{_OFF_LIST}"
+    rf"|^\s*(?:{_DROP_VERB})\s+(?:about\s+)?(?!it\b|that\s*$)"
     rf"(?:{_DEFINITE})\s*[\w'-]{{2,}}"
     r"|^\s*never\s?mind\s+(?:the|that|my|about)\b"
     r"|^\s*(?:i\s+)?(?:don'?t|do not)\s+need\s+to\b"
@@ -202,6 +222,14 @@ _SPEC_FUTURE = re.compile(
 )
 
 
+# "Put oranges on the list" / "Call my mom for me" are requests, not reports:
+# a report has a past-tense verb (-ed or a common irregular) or a "just/already".
+_SPEC_PAST = re.compile(
+    r"\b\w{3,}ed\b|\b(?:bought|paid|sent|made|took|got|gave|went|did|done|had|ran|wrote|"
+    r"found|left|met|saw|sold|built|brought|fixed|caught|cooked|spoke|taught|won|"
+    r"just|already|finally)\b", re.I)
+
+
 def _speculative_guard(text: str) -> bool:
     """True when the utterance is about new or future work, so the
     speculative completion check must not run. Deterministic, no model."""
@@ -252,6 +280,8 @@ def _may_be_compound(text: str) -> bool:
     """Could this message hold more than one request? Short messages and
     single clauses can't — they never cost a split call."""
     t = (text or "").strip()
+    if _ALREADY_DROP.match(t):      # "I already paid X, you can drop it" is one request
+        return False
     return (len(t.split()) >= _COMPOUND_MIN_WORDS
             and bool(_COMPOUND_MARKER.search(t)))
 
@@ -306,7 +336,14 @@ class _NoOpenMatch:
 def _completion_phrase(text: str) -> str:
     """The task-naming part of a completion utterance ('mark the dentist thing
     done' -> 'the dentist thing'). Falls back to the raw text."""
-    phrase = _COMPLETE_STRIP.sub("", text or "")
+    off = re.match(rf"\s*{_OFF_LIST}", text or "", re.I)
+    if off:          # "take the eggs off my shopping list" -> "eggs"
+        return re.sub(r"^(?:the|my|our|some)\s+", "", off["x"].strip(), flags=re.I)
+    if re.search(rf"{_DROP_IT}\s*$", text or "", re.I):    # "I already paid X, you can drop it"
+        text = re.sub(rf"{_DROP_IT}\s*$", "", text, flags=re.I)
+        text = re.sub(rf"^\s*{_ALREADY_DONE}\s+(?:for\s+)?(?={_DEFINITE})", "",
+                      text, flags=re.I)
+    phrase = _COMPLETE_STRIP.sub("", text)
     phrase = _COMPLETE_TAIL.sub("", phrase).strip(" .!,").strip()
     return phrase or (text or "").strip()
 
@@ -942,7 +979,25 @@ class Orchestrator:
         reuse_utterance_id: int | None = None,
     ) -> HandleResult:
         cancel.check()
+        if step.kind == "file" and self._config.agent.enabled:
+            from io_assistant.route.file_intent import is_file_intent, stays_in_file_path
+            if not (is_file_intent(text) or stays_in_file_path(text, _for_call(history, "agent"))):
+                step = Step(kind="unknown")    # the router over-called "file": memory first
         if step.kind == "unknown" and self._config.agent.enabled:
+            from io_assistant.route.file_intent import is_file_intent, stays_in_file_path
+            if is_file_intent(text) or stays_in_file_path(text, _for_call(history, "agent")):
+                return self._agent_turn(text, history)
+            # not about files: a memory answer first (the agent only knows
+            # files); it gets the turn only when memory has nothing to say
+            _emit("Searching your memory", text)
+            answer = self._query.answer(session, text, now, context=history)
+            if (answer.n_rows or _MEMORY_QUESTION.search(text)
+                    or (history and len(text.split()) <= 4)):   # a short follow-up stays here
+                self._log_utterance(session, text=text, source=source,
+                                    captured_at=captured_at, resolved_intent="query")
+                return HandleResult("query", None, answer.text,
+                                    cards=query_cards(session, answer),
+                                    intent_kind="answer", shape=answer.shape)
             return self._agent_turn(text, history)
         if step.kind == "unknown":
             return HandleResult(
@@ -1381,7 +1436,7 @@ class Orchestrator:
         caller stores normally."""
         from io_assistant.tasks.complete import close_record
 
-        if _speculative_guard(text):
+        if _speculative_guard(text) or not _SPEC_PAST.search(text or ""):
             return None
         out = close_record(session, text, now,
                            checkable_kinds=self._checkable_kinds(session),

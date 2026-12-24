@@ -28,7 +28,7 @@ _SRC_FOLDER_IN = re.compile(rf"^(?:the\s+)?(?P<f>.+?)\s+folder\s+(?:in|on|of)\s+
 _SRC_BARE_IN = re.compile(rf"^(?:the\s+)?(?P<f>.+?)\s+(?:in|on)\s+{_DRV}$", re.I)
 _TO = re.compile(r"^(?P<src>.+?)\s+(?:to|into)\s+(?P<dest>.+)$", re.I)
 
-_LIST = re.compile(r"^(?:please\s+)?(?:what(?:'s|\s+is|\s+are)?(?:\s+(?:files|stuff|things)(?:\s+(?:are|is))?)?\s+(?:in|on|inside)|"
+_LIST = re.compile(r"^(?:please\s+)?(?:what\s+(?:files|stuff|documents|docs)\s+do\s+i\s+have\s+(?:in|on)|what(?:'s|\s+is|\s+are)?(?:\s+(?:files|stuff|things)(?:\s+(?:are|is))?)?\s+(?:in|on|inside)|"
                    r"show(?:\s+me)?|list|open|browse)\s+(?:(?:all\s+)?(?:the\s+)?(?:files|contents)\s+"
                    r"(?:in|of|on)\s+)?(?P<src>.+)$", re.I)
 _SEARCH_IN = re.compile(rf"^(?:please\s+)?(?:find|search\s+for|look\s+for|locate)\s+(?:the\s+)?(?P<what>.+?)\s+"
