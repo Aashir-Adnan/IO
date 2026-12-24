@@ -127,3 +127,24 @@ def test_recurrences(p, rule):
 @pytest.mark.parametrize("p", ["for a week", "whenever the soil looks dry", "sometimes", "every so often"])
 def test_unreadable_recurrence(p):
     assert to_rrule(p) is None
+
+
+@pytest.mark.parametrize("utt,want", [
+    ("Remind me the day before New Year's to charge the camera", "the day before New Year's"),
+    ("two days before Christmas pay the window cleaner", "two days before Christmas"),
+    ("the night before Halloween buy sweets", "the night before Halloween"),
+    ("remind me the day after Boxing Day to return the jumper", "the day after Boxing Day"),
+    ("Remind me to cal Dna on Mnday", "Mnday"),
+    ("dentist on Wendsday at 3pm", "Wendsday at 3pm"),
+    ("pay rent on Fridy", "Fridy"),
+])
+def test_recover_offsets_and_weekday_typos(utt, want):
+    from io_assistant.resolve.dates import recover_phrase
+    assert (recover_phrase(utt, None) or "").lower().removeprefix("on ") == want.lower()
+
+
+@pytest.mark.parametrize("utt", ["someday I'll learn Welsh", "it's my birthday soon", "a weekday class", "the holiday",
+                                 "I run on Mondays", "swim on tuesdays", "Fridays are busy"])
+def test_no_false_weekday_typos(utt):
+    from io_assistant.resolve.dates import _clusters
+    assert not _clusters(utt)

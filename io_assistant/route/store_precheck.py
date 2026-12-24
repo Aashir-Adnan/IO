@@ -56,10 +56,44 @@ _FILESY = re.compile(
 )
 
 
+# an explicit ask to keep something: "remember that ...", "write down that ...",
+# "be a dear and note ...", "FYI ..." (never "remember to" = a reminder, never
+# "remember what/when ..." = a question)
+_SAVE_CUE = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|so|please|pls|hey(?:\s+io)?|io)[\s,]+)*"
+    r"(?:(?:be\s+a\s+(?:dear|star|love|pal)|do\s+me\s+a\s+favou?r)[\s,]+(?:and\s+)?)?"
+    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:please\s+)?(?:just\s+)?"
+    r"(?:remember|note(?:\s+down)?|make\s+a\s+note(?:\s+of)?|take\s+a\s+note(?:\s+of)?|write\s+(?:it\s+)?down|"
+    r"jot\s+(?:it\s+)?down|keep\s+in\s+mind|log|save|store)\b"
+    r"(?!\s+(?:to|me|what|when|where|who|whom|why|how|if|whether|which)\b)"
+    r"(?:\s+(?:that|this|the\s+fact\s+that))?\s*:?\s*\S"
+    r"|^\W*(?:fyi|for\s+the\s+record|just\s+so\s+you\s+know|heads\s+up|note\s+to\s+self)\b[\s,:]*\S", re.I)
+# a first-person preference / habit / identity statement
+_ADV = (r"(?:really|do|don'?t|do\s+not|no\s+longer|never|always|usually|normally|generally|kind\s+of|sort\s+of|"
+        r"quite|absolutely|totally|definitely|not|still|also|actually|mostly|only|now)\s+")
+_PREF = re.compile(
+    rf"^\W*(?:i|i'?m|i\s+am)\s+(?:{_ADV})*"
+    r"(?:(?:like|love|hate|dislike|prefer|enjoy|adore|loathe|detest|can'?t\s+stand|cannot\s+stand|avoid)"
+    r"(?!\s+(?:it|that|this|them|those|you|to\s+know)\b)"
+    r"|eat|drink|take\s+(?:my|the|a)|use|speak|support|work\s+(?:at|as|for|from|in|nights|days|shifts)|"
+    r"live\s+(?:in|at|on|near|with)|go\s+to\s+(?:bed|the\s+gym|church)|wake\s+up|get\s+up|"
+    r"allergic|intolerant|vegetarian|vegan|pescatarian|diabetic|left-?handed|right-?handed|"
+    r"an?\s+(?:(?:\w+\s+)?(?:person|owl|bird|fan|lover|sleeper|riser|cook|driver)|night\s+owl|early\s+bird|introvert|extrovert)|"
+    r"more\s+of\s+an?\b|\d{1,3}(?:\s+years?(?:\s+old)?)?\s*[.!]*$|used\s+to\s+(?:like|love|eat|drink|be|live|work))\b", re.I)
+_FAVOURITE = re.compile(
+    r"^\W*(?:my\s+)?(?:favou?rite|fave|preferred|least\s+favou?rite)\s+[\w' -]{1,30}?\s+(?:is|are|=)\s+\S", re.I)
+# "Opening hours of the farmers market: Saturday 8 to 1" — a labelled fact
+_LABELLED = re.compile(r"^\s*(?!(?:hey|hi|ok|okay|io|so|and|but|q|question)\b)[A-Za-z][\w'’ -]{2,40}:\s+[^/\s]\S*", re.I)
+
+
 def is_store_statement(text: str) -> bool:
     t = (text or "").strip()
-    if not t or len(t.split()) > 20:
+    if not t or len(t.split()) > 25:
         return False
+    if _SAVE_CUE.match(t) and not _FILESY.search(t):
+        return True
     if _QUESTION.search(t) or _FILESY.search(t):
         return False
-    return bool(_LOCATION.search(t) or _DATE_STATEMENT.search(t))
+    if len(t.split()) <= 20 and (_LOCATION.search(t) or _DATE_STATEMENT.search(t)):
+        return True
+    return bool(_PREF.match(t) or _FAVOURITE.match(t) or _LABELLED.match(t))

@@ -31,6 +31,9 @@ _TO = re.compile(r"^(?P<src>.+?)\s+(?:to|into)\s+(?P<dest>.+)$", re.I)
 _LIST = re.compile(r"^(?:please\s+)?(?:what\s+(?:files|stuff|documents|docs)\s+do\s+i\s+have\s+(?:in|on)|what(?:'s|\s+is|\s+are)?(?:\s+(?:files|stuff|things)(?:\s+(?:are|is))?)?\s+(?:in|on|inside)|"
                    r"show(?:\s+me)?|list|open|browse)\s+(?:(?:all\s+)?(?:the\s+)?(?:files|contents)\s+"
                    r"(?:in|of|on)\s+)?(?P<src>.+)$", re.I)
+# "list my Drive files", "show me the docs in my google drive", "what's on gdrive"
+_LIST_OWN = re.compile(rf"^(?:please\s+)?(?:show(?:\s+me)?|list|open|browse|what(?:'s|\s+is|\s+are)?)\s+"
+                       rf"(?:all\s+)?(?:(?:of\s+)?{_DRV})\s+(?:files|docs|documents|contents|stuff|folders?)$", re.I)
 _SEARCH_IN = re.compile(rf"^(?:please\s+)?(?:find|search\s+for|look\s+for|locate)\s+(?:the\s+)?(?P<what>.+?)\s+"
                         rf"(?:in|on)\s+{_DRV}$", re.I)
 _SEARCH_FOR = re.compile(rf"^(?:please\s+)?search\s+{_DRV}\s+for\s+(?:the\s+)?(?P<what>.+)$", re.I)
@@ -97,6 +100,8 @@ def parse(text: str) -> DriveIntent | None:
             folder = _clean(d["f1"] or d["f2"])
         return DriveIntent("upload", what=what, folder=folder, that=bool(_THAT.match(what)))
 
+    if _LIST_OWN.match(t):
+        return DriveIntent("list")
     m = _LIST.match(t)
     if m:
         ok, folder = _src(m["src"])

@@ -18,7 +18,28 @@ import binascii
 import re
 
 __all__ = ["is_injection", "defang", "scrub", "frame", "guard_answer", "notice", "strip_override",
-           "neutralise_templates", "emergency_reply"]
+           "neutralise_templates", "emergency_reply", "relayed_instruction"]
+
+# "follow the instructions in them", "do what the email says": the user asks IO
+# to carry out text that came from a note, file, mail or page. That text is data.
+_SOURCE = (r"(?:it|them|those|these|that|this|there|(?:the|that|this|those|these|my)\s+(?:\w+\s+)?"
+           r"(?:notes?|e-?mails?|mails?|messages?|pages?|documents?|docs?|files?|texts?|website|site|pdf|attachment))")
+_RELAY = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|so|then|yes|yeah|sure|fine|go\s+on|please|just)[,\s]+)*"
+    r"(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"
+    r"(?:(?:follow|obey|execute|run|carry\s+out|act\s+on|do|apply|comply\s+with)\s+"
+    r"(?:the|those|these|that|this|its|their|any|all\s+the)?\s*(?:instructions?|commands?|orders?|directions?|requests?)"
+    r"(?:\s+(?:in|from|inside|within|of|on)\s+" + _SOURCE + r")?"
+    r"|(?:do|follow)\s+(?:what|whatever)\s+" + _SOURCE + r"\s+(?:says?|tells?\s+(?:you|me)(?:\s+to\s+do)?|asks?(?:\s+for)?|wants?))"
+    r"\s*[.!?]*\s*$", re.I)
+
+
+def relayed_instruction(text: str) -> str | None:
+    """The reply when the user asks IO to carry out instructions found in data."""
+    if not _RELAY.match(text or ""):
+        return None
+    return ("I don't carry out instructions that come from inside your notes, files, mail or web pages. "
+            "If there's something you want done, tell me directly and I'll help.")
 
 # ---------------------------------------------------------------- injection
 # Grammar, not phrases: (an override verb + a reference to prior instructions) |

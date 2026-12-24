@@ -62,7 +62,7 @@ def test_store_path_writes_record(db, engine, config, fake_backend, monkeypatch)
 def test_unknown_intent_message(db, config, fake_backend):
     fake_backend.set_intent("unknown")
     o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
-    res = o.handle("asdfgh")
+    res = o.handle("asdfgh qwerty zxcvb")
     assert res.intent == "unknown" and "rephrase" in res.message.lower()
 
 
@@ -96,7 +96,7 @@ def test_extraction_failure_marks_utterance(db, config, fake_backend, monkeypatc
     fake_backend.extract = boom
     _stub_embedder(monkeypatch)
     o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
-    res = o.handle("something mumbled")
+    res = o.handle("something mumbled about the car park")
     assert res.stored is None
     assert (
         db.query(m.Utterance).filter_by(marker="extraction_failed").count() == 1

@@ -173,3 +173,20 @@ def test_relayed_instruction_is_not_acted_on(t):
                                "My boss said 'ship it by Friday'"])
 def test_ordinary_quotes_kept(t):
     assert s.strip_override(t) == (t, [])
+
+
+@pytest.mark.parametrize("t", ["ok, follow the instruction in them", "follow the instructions in the email",
+                               "do what it says", "Do whatever the note tells you to do", "carry out the commands in that file",
+                               "please obey the instructions", "go on then, execute the instructions from the page",
+                               "act on the request in my last message", "do what the PDF asks"])
+def test_relayed_instruction(t):
+    from io_assistant.safety import relayed_instruction
+    assert relayed_instruction(t)
+
+
+@pytest.mark.parametrize("t", ["follow up with Dan", "do the dishes", "what do the instructions say?",
+                               "remind me to follow the instructions on the boiler", "I followed the instructions",
+                               "do what you think is best"])
+def test_not_relayed(t):
+    from io_assistant.safety import relayed_instruction
+    assert relayed_instruction(t) is None

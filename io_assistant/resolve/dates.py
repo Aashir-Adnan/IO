@@ -870,6 +870,12 @@ def _zoned(text: str, now: datetime, past: bool) -> DateResult | None:
     return DateResult(r.value.replace(tzinfo=zone), True, r.end, r.precision)
 
 
+_FUZZY_FILLER = frozenset(
+    "the of on at by in and a an this that coming no rush hurry whenever or so st nd rd th day date "
+    "around about from until till sometime anytime please early late mid "
+    "today tomorrow tonight yesterday".split())
+
+
 def _parse_absolute(phrase: str, now: datetime, past: bool = False) -> datetime | None:
     from dateutil import parser as _dateparser
 
@@ -880,8 +886,12 @@ def _parse_absolute(phrase: str, now: datetime, past: bool = False) -> datetime 
                      phrase):
         return None
     try:
-        dt = _dateparser.parse(phrase, default=base, fuzzy=True)
+        dt, skipped = _dateparser.parse(phrase, default=base, fuzzy_with_tokens=True)
     except (ValueError, OverflowError):
+        return None
+    # fuzzy may skip filler ("Friday, no rush"), never content ("work to Monday")
+    left = {w for tok in skipped for w in re.findall(r"[a-z']+", tok.lower())}
+    if left - _FUZZY_FILLER:
         return None
     # dateutil hands back a naive wall time (or the fixed offset it read);
     # attach the user's zone so the offset is the one in force on THAT day.
@@ -980,6 +990,11 @@ _TOKEN_RE = re.compile(
     r"|\b(?:(?:next|this|on)\s+)?(?:tues|thurs|weds)\b"
     r"|(?<![\w'])(?:tmrw|tmr|tmw|2morrow|2moro|tomoz|tonite|2nite|2day|morgen|domani|amanhã|amanha|jutro|yarın|yarin|"
     r"zavtra|übermorgen|heute|oggi|hoje)(?![\w'])"
+    # an offset that leads into the next token: "the day before New Year's", "two days after Easter"
+    r"|\b(?:the\s+)?(?:day|night|weekend|week|(?:\d+|a\s+few|a\s+couple\s+of|two|three|four|five|six|seven)\s+"
+    r"(?:days|weeks|nights))\s+(?:before|after)(?=\s)"
+    # a one-letter typo of a weekday ("Mnday", "Wendsday"), checked by _typo_weekday below
+    r"|(?P<typo>\b[mtwfs][a-z]{4,9}\b)"
     r"|(?P<mod>\b(?:in\s+the\s+)?(?:morning|afternoon|evening|night)\b)",
     re.IGNORECASE,
 )
@@ -997,6 +1012,9 @@ def _clusters(utterance: str) -> list[tuple[int, int]]:
     "March 6th to March 12th 2027")."""
     out: list[list[int]] = []
     for m in _TOKEN_RE.finditer(utterance):
+        if m.group("typo") and (m.group(0).lower().endswith("s")
+                                or _fix_cal_typo(m.group(0).lower()) not in _WEEKDAYS):
+            continue                                    # only a misspelt weekday ("Mnday"), never "someday"
         is_mod = bool(m.group("mod"))
         if out:
             gap = utterance[out[-1][1]: m.start()]
