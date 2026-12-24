@@ -25,9 +25,17 @@ from datetime import date, datetime
 from sqlalchemy import or_, select
 
 from io_assistant.db import models as m
-from io_assistant.query.intents import IntentAnswer, _label, _next_anniversary
+from io_assistant.query.intents import IntentAnswer, _label, _local, _next_anniversary
 
 __all__ = ["profile_answer", "nothing_on"]
+
+
+def _clock(ts, now) -> str:
+    """" at 3pm" for a timed moment; "" for a date-only one (stored at noon)."""
+    t = _local(ts, now)
+    if (t.hour, t.minute) in ((12, 0), (0, 0)):
+        return ""
+    return t.strftime(" at %-I:%M%p").lower().replace(":00", "")
 
 _LINK = {
     "person": (m.RecordPerson, m.RecordPerson.person_id),
@@ -202,7 +210,7 @@ def profile_answer(session, name: str, entity, now: datetime, *,
 
     def upcoming_line(r):
         when = r.due_at or r.occurred_at
-        return f"- {second_person(r.title)}" + (f", {_label(when, now)}" if when else "")
+        return f"- {second_person(r.title)}" + (f", {_label(when, now)}{_clock(when, now)}" if when else "")
 
     if question:
         focus = _focus_words(question, shown)

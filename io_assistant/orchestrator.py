@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from sqlalchemy import select
+
 from io_assistant import cancel
 from io_assistant.backend.embed import Embedder
 from io_assistant.backend.factory import build_backend
@@ -66,6 +68,9 @@ _WEB_FILEISH = re.compile(
     r"\b(?:files?|folders?|director(?:y|ies)|downloads|desktop|documents?|photos?)\b"
     r"|\.\w{2,4}\b", re.I,
 )
+_WEB_LIVE = re.compile(
+    r"\b(?:today|tonight|tomorrow|now|currently|right now|latest|recent(?:ly)?|last night|yesterday"
+    r"|this (?:week|month|year|season)|price|rate|weather|score)\b", re.I)
 _WEB_PERSONAL = re.compile(r"\b(my|mine|i|i'?m|i'?ve|we|we'?ve|our|us)\b", re.I)
 _WEB_TRACK = re.compile(
     r"\b(track|keep an eye on|keep track of|watch|monitor|start following)\b", re.I,
@@ -643,9 +648,12 @@ class Orchestrator:
         history: str | None = None,
         ask: PendingQuestion | None = None,
     ) -> HandleResult:
+        if captured_at is None:
+            captured_at = local_now()
         if ask is not None and pending is None:
             # the previous turn asked a question: is this its answer?
-            continued = self._continue_ask(session, ask, text, history=history)
+            continued = self._continue_ask(session, ask, text, history=history,
+                                           source=source, captured_at=captured_at)
             if continued is not None:
                 return continued
             # not an answer: the question is dropped, this is a new request
@@ -699,8 +707,6 @@ class Orchestrator:
                 history=history,
             )
 
-        if captured_at is None:
-            captured_at = local_now()
         if not confirmed:
             from io_assistant.wake.phrases import strip_wake
             text = strip_wake(text) or text      # "Hey IO, ..." by voice or typed
@@ -717,6 +723,11 @@ class Orchestrator:
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
             return HandleResult("unknown", None, reply, intent_kind="answer")
+        if not confirmed and split:
+            guarded = self._guards(session, text, now, source=source,
+                                   captured_at=captured_at, history=history)
+            if guarded is not None:
+                return guarded
         if not confirmed:
             restyle = self._galaxy_precheck(session, text)
             if restyle is not None:
@@ -831,7 +842,8 @@ class Orchestrator:
             if recalled is not None:
                 return recalled
 
-        if not confirmed and reuse_uid is None and _howto_question(text):
+        if not confirmed and reuse_uid is None and (
+                _howto_question(text) or self._general_knowledge(text, bool(entities))):
             return self._explain_turn(session, text, history,
                                       source=source, captured_at=captured_at)
 
@@ -857,6 +869,139 @@ class Orchestrator:
             for i, step in enumerate(steps)
         ]
         return self._merge_results(results)
+
+    # --- deterministic guards (route/guards.py): no model call -----------------
+    def _say(self, session, text, reply, *, source, captured_at, marker,
+             ask: PendingQuestion | None = None, cards=None) -> HandleResult:
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="unknown", marker=marker)
+        return HandleResult("unknown", None, reply, intent_kind="answer", ask=ask,
+                            cards=cards or [])
+
+    def _history_person(self, session, history):
+        """The one known person named in the most recent turn that names anyone
+        (so "her" in "when's my appointment with her?" has a referent)."""
+        if not history:
+            return None
+        from io_assistant.query.memory_route import find_known_entities
+        for line in reversed(history.splitlines()[-8:]):
+            people = {e.id: e for e in find_known_entities(session, line) if e.kind == "person"}
+            if len(people) == 1:
+                return next(iter(people.values()))
+            if people:
+                return None
+        return None
+
+    def _last_record(self, session, now):
+        """The newest record the previous turn stored (the thing "that" means)."""
+        last = session.execute(
+            select(m.Utterance).order_by(m.Utterance.id.desc()).limit(1)).scalar_one_or_none()
+        if last is None or abs((now - last.captured_at).total_seconds()) > 1800:
+            return None
+        return session.execute(
+            select(m.Record).where(m.Record.source_utterance_id == last.id)
+            .order_by(m.Record.id.desc()).limit(1)).scalar_one_or_none()
+
+    def _guards(self, session, text, now, *, source, captured_at, history):
+        from io_assistant.query.memory_route import find_known_entities
+        from io_assistant.route import guards as g
+        from io_assistant.route.reminder import is_reminder_request
+        kw = dict(source=source, captured_at=captured_at)
+        person = self._history_person(session, history)
+
+        c = g.clarify(text, has_history=bool(history), has_person=person is not None)
+        if c is not None:
+            _emit("Asking what you mean")
+            return self._say(session, text, c.question, marker="clarify", **kw)
+
+        cant = g.cannot(text, reminder=is_reminder_request(text))
+        if cant is not None:
+            _emit("Can't do that")
+            if cant.offer is None:
+                return self._say(session, text, cant.reply, marker="cannot", **kw)
+            q = f"{cant.reply} Want me to set a reminder instead?"
+            return self._say(session, text, q, marker="cannot", ask=PendingQuestion(
+                handler="offer_reminder", original=text, question=q, yes_no=True,
+                args={"text": cant.offer}), **kw)
+
+        habit = g.habit(text)
+        if habit is not None:
+            cadence, task = habit
+            q = f"I can remind you {cadence} to {task}. Want me to set that up?"
+            return self._say(session, text, q, marker="offer", ask=PendingQuestion(
+                handler="offer_reminder", original=text, question=q, yes_no=True,
+                args={"text": f"Remind me {cadence} to {task}"}), **kw)
+
+        edited = self._edit_last(session, text, now, **kw)
+        if edited is not None:
+            return edited
+
+        if (person is not None and g.person_pronoun(text)
+                and not any(e.kind == "person" for e in find_known_entities(session, text))):
+            filled = g.fill_pronoun(text, person.name)
+            if filled != text:
+                _emit("Resolving who you mean", person.name)
+                return self._handle_fresh(session, filled, source=source,
+                                          captured_at=captured_at, now=now, confirmed=False,
+                                          history=history, split=False)
+
+        amb = g.ambiguous_first_name(text, [n for (n,) in session.execute(
+            select(m.Person.canonical_name)).all()])
+        if amb is not None:
+            first, full = amb
+            cands = [Candidate(str(i), n, {"name": n}) for i, n in enumerate(full, 1)]
+            q = f"Which {first} do you mean: " + " or ".join(full) + "?"
+            return self._say(session, text, q, marker="clarify", ask=PendingQuestion(
+                handler="pick_person", original=text, question=q, candidates=cands,
+                args={"first": first}), **kw)
+        return None
+
+    def _edit_last(self, session, text, now, *, source, captured_at):
+        """"make that Friday" / "actually 5pm" / "scratch that": change or remove
+        the record the previous turn stored; never create a new one."""
+        from io_assistant.extract.ack_template import day_label
+        from io_assistant.resolve import dates
+        from io_assistant.route import guards as g
+        edit = g.parse_edit(text)
+        if edit is None:
+            return None
+        rec = self._last_record(session, now)
+        kw = dict(source=source, captured_at=captured_at, marker="edit")
+        if edit.kind == "drop":
+            if rec is None and re.fullmatch(r"\W*(?:ok(?:ay)?\W+)?never\s*mind\W*", text, re.I):
+                return self._say(session, text, "Okay.", **kw)
+            if rec is None and not re.search(r"\b(?:scratch|scrap|undo|last|previous)\b", text, re.I):
+                return None          # "cancel it" may mean something else (a coding job)
+            if rec is None:
+                return self._say(session, text, "I don't have anything from this chat to "
+                                 "undo. Which item do you mean?", **kw)
+            title = rec.title
+            session.delete(rec)
+            session.flush()
+            return self._say(session, text, f"Removed: {title}.", **kw)
+        phrase = edit.phrase
+        if rec is None or len(phrase.split()) > 5 or not (
+                dates._DATEISH.search(phrase) or re.search(
+                    r"\b(?:tomorrow|today|tonight|noon|midnight|morning|evening|afternoon|next|"
+                    r"weekend)\b", dates._normalize(phrase))):
+            return None
+        res = dates.ground(phrase, now)
+        if not res.ok or res.value is None:
+            return None
+        due = res.value
+        field = "occurred_at" if rec.due_at is None and rec.occurred_at is not None else "due_at"
+        old = getattr(rec, field)
+        has_day = re.search(r"\b(?:today|tonight|tomorrow|mon|tue|wed|thu|fri|sat|sun)", phrase, re.I)
+        if res.precision == "time" and not has_day:
+            base = (old or now).astimezone(now.tzinfo)       # "actually 5pm": keep the day
+            due = base.replace(hour=due.hour, minute=due.minute, second=0, microsecond=0)
+        setattr(rec, field, due)
+        session.flush()
+        when = day_label(due.astimezone(now.tzinfo).date(), now.date())
+        if res.precision == "time":
+            when += due.astimezone(now.tzinfo).strftime(" at %-I:%M%p").lower().replace(":00", "")
+        return self._say(session, text, f"Updated: {rec.title}, now {when}.",
+                         cards=[_status_card(rec)], **kw)
 
     def _plan_one(self, session, text, now, history, *, confirmed=False):
         return self._planner_for(text, confirmed)(
@@ -1586,6 +1731,19 @@ class Orchestrator:
             return "fact"
         return None
 
+    @staticmethod
+    def _general_knowledge(text: str, known_entity: bool) -> bool:
+        """A timeless fact question ("capital of Australia", "ounces in a pound"):
+        answered from the model's general knowledge (the `explain` call), never
+        from memory rows ("I don't have anything on that"). Live data (prices,
+        weather, news, "today") is left alone: that needs the web or an honest
+        "can't check"."""
+        t = (text or "").strip()
+        return bool(
+            _WEB_GK.search(t) and not known_entity
+            and not (_WEB_PERSONAL.search(t) or _WEB_FILEISH.search(t) or _WEB_NEWS.search(t)
+                     or _WEB_LIVE.search(t)))
+
     @property
     def _web_answerer(self):
         wa = getattr(self, "_web_answerer_cached", None)
@@ -2130,9 +2288,11 @@ class Orchestrator:
 
     # --- continue the thread (conversation/pending.py) ------------------------
     def _continuations(self) -> dict:
-        return {"open_folder": self._cont_folder, "register_folder": self._cont_folder}
+        return {"open_folder": self._cont_folder, "register_folder": self._cont_folder,
+                "pick_person": self._cont_person, "offer_reminder": self._cont_offer}
 
-    def _continue_ask(self, session, ask: PendingQuestion, text: str, *, history=None):
+    def _continue_ask(self, session, ask: PendingQuestion, text: str, *, history=None,
+                      source="text", captured_at=None):
         """The user's message as the answer to IO's last question. A
         HandleResult when it is one (the original request continues with the
         choice filled in, no model call), None when it is a new request."""
@@ -2153,9 +2313,33 @@ class Orchestrator:
         handler = self._continuations().get(ask.handler)
         if handler is None:
             return None
-        return handler(session, ask, ans, text)
+        return handler(session, ask, ans, text, history=history, source=source,
+                       captured_at=captured_at)
 
-    def _cont_folder(self, session, ask: PendingQuestion, ans, text) -> HandleResult:
+    def _cont_person(self, session, ask: PendingQuestion, ans, text, *, history=None,
+                     source="text", captured_at=None, **_) -> HandleResult:
+        """"Dan Okafor or Dan Reyes?" answered: the request carries on with the
+        full name in place of the first name. No model call to read the answer."""
+        if ans.kind == "no":
+            return HandleResult("unknown", None, "Okay, never mind that.", intent_kind="ack")
+        name = ask.candidates[ans.index or 0].value["name"]
+        again = re.sub(rf"\b{re.escape(ask.args['first'])}\b", name, ask.original,
+                       count=1, flags=re.I)
+        res = self._handle_fresh(session, again, source=source, captured_at=captured_at,
+                                 now=captured_at, confirmed=False, history=history)
+        res.decision = f"{ask.args['first']} -> {name}"
+        return res
+
+    def _cont_offer(self, session, ask: PendingQuestion, ans, text, *, history=None,
+                    source="text", captured_at=None, **_) -> HandleResult:
+        """"Want me to set a reminder instead?" - yes stores the reminder."""
+        if ans.kind != "yes":
+            return HandleResult("unknown", None, "Okay.", intent_kind="ack")
+        return self._handle_fresh(session, ask.args["text"], source=source,
+                                  captured_at=captured_at, now=captured_at,
+                                  confirmed=False, history=history, split=False)
+
+    def _cont_folder(self, session, ask: PendingQuestion, ans, text, **_) -> HandleResult:
         from io_assistant.files.command import FileCommand
 
         if ans.kind in ("no",):

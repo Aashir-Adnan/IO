@@ -142,6 +142,11 @@ def _stated(phrase: str | None, text: str) -> bool:
     return bool(words) and any(re.search(rf"\b{re.escape(w)}", low) for w in words)
 
 
+_NOT_A_NAME = re.compile(
+    r"^(?:him|her|them|he|she|they|it|me|i|us|you|someone|somebody|anyone|"
+    r"(?:the|a|an)\s+.+)$", re.I)
+
+
 def enforce_task_cues(
     result: ExtractionResult, utterance: str, *, list_kinds: set[str] = frozenset(),
 ) -> ExtractionResult:
@@ -149,9 +154,15 @@ def enforce_task_cues(
     and returns ``result``. ``list_kinds`` are the registered collection slugs."""
     if result is None:
         return result
+    from io_assistant.resolve.typos import fix_typos
+    utterance = fix_typos(utterance)
+    # a pronoun or a bare "the bank" is not a person: nobody to remember
+    result.people = [p for p in result.people if not _NOT_A_NAME.match(p.name.strip())]
     cue = has_todo_cue(utterance)
     past = is_past_statement(utterance)
     for rec in result.records:
+        rec.people = [n for n in rec.people if not _NOT_A_NAME.match(n.strip())]
+        rec.due_phrase = fix_typos(rec.due_phrase) if rec.due_phrase else rec.due_phrase
         # a date the user never said is never kept as a due date
         if rec.due_phrase and not _stated(rec.due_phrase, utterance):
             rec.due_phrase = None

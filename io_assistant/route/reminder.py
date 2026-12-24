@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 from io_assistant.models_domain import ExtractedCollection, ExtractedRecord
+from io_assistant.resolve.typos import fix_typos
 
 __all__ = ["is_reminder_request", "shape_reminder"]
 
@@ -38,7 +39,7 @@ _SHOPPING = re.compile(r"\b(?:groceries|grocery|supermarket|shopping|shops?|stor
 
 
 def is_reminder_request(text: str) -> bool:
-    t = (text or "").strip()
+    t = fix_typos(text or "").strip()
     return bool(t) and bool(_REMIND.match(t) or _TRIGGER_LEAD.match(t))
 
 
@@ -66,6 +67,7 @@ def shape_reminder(session, extraction, text: str):
 
     if extraction is None:
         extraction = ExtractionResult()
+    text = fix_typos(text)
     trigger = _trigger(text)
     rec = next((r for r in extraction.records), None)
     if rec is None:
