@@ -1,10 +1,7 @@
+import { esc as escape } from "../widgets/util.js";
 function initials(name) {
   return (name || "?").split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
 }
-function escape(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 export function mountInspector(root, panel) {
   if (!panel) return clearInspector(root);
   const pct = Math.round((panel.confidence || 0) * 100);

@@ -10,9 +10,6 @@ from io_assistant.resolve.dates import to_local
 
 Intent = Literal["store", "query", "file", "agent", "mail", "coding", "unknown"]
 AnswerShape = Literal["text", "markdown", "diagram"]
-Domain = Literal[
-    "social", "job", "home", "health", "finance", "learning", "errand", "other"
-]
 
 _DOMAIN_VALUES: set[str] = {
     "social", "job", "home", "health", "finance", "learning", "errand", "other",

@@ -27,7 +27,7 @@ def config() -> Config:
         embedding_dim=768,
         backend=BackendConfig(
             profile="light",
-            ollama_url="http://localhost:11434", ollama_keep_alive="30s",
+            ollama_url=os.environ.get("IO_TEST_OLLAMA_URL", "http://localhost:11434"), ollama_keep_alive="30s",
             instruct_model="qwen3:4b-instruct-2507-q4_K_M", embed_model="nomic-embed-text",
             num_thread=0,
         ),

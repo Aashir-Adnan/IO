@@ -23,8 +23,6 @@ _AFTER_VERB_RE = after_verb_re()      # verbs: files/aliases.py
 _OPEN_RE = open_verb_re()          # verbs: files/aliases.py
 _FOLDERISH_RE = re.compile(
     r"\b(folders?|director(?:y|ies)|album|gallery|photos?|pictures?|pics?|videos?|notes?|trip)\b", re.I)
-_STOPWORDS = {"the", "my", "a", "folder", "directory", "called", "named",
-              "in", "under", "at", "of", "files", "file"}
 
 
 @dataclass

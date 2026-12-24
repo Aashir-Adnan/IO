@@ -8,7 +8,6 @@ platform's installer, verifies its SHA-256, and hands off to it: a running
 process can't replace its own venv. Everything here is deterministic Python."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
@@ -21,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from io_assistant.config import Config
+from io_assistant.download import ChecksumError, download_verified
 from io_assistant.updates.check import UpdateStatus
 
 INSTALL_FILE = "install.json"
@@ -102,15 +102,39 @@ def _get(url: str, timeout: float):
     return r
 
 
+_STABLE_PATH = "/releases/latest/download/"
+_CHANNEL_PATH = "/releases/download/prerelease-channel/"
+
+
+def manifest_url_for(info: InstallInfo, override: str = "") -> str:
+    """Where to read the manifest. GitHub's `releases/latest` skips
+    pre-releases, so a pre-release install (version has a "-") reads the
+    `prerelease-channel` release instead, which CI refreshes on every tag."""
+    if override:
+        return override
+    url = info.manifest_url
+    if "-" in info.version:
+        return url.replace(_STABLE_PATH, _CHANNEL_PATH)
+    return url
+
+
 def check_release(info: InstallInfo, manifest_url: str = "",
                   timeout: float = 15.0) -> UpdateStatus:
-    """Never raises; failures land in `.error`."""
+    """Never raises; failures land in `.error`. A 404 means no manifest is
+    published yet (e.g. only pre-releases exist): not an error."""
+    import httpx
+
     s = UpdateStatus(kind="release", version=info.version, checked_at=time.time())
     try:
-        url = manifest_url or info.manifest_url
+        url = manifest_url_for(info, manifest_url)
         if not url:
             raise ReleaseError("no manifest URL")
-        m = _get(url, timeout).json()
+        try:
+            m = _get(url, timeout).json()
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return s
+            raise
         s.latest = str(m["version"])
         s.notes_url = str(m.get("notes_url", ""))
         if not is_newer(s.latest, info.version):
@@ -132,26 +156,14 @@ def check_release(info: InstallInfo, manifest_url: str = "",
 def download_asset(asset: dict, dest: Path, timeout: float = 300.0) -> Path:
     """Download to `dest/<name>` and verify the manifest's SHA-256. A mismatch
     deletes the file and raises."""
-    import httpx
-
     name = Path(asset["name"]).name   # never a path from the manifest
     dest.mkdir(parents=True, exist_ok=True)
     out = dest / name
-    tmp = out.with_suffix(out.suffix + ".part")
-    h = hashlib.sha256()
     try:
-        with httpx.stream("GET", asset["url"], timeout=timeout, follow_redirects=True,
-                          headers={"User-Agent": "io-updater"}) as r:
-            r.raise_for_status()
-            with tmp.open("wb") as f:
-                for chunk in r.iter_bytes(1 << 16):
-                    h.update(chunk)
-                    f.write(chunk)
-        if h.hexdigest() != str(asset["sha256"]).lower():
-            raise ReleaseError(f"checksum mismatch for {name}; the download was discarded")
-        tmp.replace(out)
-    finally:
-        tmp.unlink(missing_ok=True)
+        download_verified(asset["url"], out, str(asset["sha256"]), user_agent="io-updater",
+                          timeout=timeout, chunk=1 << 16)
+    except ChecksumError:
+        raise ReleaseError(f"checksum mismatch for {name}; the download was discarded") from None
     if out.suffix in ("", ".run", ".sh"):
         out.chmod(0o755)
     return out

@@ -4,10 +4,7 @@
 //                                   "Ask IO to edit this" button (IO edits through chat; no editor here)
 // Click the backdrop / the close button / Esc to dismiss.
 import { icon } from "../vendor/icons.js";
-
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+import { esc } from "../widgets/util.js";
 
 let el = null;
 let onKey = null;

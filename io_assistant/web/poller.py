@@ -206,9 +206,6 @@ class TrackerPoller:
             self._thread.join(timeout=timeout)
             self._thread = None
 
-    def poll_now(self) -> int:
-        return self._cycle()
-
     def _cycle(self) -> int:
         try:
             session = self._sf()

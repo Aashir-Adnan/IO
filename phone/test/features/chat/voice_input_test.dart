@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:io_phone/features/chat/voice_input.dart';
 
@@ -29,6 +30,13 @@ class FakeBackend implements VoiceBackend {
   Future<void> cancel() async => cancelled++;
 }
 
+class _Slow extends FakeBackend {
+  final Completer<String> c;
+  _Slow(this.c);
+  @override
+  Future<String> stop() => c.future;
+}
+
 void main() {
   late FakeBox box;
   late FakeBackend be;
@@ -48,6 +56,24 @@ void main() {
     t = t.add(Duration(milliseconds: (s * 1000).round()));
     v.tick();
   }
+
+  test('cancel while the words are being finalised drops them and sends nothing', () async {
+    final slow = Completer<String>();
+    final b = _Slow(slow);
+    final vi = VoiceInput(b, box, onSend: sent.add, now: () => t);
+    await vi.start();
+    b.l!.onPartial('call mum');
+    final sending = vi.sendNow();
+    await Future<void>.delayed(Duration.zero);
+    expect(vi.phase, VoicePhase.finishing);
+    final cancelling = vi.cancel();
+    slow.complete('call mum');
+    await Future.wait([sending, cancelling]);
+    expect(sent, isEmpty);
+    expect(box.text, isEmpty);
+    expect(b.cancelled, greaterThan(0));
+    expect(vi.phase, VoicePhase.idle);
+  });
 
   test('interim words land in the real input field while listening', () async {
     await v.start();

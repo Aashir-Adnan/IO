@@ -3,10 +3,8 @@ import { WavRecorder } from "../vendor/recorder.js";
 import { Lightbox } from "../components/lightbox.js";
 import { mountPeople } from "./people.js";
 import { holdToConfirm, collapse } from "../fx.js";
+import { esc } from "../widgets/util.js";
 
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || p;
 const fmtSize = (b) => {
   if (b == null) return "";

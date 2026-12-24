@@ -7,13 +7,13 @@
 import { icon } from "../vendor/icons.js";
 import { roll } from "../fx.js";
 import { createRenderer } from "../galaxy/renderer.js";
+import { esc } from "../widgets/util.js";
 import {
   PRESETS, layoutPlanets, layoutMembers, memberPosition, perspective, lookAt, mul, project,
   camEye, clampCam, flyStep, framePlanet, overview, pick, search, themeUniforms,
   resolveThisPlanet, targetFps, governor,
 } from "../galaxy/math.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const FOV = 0.85;
 const PIXEL_BUDGET = 1.6e6;          // internal render pixels at quality 1
 const ETYPES = new Set(["person", "place", "item", "occasion"]);

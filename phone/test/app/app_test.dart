@@ -35,6 +35,9 @@ class FakeChat extends ChangeNotifier implements ChatState {
   @override
   Future<void> send(String text) async {}
   @override
+  Future<void> stop() async => stops++;
+  var stops = 0;
+  @override
   Future<void> newChat() async {}
 }
 
