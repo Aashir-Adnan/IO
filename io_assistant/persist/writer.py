@@ -46,6 +46,7 @@ class _Dates:
     due_phrase: str | None
     when: DateResult
     due: DateResult
+    undated: bool = False     # a date was said but couldn't be grounded: no due-today default
 
 
 def _record_dates(rec, utterance: str, now: datetime, *, past: bool,
@@ -61,7 +62,11 @@ def _record_dates(rec, utterance: str, now: datetime, *, past: bool,
     # March 3rd") is a recurrence, not a date to ground
     if not rec.recurrence_phrase and not is_past_tense(utterance):
         slot = next((p for p in (rec.when_phrase, rec.due_phrase) if p and to_rrule(p)), None)
-        rec.recurrence_phrase = slot or (recover_recurrence(utterance) if todo else None)
+        said = recover_recurrence(utterance)
+        # the utterance's fuller rule wins over the slot's piece ("Wednesdays" of "Wednesdays and Sundays")
+        if slot and said and slot.lower() in said.lower():
+            slot = said
+        rec.recurrence_phrase = slot or (said if todo else None)
     # "on the last day of the month" is a date, not a repeat, when nothing says "every"
     if rec.recurrence_phrase and not to_rrule(rec.recurrence_phrase):
         g = ground(rec.recurrence_phrase, now)
@@ -106,6 +111,9 @@ class PersistResult:
     gate_reasons: list[str] = field(default_factory=list)
     # (table, id) of every row this call created — provenance for imports
     created: list[tuple[str, int]] = field(default_factory=list)
+    # date / repeat phrases that could not be grounded: the rows were stored
+    # without them (and the ack says so) instead of gating a clear task
+    undated: list[str] = field(default_factory=list)
 
 
 _ENTITY_LISTS = (
@@ -168,6 +176,7 @@ def persist_store(
 
     # 3. Gate check.
     gate_reasons: list[str] = []
+    undated: list[str] = []
     for (etype, _lname), outcome in outcomes.items():
         if getattr(outcome, "ambiguous", False):
             name = entity_names[(etype, _lname)]
@@ -185,19 +194,21 @@ def persist_store(
             gate_reasons.append(
                 f"low confidence ({rec.confidence}) on '{rec.title}'"
             )
-        for phrase, res in ((d.when_phrase, d.when), (d.due_phrase, d.due)):
-            if phrase and not res.ok:
-                gate_reasons.append(f"couldn't ground the date '{phrase}'")
+        # A clear task whose date words don't ground ("when I leave the office",
+        # "after lunch") is stored undated and the ack says so; never a gate.
+        if d.when_phrase and not d.when.ok:
+            undated.append(d.when_phrase)
+            d.when_phrase, d.when, d.undated = None, DateResult(None, True), True
+        if d.due_phrase and not d.due.ok:
+            undated.append(d.due_phrase)
+            d.due_phrase, d.due, d.undated = None, DateResult(None, True), True
         if rec.recurrence_phrase and to_rrule(rec.recurrence_phrase) is None:
-            gate_reasons.append(
-                f"couldn't read the repeat rule '{rec.recurrence_phrase}'"
-            )
+            undated.append(rec.recurrence_phrase)
+            rec.recurrence_phrase = None
 
     for occ in extraction.occasions:
         if occ.date_phrase and not ground(occ.date_phrase, now).ok:
-            gate_reasons.append(
-                f"couldn't ground the date '{occ.date_phrase}'"
-            )
+            undated.append(occ.date_phrase)
 
     if gate_reasons and not confirmed:
         return PersistResult(
@@ -212,7 +223,7 @@ def persist_store(
     #    write-pass rows, leaving the already-flushed utterance row intact.
     try:
         with session.begin_nested():
-            return _write(
+            res = _write(
                 session,
                 embedder,
                 resolver,
@@ -225,6 +236,8 @@ def persist_store(
                 entity_aliases,
                 dates,
             )
+            res.undated = list(dict.fromkeys(undated))
+            return res
     except PersistError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -343,6 +356,7 @@ def _write(
             and occurred is None
             and not rec.recurrence_phrase
             and not _is_someday(rec)
+            and not d.undated
         ):
             due = start_of_day(now)
 

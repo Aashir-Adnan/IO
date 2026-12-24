@@ -405,6 +405,248 @@ def _named_day(now: datetime, name: str, past: bool) -> DateResult:
     return _day(d)
 
 
+# --- lexical canonicalisation (round 3) -----------------------------------------
+# Grammar over token classes, so new wordings of the same thing ground too:
+# slang/foreign day words -> English, typos of day/month names -> the name,
+# number words -> digits ("twenty eighth" -> "28th"), clock phrases -> h:mm.
+_DAY_WORDS = {
+    "tomorrow": ("tmrw", "tmr", "tmw", "tmrow", "2morrow", "2moro", "2morow", "tomoz", "tomo", "tomorrw",
+                 "morgen", "domani", "amanhã", "amanha", "jutro", "yarın", "yarin", "zavtra", "завтра",
+                 "mañana", "manana", "demain", "kesho", "明日", "明天", "내일"),
+    "today": ("2day", "tday", "heute", "oggi", "hoje", "dzisiaj", "bugün", "bugun", "vandaag", "сегодня",
+              "hoy", "aujourd'hui", "aaj", "今日", "今天", "오늘"),
+    "tonight": ("tonite", "2nite", "2night", "tnight", "heute abend", "stasera", "ce soir", "esta noche"),
+    "the day after tomorrow": ("übermorgen", "ubermorgen", "dopodomani", "après-demain", "pasado mañana",
+                               "overmorgen", "pojutrze"),
+    "yesterday": ("ystrdy", "yday", "gestern", "ieri", "ontem", "wczoraj", "dün", "вчера"),
+}
+_DAY_WORD = {v: k for k, vs in _DAY_WORDS.items() for v in vs}
+_DAY_WORD_RE = re.compile(r"(?<![\w'])(" + "|".join(sorted(map(re.escape, _DAY_WORD), key=len, reverse=True))
+                          + r")(?![\w'])")
+_UNITS_W = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+            "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+            "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19}
+_TENS_W = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+_ORD_W = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+          "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14,
+          "fifteenth": 15, "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
+          "twentieth": 20, "thirtieth": 30}
+_NUM_RE = re.compile(
+    r"\b(?:(?P<tens>" + "|".join(_TENS_W) + r")(?:[\s-]+(?P<unit>" + "|".join(k for k in _UNITS_W if k != "zero")
+    + r"|" + "|".join(k for k in _ORD_W if _ORD_W[k] < 10) + r"))?|(?P<solo>"
+    + "|".join(sorted([*_UNITS_W, *_ORD_W], key=len, reverse=True)) + r"))\b")
+_CAL_WORDS = (*(w for w in _WEEKDAYS if len(w) > 4), "january", "february", "april", "august", "september",
+              "october", "november", "december", "tomorrow", "tonight", "yesterday")
+
+
+def _suffix(n: int) -> str:
+    return "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+
+
+def _numwords(text: str) -> str:
+    def rep(m: re.Match) -> str:
+        if m.group("tens"):
+            n, u = _TENS_W[m.group("tens")], m.group("unit")
+            if u is None:
+                return str(n)
+            if u in _ORD_W:
+                return f"{n + _ORD_W[u]}{_suffix(n + _ORD_W[u])}"
+            return str(n + _UNITS_W[u])
+        w = m.group("solo")
+        if w in _ORD_W:
+            # "second" is a unit of time and a count word ("every second week"): only as a day of the month
+            if w == "second" and not re.search(r"\b(?:the|of)\s+second\b|\bsecond\s+(?:of|" + _WEEKDAY_ALT + r")\b",
+                                               text):
+                return w
+            return f"{_ORD_W[w]}{_suffix(_ORD_W[w])}"
+        return str(_UNITS_W[w])
+    return _NUM_RE.sub(rep, text)
+
+
+def _fix_cal_typo(w: str) -> str:
+    from io_assistant.resolve.typos import _dl
+    if len(w) < 5 or w in _WEEKDAYS or w in _MONTHS or not w.isalpha():
+        return w
+    best = min((v for v in _CAL_WORDS if v[0] == w[0]), key=lambda v: _dl(w, v), default=None)
+    if best is None:
+        return w
+    return best if _dl(w, best) <= (2 if len(best) >= 7 else 1) else w
+
+
+_CLOCK_WORD = re.compile(
+    r"\b(?:(?P<half>half)\s+past|(?P<qp>quarter|a\s+quarter)\s+past|(?P<qt>quarter|a\s+quarter)\s+to|"
+    r"(?P<mp>\d{1,2})\s+(?:minutes?\s+)?past|(?P<mt>\d{1,2})\s+(?:minutes?\s+)?to)\s+(?P<h>\d{1,2})\b")
+
+
+def _clock_words(text: str) -> str:
+    def rep(m: re.Match) -> str:
+        h = int(m.group("h"))
+        if m.group("half"):
+            mm = 30
+        elif m.group("qp"):
+            mm = 15
+        elif m.group("mp"):
+            mm = int(m.group("mp"))
+        else:
+            mm = 60 - (15 if m.group("qt") else int(m.group("mt")))
+            h = (h - 1) or 12
+        if mm >= 60:
+            return m.group(0)
+        hh = h + 12 if 1 <= h <= 7 and not re.search(r"\b(?:am|morning)\b", text) else h
+        return f"{hh}:{mm:02d}"
+    text = re.sub(r"\b(\d{1,2}) o'?clock\b", lambda m: f"at {m.group(1)}", text)
+    return _CLOCK_WORD.sub(rep, text)
+
+
+def _canon(text: str) -> str:
+    """The date phrase in canonical words (see the table comment above)."""
+    text = re.sub(r"\b(\d{1,2})\s*a\s?m\b", r"\1am", text)
+    text = re.sub(r"\b(\d{1,2})\s*p\s?m\b", r"\1pm", text)
+    text = _DAY_WORD_RE.sub(lambda m: _DAY_WORD[m.group(1)], text)
+    text = re.sub(r"[a-z]+", lambda m: _fix_cal_typo(m.group(0)), text)
+    text = _numwords(text)
+    text = _clock_words(text)
+    # "january the 2nd" / "the 2nd of march" -> "2nd march"
+    text = re.sub(r"\b(" + _MONTH_ALT + r") the (\d{1,2}(?:st|nd|rd|th))\b", r"\1 \2", text)
+    text = re.sub(r"\b(" + _MONTH_ALT + r") (\d{1,2})(?:st|nd|rd|th)\b", r"\2 \1", text)
+    text = re.sub(r"\bthe (\d{1,2}(?:st|nd|rd|th)) of (" + _MONTH_ALT + r")\b", r"\1 \2", text)
+    text = re.sub(r"\b(\d{1,2}(?:st|nd|rd|th)) of (" + _MONTH_ALT + r")\b", r"\1 \2", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# moveable feasts and fixed holidays not in _NAMED_DAYS
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> datetime | None:
+    """The n-th (1..5, or -1 = last) given weekday of a month, as a naive date-time."""
+    first = datetime(year, month, 1)
+    if n > 0:
+        d = first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+        return d if d.month == month else None
+    last = first + relativedelta(months=1) - timedelta(days=1)
+    return last - timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def _holiday(name: str, year: int) -> datetime | None:
+    from dateutil.easter import easter
+    fixed = {"boxing day": (12, 26), "st stephen's day": (12, 26), "valentine's day": (2, 14), "valentine's": (2, 14),
+             "valentines day": (2, 14), "valentines": (2, 14), "halloween": (10, 31), "st patrick's day": (3, 17),
+             "st patricks day": (3, 17), "saint patrick's day": (3, 17), "independence day": (7, 4),
+             "bonfire night": (11, 5), "guy fawkes night": (11, 5), "guy fawkes": (11, 5),
+             "new year's": (1, 1), "new years": (1, 1), "hogmanay": (12, 31), "christmas eve eve": (12, 23),
+             "april fools' day": (4, 1), "april fools day": (4, 1), "may day": (5, 1), "earth day": (4, 22),
+             "remembrance day": (11, 11), "veterans day": (11, 11), "juneteenth": (6, 19)}
+    if name in fixed:
+        mo, d = fixed[name]
+        return datetime(year, mo, d)
+    e = datetime.combine(easter(year), datetime.min.time())
+    rel = {"easter": 0, "easter sunday": 0, "easter monday": 1, "good friday": -2, "maundy thursday": -3,
+           "palm sunday": -7, "ash wednesday": -46, "shrove tuesday": -47, "pancake day": -47,
+           "whit sunday": 49, "pentecost": 49}
+    if name in rel:
+        return e + timedelta(days=rel[name])
+    nth = {"thanksgiving": (11, 3, 4), "memorial day": (5, 0, -1), "labor day": (9, 0, 1), "labour day": (9, 0, 1),
+           "mlk day": (1, 0, 3), "martin luther king day": (1, 0, 3), "presidents day": (2, 0, 3),
+           "presidents' day": (2, 0, 3)}
+    if name in nth:
+        mo, wd, n = nth[name]
+        return _nth_weekday(year, mo, wd, n)
+    return None
+
+
+_HOLIDAY_RE = re.compile(r"(?:the )?((?:[a-z']+ ){0,3}?(?:day|eve eve|night|fawkes|easter|sunday|monday|friday|"
+                         r"thursday|wednesday|tuesday|thanksgiving|halloween|valentines?|valentine's|hogmanay|"
+                         r"pentecost|juneteenth|new year'?s))")
+_ORD_N = {"1st": 1, "first": 1, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5, "last": -1, "final": -1}
+_NTH_WD_RE = re.compile(r"(?:the )?(1st|2nd|3rd|4th|5th|last|final) (" + _WEEKDAY_ALT + r"|day) (?:of|in) "
+                        r"(?:(next|this) month|(" + _MONTH_ALT + r")(?: (\d{4}))?)")
+_BARE_DOM_RE = re.compile(r"(?:the )?(\d{1,2})(?:st|nd|rd|th)(?: of (?:(?:the|this) (month)|(next) month))?")
+_FROM_RE = re.compile(r"(?:in )?" + _QTY + r" ([a-z]+?)s? (from|after) (.+)")
+_REL_DAY_RE = re.compile(r"(?:the )?(?:(" + _QTY[1:-1] + r") )?days? (before|after) (.+)")
+_DEADLINE_RE = re.compile(r"(?:by|until|till|til|no later than|not later than|latest by|before) (.+)")
+
+
+def _ground_extra(text: str, now: datetime, past: bool) -> DateResult | None:
+    """Round-3 day grammar; None when nothing matched."""
+    m = _NTH_WD_RE.fullmatch(text)
+    if m:
+        n = _ORD_N[m.group(1)]
+        if m.group(3):
+            base = now + (relativedelta(months=1) if m.group(3) == "next" else timedelta())
+            y, mo = base.year, base.month
+        else:
+            mo = _MONTHS[m.group(4)]
+            y = int(m.group(5)) if m.group(5) else now.year
+            if not m.group(5) and mo < now.month and not past:
+                y += 1
+        if m.group(2) == "day":
+            first = datetime(y, mo, 1)
+            d = first if n == 1 else (first + relativedelta(months=1) - timedelta(days=1) if n == -1 else None)
+        else:
+            d = _nth_weekday(y, mo, _WEEKDAYS[m.group(2)], n)
+        return _day(d.replace(tzinfo=now.tzinfo)) if d is not None else None
+
+    m = _BARE_DOM_RE.fullmatch(text)
+    if m:
+        dom = int(m.group(1))
+        if not 1 <= dom <= 31:
+            return None
+        start = now.replace(day=1) + (relativedelta(months=1) if m.group(3) else timedelta())
+        for k in range(0, 3):
+            cand = start + relativedelta(months=k)
+            try:
+                d = cand.replace(day=dom)
+            except ValueError:
+                continue
+            if m.group(3) or m.group(2) or (d.date() >= now.date() if not past else d.date() <= now.date()):
+                return _day(d)
+            if past:
+                break
+        if past:
+            prev = now.replace(day=1) - relativedelta(months=1)
+            try:
+                return _day(prev.replace(day=dom))
+            except ValueError:
+                return None
+        return None
+
+    m = _FROM_RE.fullmatch(text)
+    if m and m.group(2) in _UNITS and _UNITS[m.group(2)] not in ("minutes", "hours"):
+        base = _ground_day(m.group(4), now, past) if m.group(4) not in ("now", "today") else _day(now)
+        if base is not None and base.value is not None:
+            return _day(base.value + relativedelta(**{_UNITS[m.group(2)]: _qty(m.group(1))}))
+
+    m = _REL_DAY_RE.fullmatch(text)
+    if m:
+        base = _ground_day(m.group(3), now, past)
+        if base is not None and base.value is not None:
+            n = _qty(m.group(1)) if m.group(1) else 1
+            return _day(base.value + timedelta(days=n if m.group(2) == "after" else -n))
+
+    m = _DEADLINE_RE.fullmatch(text)
+    if m:
+        target = m.group(1)
+        if target in ("the weekend", "weekend", "this weekend"):
+            target = "friday" if now.weekday() < 4 else "today"
+            return _ground_day(target, now, past)
+        base = _ground_day(target, now, past)
+        if base is not None and base.value is not None:
+            if text.startswith("before ") and base.precision == "day":
+                return _day(max(base.value - timedelta(days=1), now))
+            return base
+
+    m = _HOLIDAY_RE.fullmatch(text)
+    if m:
+        name = m.group(1)
+        d = _holiday(name, now.year)
+        if d is not None:
+            d = d.replace(tzinfo=now.tzinfo)
+            if not past and d.date() < now.date():
+                d = _holiday(name, now.year + 1).replace(tzinfo=now.tzinfo)
+            elif past and d.date() > now.date():
+                d = _holiday(name, now.year - 1).replace(tzinfo=now.tzinfo)
+            return _day(d)
+    return None
+
+
 def _ground_day(text: str, now: datetime, past: bool) -> DateResult | None:
     """A day/period with no clock time; None when nothing matched."""
     text = _strip_filler(text)
@@ -424,6 +666,9 @@ def _ground_day(text: str, now: datetime, past: bool) -> DateResult | None:
         return _day(now + timedelta(days=2))
     if text in ("day before yesterday", "the day before yesterday"):
         return _day(now - timedelta(days=2))
+    extra = _ground_extra(text, now, past)
+    if extra is not None:
+        return extra
 
     m = _WEEKEND_RE.fullmatch(text)
     if m:
@@ -495,6 +740,10 @@ def _ground_day(text: str, now: datetime, past: bool) -> DateResult | None:
 
 
 def _ground_one(text: str, now: datetime, past: bool) -> DateResult:
+    if _HOLIDAY_RE.fullmatch(_strip_filler(text)):        # "bonfire night" is a day, not 8pm
+        hol = _ground_extra(_strip_filler(text), now, past)
+        if hol is not None:
+            return hol
     t = _extract_time(text)
     if t is not None:
         rest, hour, minute = t
@@ -574,10 +823,16 @@ def ground(phrase: str | None, now: datetime, *, past: bool = False) -> DateResu
     if is_someday_phrase(phrase) and not _DATEISH.search(phrase):
         return DateResult(None, True)
 
-    text = _normalize(phrase)
+    text = _canon(_normalize(phrase))
     if text == "now":
         return DateResult(now, True, None, "time")
+    zoned = _zoned(text, now, past)
+    if zoned is not None:
+        return zoned
+    return _ground_text(text, now, past)
 
+
+def _ground_text(text: str, now: datetime, past: bool) -> DateResult:
     # an ISO date has dashes but is never a range
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         rng = _ground_range(text, now, past)
@@ -586,10 +841,44 @@ def ground(phrase: str | None, now: datetime, *, past: bool = False) -> DateResu
     return _ground_one(text, now, past)
 
 
+def _zoned(text: str, now: datetime, past: bool) -> DateResult | None:
+    """"4pm Berlin time on Monday", "3pm EST": the clock time is in that zone
+    (zoneinfo; the offset in force on that day). None when no zone is named."""
+    from io_assistant.resolve.zones import ZONE_RE_PART, zone_for
+    zone, span = None, None
+    m = re.search(r"\b((?:[a-z'.-]+ ){0,2}[a-z'.-]+) time\b", text)
+    if m:
+        words = m.group(1).split()
+        for k in range(len(words)):
+            z = zone_for(" ".join(words[k:]))
+            if z is not None:
+                start = m.start(1) + len(" ".join(words[:k])) + (1 if k else 0)
+                zone, span = z, (start, m.end())
+                break
+    if zone is None:
+        m = re.search(rf"(?<=\d|m|\s)({ZONE_RE_PART})\b", text)
+        if m and (m.start() == 0 or text[m.start() - 1] in " 0123456789m"):
+            zone, span = zone_for(m.group(1)), m.span(1)
+    if zone is None:
+        return None
+    rest = (text[: span[0]] + " " + text[span[1]:])
+    rest = re.sub(r"\s+", " ", re.sub(r"\bin\s*$|\bin (?=on\b)", "", rest)).strip()
+    # the day is the user's ("tomorrow" = their tomorrow); the clock time is the zone's
+    r = _ground_text(rest, now, past)
+    if not r.ok or r.value is None:
+        return None
+    return DateResult(r.value.replace(tzinfo=zone), True, r.end, r.precision)
+
+
 def _parse_absolute(phrase: str, now: datetime, past: bool = False) -> datetime | None:
     from dateutil import parser as _dateparser
 
     base = _noon(now).replace(tzinfo=None)
+    # fuzzy dateutil reads any lone number as a day ("1 day at a time" -> the 1st):
+    # only parse when there is a month name, a numeric date, a year or an ordinal day
+    if not re.search(r"\b(?:" + _MONTH_ALT + "|" + _WEEKDAY_ALT + r")\b|\d{1,4}[/.-]\d{1,2}|\b\d{4}\b|\b\d{1,2}(?:st|nd|rd|th)\b",
+                     phrase):
+        return None
     try:
         dt = _dateparser.parse(phrase, default=base, fuzzy=True)
     except (ValueError, OverflowError):
@@ -674,11 +963,30 @@ _TOKEN_RE = re.compile(
     r"|\b\d{1,2}:\d{2}\b"
     r"|\b(?:noon|midnight|midday)\b"
     r"|\bat\s+\d{1,2}\b(?![:.]?\d|\s*(?:st|nd|rd|th|%)\b)"
+    # round 3: number-word ordinals, clock words, holidays, slang/foreign day words
+    r"|\b(?:the\s+)?(?:(?:twenty|thirty)[\s-]?)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|"
+    r"eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)"
+    r"\s+(?:of\s+)?(?:" + _MON_FULL + r"|may)\b"
+    r"|\b(?:" + _MON_FULL + r")\s+(?:the\s+)?(?:(?:twenty|thirty)[\s-]?)?(?:first|second|third|fourth|fifth|sixth|"
+    r"seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|"
+    r"nineteenth|twentieth|thirtieth)\b"
+    r"|\b(?:half|quarter|a\s+quarter|\d{1,2})\s+(?:past|to)\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|"
+    r"ten|eleven|twelve)\b"
+    r"|\b(?:boxing\s+day|valentine'?s(?:\s+day)?|halloween|easter(?:\s+(?:sunday|monday))?|good\s+friday|"
+    r"thanksgiving|bonfire\s+night|st\.?\s+patrick'?s\s+day|hogmanay)\b"
+    r"|\b(?:the\s+)?(?:last|first|second|third|fourth|1st|2nd|3rd|4th)\s+(?:" + _WD_FULL + r")\s+(?:of|in)\s+(?:"
+    + _MON_FULL + r"|next\s+month|this\s+month)\b"
+    r"|\ba\s+week\s+from\s+(?:today|tomorrow|now)\b"
+    r"|\b(?:(?:next|this|on)\s+)?(?:tues|thurs|weds)\b"
+    r"|(?<![\w'])(?:tmrw|tmr|tmw|2morrow|2moro|tomoz|tonite|2nite|2day|morgen|domani|amanhã|amanha|jutro|yarın|yarin|"
+    r"zavtra|übermorgen|heute|oggi|hoje)(?![\w'])"
     r"|(?P<mod>\b(?:in\s+the\s+)?(?:morning|afternoon|evening|night)\b)",
     re.IGNORECASE,
 )
 _GAP_RE = re.compile(
-    r"(?:\s*(?:,|-|–|\b(?:at|on|around|about|by|from|to|until|till|through|thru|and|of|the)\b)\s*)*",
+    r"\s*(?:\s*(?:,|-|–|\b(?:at|on|around|about|by|from|to|until|till|through|thru|and|of|the)\b"
+    # a zone between a time and its day: "4pm Berlin time on Monday", "3pm EST tomorrow"
+    r"|\b(?:in\s+)?[a-z]+(?:\s+[a-z]+)?\s+time\b|\b(?:est|edt|cst|cdt|mst|mdt|pst|pdt|gmt|utc|bst|cet|cest|ist|jst)\b)\s*)*",
     re.IGNORECASE,
 )
 
@@ -764,7 +1072,36 @@ def to_rrule(phrase: str | None) -> str | None:
         text, n = rx.subn(" ", text)
         had_time = had_time or bool(n)
     text = re.sub(r"\b(?:on|at|in the|of|the)\b", " ", text)
+    text = re.sub(r"\s*,\s*", " and ", text)
     text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"^(?:weekly|every week) (?=\w+days?\b)", "every ", text)      # "weekly on Sundays"
+    text = re.sub(r"\band and\b", "and", text)
+    text = _numwords(text) if re.search(r"\b(?:every|each)\b", text) else text
+    simple = {
+        "quarterly": "FREQ=MONTHLY;INTERVAL=3", "every quarter": "FREQ=MONTHLY;INTERVAL=3",
+        "each quarter": "FREQ=MONTHLY;INTERVAL=3", "fortnightly": "FREQ=WEEKLY;INTERVAL=2",
+        "biweekly": "FREQ=WEEKLY;INTERVAL=2", "every fortnight": "FREQ=WEEKLY;INTERVAL=2",
+        "every two weeks": "FREQ=WEEKLY;INTERVAL=2", "hourly": "FREQ=HOURLY", "every hour": "FREQ=HOURLY",
+        "once a day": "FREQ=DAILY", "once a week": "FREQ=WEEKLY", "once a month": "FREQ=MONTHLY",
+        "once a year": "FREQ=YEARLY", "twice a day": "FREQ=DAILY;BYHOUR=9,21",
+        "twice daily": "FREQ=DAILY;BYHOUR=9,21", "two times a day": "FREQ=DAILY;BYHOUR=9,21",
+        "three times a day": "FREQ=DAILY;BYHOUR=8,14,20", "3 times a day": "FREQ=DAILY;BYHOUR=8,14,20",
+        "biannually": "FREQ=MONTHLY;INTERVAL=6", "twice a year": "FREQ=MONTHLY;INTERVAL=6",
+        "every six months": "FREQ=MONTHLY;INTERVAL=6",
+    }
+    if text in simple:
+        return simple[text]
+    if had_time and text in ("every", "each", "daily", "nightly") or re.fullmatch(
+            r"(?:every|each) (?:morning|evening|night|afternoon)|nightly", phrase.strip().lower()):
+        return "FREQ=DAILY"
+    m = re.fullmatch(r"(?:every|each) (\d+|other|second) (hour|minute|min)s?", text)
+    if m:
+        n = 2 if m.group(1) in ("other", "second") else int(m.group(1))
+        freq = "HOURLY" if m.group(2) == "hour" else "MINUTELY"
+        return f"FREQ={freq}" + (f";INTERVAL={n}" if n > 1 else "")
+    m = re.fullmatch(r"(?:monthly|every month|each month) (\d{1,2})(?:st|nd|rd|th)?", text)
+    if m and 1 <= int(m.group(1)) <= 31:
+        return f"FREQ=MONTHLY;BYMONTHDAY={int(m.group(1))}"
 
     if text in ("every day", "daily", "each day", "everyday") or (had_time and text in ("every", "each", "daily")):
         return "FREQ=DAILY"
@@ -813,7 +1150,8 @@ def to_rrule(phrase: str | None) -> str | None:
     return None
 
 
-_CUE_RE = re.compile(r"\b(?:yearly|annually|daily|weekly|monthly|every|each)\b[^,.;!?]*", re.IGNORECASE)
+_CUE_RE = re.compile(r"\b(?:yearly|annually|daily|weekly|monthly|fortnightly|quarterly|hourly|nightly|every|each|"
+                     r"once\s+a|twice\s+a|(?:mon|tues|wednes|thurs|fri|satur|sun)days\b)\b[^.;!?]*", re.IGNORECASE)
 
 
 def recover_recurrence(utterance: str | None) -> str | None:

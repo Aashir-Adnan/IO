@@ -740,6 +740,11 @@ class Orchestrator:
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
             return HandleResult("unknown", None, reply, intent_kind="answer")
+        if not confirmed:
+            from io_assistant.route.clock import tz_answer
+            if (reply := tz_answer(text, now)) is not None:      # zoneinfo, no model
+                return self._say(session, text, reply, marker="clock",
+                                 source=source, captured_at=captured_at)
         if not confirmed and split:
             guarded = self._guards(session, text, now, source=source,
                                    captured_at=captured_at, history=history)
@@ -1918,6 +1923,9 @@ class Orchestrator:
 
         # deterministic first: the ack is a template over the persisted rows
         message = ack_text(session, result, extraction, now)
+        if result.undated:
+            said = " or ".join(f"“{p}”" for p in result.undated[:2])
+            message += f" I couldn't pin down a date from {said}, so it's saved without one."
         return HandleResult(
             "store", result, message,
             cards=store_cards(session, result), intent_kind="ack",

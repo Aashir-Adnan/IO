@@ -142,3 +142,10 @@ def test_clean_file_summary_untouched(tmp_path):
                           AgentTurn("Rent is 1200.", [])])
     res = _loop(tmp_path, be).run("what's in a.txt")
     assert res.answer == "Rent is 1200."
+
+
+@requires_db
+def test_time_zone_question_is_answered_without_the_model(world):
+    o, be, db = world
+    res = o.handle("What time is it in Tokyo right now if it's 10 here in London?", captured_at=NOW)
+    assert "7 pm" in res.message and be.calls == [] and _n(db) == 0

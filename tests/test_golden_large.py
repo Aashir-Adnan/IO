@@ -102,8 +102,11 @@ def test_big_seed_is_big():
 
 @pytest.mark.parametrize("case", DET_CASES, ids=[c["id"] for c in DET_CASES])
 def test_deterministic_layer(case):
-    if case["id"] in KNOWN_GAPS:
-        pytest.xfail(KNOWN_GAPS[case["id"]])
     from io_assistant.resolve.dates import local_tz
     det = dict(case["det"], _text=case.get("say", ""))
-    assert checks.run_det(det, NOW.replace(tzinfo=local_tz())) is None
+    err = checks.run_det(det, NOW.replace(tzinfo=local_tz()))
+    if case["id"] in KNOWN_GAPS:
+        # a known gap that passes now must leave large/known_gaps.yaml
+        assert err is not None, f"{case['id']} passes now: remove it from large/known_gaps.yaml"
+        pytest.xfail(KNOWN_GAPS[case["id"]])
+    assert err is None
