@@ -195,3 +195,34 @@ def test_named_lists_resolve_by_synonym_and_count(db):
     ans = answer_intent(db, match_query_intent("How many things are on my shopping list?"), now)
     assert ans.text.startswith("3 items") and "milk" in ans.text
     assert answer_intent(db, match_query_intent("what's on my zanzibar list"), now) is None
+
+
+@_pytest.mark.parametrize("t,name,ent", [
+    ("Did I pay the council tax?", "did_i", "pay the council tax"), ("have I renewed the car insurance yet?", "did_i", "renewed the car insurance"),
+    ("did I call the plumber already", "did_i", "call the plumber"), ("What did I spend on December 22nd?", "spent", "on December 22nd"),
+    ("how much did I spend last week?", "spent", "last week"), ("did I say anything about the wifi?", None, None),
+    ("when did I last see Dan?", "last_seen", "Dan"),
+])
+def test_status_and_spend_intents(t, name, ent):
+    qi = match_query_intent(t)
+    assert (qi.name if qi else None) == name and (qi.entity if qi else None) == ent, (t, qi)
+
+
+@requires_db
+def test_status_and_spend_answers(db):
+    from io_assistant.db import models as m
+    from io_assistant.query.intents import answer_intent
+    from io_assistant.resolve.dates import local_tz
+    now = _dt.datetime(2026, 12, 24, 10, tzinfo=local_tz())
+    u = m.Utterance(text="x", source="text", captured_at=now); db.add(u); db.flush()
+    for k, t, st, occ in [("task", "Pay council tax", "done", None), ("task", "Pay credit card bill", "open", None),
+                          ("expense", "Spent 18 dollars on lunch with Dan on December 22", None, _dt.datetime(2026, 12, 22, 13, tzinfo=local_tz())),
+                          ("expense", "Spent 62 dollars on groceries on December 20", None, _dt.datetime(2026, 12, 20, 12, tzinfo=local_tz()))]:
+        db.add(m.Record(kind=k, domain="finance", title=t, status=st, occurred_at=occ, source_utterance_id=u.id))
+    db.flush()
+    assert answer_intent(db, match_query_intent("Did I pay the council tax?"), now).text.startswith("Yes")
+    assert answer_intent(db, match_query_intent("did I pay the credit card bill yet?"), now).text.startswith("Not yet")
+    assert answer_intent(db, match_query_intent("did I water the zanzibar plants?"), now) is None
+    t = answer_intent(db, match_query_intent("What did I spend on December 22nd?"), now).text
+    assert "18" in t and "62" not in t
+    assert answer_intent(db, match_query_intent("what did I spend on groceries?"), now) is None

@@ -48,6 +48,11 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("tasks", _full(r"what\s+(?:do|else\s+do)\s+i\s+(?:need|have|got)\s+to\s+do" + _FOR_W)),
     ("tasks", _full(r"what'?s\s+on\s+my\s+(?:plate|to-?do(?:\s+list)?|list)" + _FOR_W)),
     ("tasks", _full(r"(?:(?:and\s+)?now\s+)?what'?s\s+on\s+my\s+list" + _FOR_W)),
+    # "did I pay the council tax?": the status of a task, from its row
+    ("did_i", _full(r"(?:have|did)\s+i\s+(?:already\s+|ever\s+)?(?!(?:say|tell|mention|note|write|add|save|see|meet|"
+                    r"saw|met|hang|catch|ask|talk|speak|book\s+a|get\s+any)\b)(?P<what>[\w' -]{3,60}?)(?:\s+yet|\s+already)?")),
+    # "what did I spend on December 22nd?"
+    ("spent", _full(r"(?:what|how\s+much)\s+did\s+i\s+spend\s+(?P<when>(?:on|in|over|last|this|yesterday|today)\b[\w' -]*?)")),
     # a named list: "read me my movie list", "how many things are on my grocery list?"
     ("count_list", _full(r"how\s+many\s+(?:things|items|entries|\w+s)\s+(?:are\s+|do\s+i\s+have\s+)?(?:there\s+)?(?:on|in)\s+"
                          r"(?:my|the|our)\s+(?P<coll>[\w' -]+?)\s+list")),
@@ -98,7 +103,7 @@ def match_query_intent(text: str) -> QueryIntent | None:
         win = re.sub(r"\s+", " ", (g.get("win") or "").lower()) or None
         if win == "tonight":
             win = "today"
-        return QueryIntent(name=name, window=win, entity=(g.get("who") or None),
+        return QueryIntent(name=name, window=win, entity=(g.get("who") or g.get("what") or g.get("when") or None),
                            collection=(g.get("coll") or None))
     return None
 
@@ -341,7 +346,57 @@ def _list_items(session, qi, now, count: bool):
     return IntentAnswer(f"On your {label}:\n" + "\n".join(f"- {t}" for t in titles[:30]), [r.id for r in rows][:30])
 
 
+_PAST = {"paid": "pay", "rang": "ring", "sent": "send", "bought": "buy", "took": "take", "made": "make",
+         "wrote": "write", "did": "do", "went": "go", "got": "get", "gave": "give", "told": "tell"}
+
+
+def _status_of(session, qi, now):
+    """The task the question names (fuzzy, every content word), and what its row says."""
+    from rapidfuzz import fuzz
+    what = (qi.entity or "").strip()
+    words = [_PAST.get(w, w) for w in re.findall(r"[a-z']+", what.lower())]
+    if len(words) < 2:
+        return None
+    q = " ".join(words)
+    best, pick = 0.0, None
+    for r in session.execute(select(m.Record).where(m.Record.status.is_not(None))).scalars():
+        sc = fuzz.token_set_ratio(q, r.title.lower())
+        if sc > best:
+            best, pick = sc, r
+    if pick is None or best < 85:
+        return None
+    t = pick.title
+    if pick.status == "done":
+        when = f", {_label(pick.completed_at, now)}" if pick.completed_at else ""
+        return IntentAnswer(f"Yes: “{t}” is marked done{when}.", [pick.id])
+    if pick.status == "dropped":
+        return IntentAnswer(f"No: “{t}” was dropped.", [pick.id])
+    due = f", due {_label(pick.due_at, now)}" if pick.due_at else ""
+    return IntentAnswer(f"Not yet: “{t}” is still open{due}.", [pick.id])
+
+
+def _spent(session, qi, now):
+    from io_assistant.query.profile import second_person
+    from io_assistant.resolve.dates import ground
+    phrase = re.sub(r"^(?:on|in|over)\s+", "", (qi.entity or "").strip(), flags=re.I)
+    r = ground(phrase, now, past=True) if phrase else None
+    if r is None or not r.ok or r.value is None:
+        return None                              # "on groceries": not a date
+    lo = start_of_day(r.value)
+    hi = start_of_day(r.end or r.value) + timedelta(days=1)
+    rows = session.execute(select(m.Record).where(
+        m.Record.kind.in_(("expense", "purchase", "payment", "spend")),
+        m.Record.occurred_at >= lo, m.Record.occurred_at < hi).order_by(m.Record.occurred_at)).scalars().all()
+    if not rows:
+        return IntentAnswer(f"I don't have any spending noted for {phrase}.", [])
+    return IntentAnswer(f"For {phrase}:\n" + "\n".join(f"- {second_person(x.title)}" for x in rows), [x.id for x in rows])
+
+
 def answer_intent(session, qi: QueryIntent, now: datetime, *, resolver=None) -> IntentAnswer | None:
+    if qi.name == "did_i":
+        return _status_of(session, qi, now)
+    if qi.name == "spent":
+        return _spent(session, qi, now)
     if qi.name in ("list", "count_list"):
         return _list_items(session, qi, now, qi.name == "count_list")
     if qi.name == "tasks":
