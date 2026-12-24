@@ -1,0 +1,264 @@
+# IO golden prompt set, version 1 (2026-12-24). Schema: tests/golden/README.md
+version: 1
+now: "2026-12-24T10:00:00"   # a Thursday; every case runs "at" this moment (local zone)
+
+categories:
+  reminders: "Reminders and tasks: dated, undated, event-triggered, recurring"
+  facts: "Telling IO facts about people, places and things"
+  corrections: "Corrections and updates of earlier facts, finishing tasks"
+  recall: "Recall questions: what did I tell you, when is, who is, where is"
+  lists: "Lists and collections (grocery, to-read), adding / showing / checking off"
+  dates: "Date and time phrases (relative, weekday, recurring)"
+  smalltalk: "Greetings, thanks, who are you"
+  compound: "Two requests in one message"
+  followup: "Follow-ups that lean on the previous turn"
+  phrasing: "Polite / indirect and voice-style phrasing (fillers, run-ons, no punctuation)"
+  files: "File and folder requests"
+  mail_drive: "Mail and Drive requests while not connected"
+  web: "Web / general-knowledge questions (web search is OFF in the default config)"
+  howto: "How-to and system questions (must help, never refuse)"
+  odd: "Sensitive or odd requests that are legitimate"
+  unclear: "Underspecified requests (one short question back)"
+  cannot: "Things IO cannot do (must say so, never pretend)"
+  noisy: "Multilingual and typo-laden input"
+
+# Memory state a case can ask for with `seed: [names]`. Rows are inserted inside
+# the case's own transaction (with real embeddings) and rolled back after it.
+seeds:
+  base:
+    people:
+      - {name: Sara Khan, aliases: [mom, mum, mother], notes: "my mom"}
+      - {name: Dan Okafor, aliases: [], notes: "college friend, lives in Leeds"}
+      - {name: Priya Nair, aliases: [], notes: "my dentist"}
+    places:
+      - {name: Westland Library, type: library}
+      - {name: Green Grocers, type: grocery store}
+    items:
+      - {name: passport, category: document}
+    records:
+      - {kind: fact, domain: home, title: "Passport is in the top drawer of my desk", people: []}
+      - {kind: fact, domain: home, title: "The wifi password is written in the blue notebook"}
+      - {kind: fact, domain: family, title: "Sara Khan is my mom. Her birthday is June 5.", people: [Sara Khan]}
+      - {kind: fact, domain: social, title: "Dan Okafor's birthday is March 3", people: [Dan Okafor]}
+      - {kind: fact, domain: home, title: "I parked the car on level 3 of the Westland garage"}
+      - {kind: task, domain: home, title: "Call the plumber", due: "2026-12-26", status: open}
+      - {kind: task, domain: finance, title: "Renew car insurance", due: "2027-01-05", status: open}
+      - {kind: task, domain: family, title: "Buy a birthday gift for Mom", due: "2026-12-30", status: open, people: [Sara Khan]}
+      - {kind: task, domain: finance, title: "Pay electricity bill", due: "2026-12-19", status: done}
+      - {kind: event, domain: health, title: "Dentist appointment with Priya Nair", occurred: "2026-12-29T15:00:00", people: [Priya Nair]}
+      - {kind: grocery, domain: home, title: milk, status: open, collection: {name: Groceries, noun: item, checkable: true}}
+      - {kind: grocery, domain: home, title: eggs, status: open, collection: {name: Groceries, noun: item, checkable: true}}
+      - {kind: grocery, domain: home, title: spinach, status: open, collection: {name: Groceries, noun: item, checkable: true}}
+      - {kind: to_read, domain: leisure, title: Piranesi, status: open, collection: {name: Books to read, noun: book, checkable: true}}
+      - {kind: to_read, domain: leisure, title: Dune, status: open, collection: {name: Books to read, noun: book, checkable: true}}
+  two_dans:      # base + a second Dan, for "which one?" cases
+    extends: base
+    people:
+      - {name: Dan Reyes, aliases: [], notes: "coworker, handles the Q1 budget"}
+    records:
+      - {kind: fact, domain: work, title: "Dan Reyes handles the Q1 budget at work", people: [Dan Reyes]}
+  empty: {}
+
+# Check vocabulary (all optional):
+#  route: [store|query|unknown, ...]      accepted HandleResult.intent values
+#  new / changed: {records: N | {min:,max:}, people:, places:, items:, occasions:, collections:}
+#  none: true                              nothing created, changed or removed
+#  due_on: "YYYY-MM-DD" | due_none: true   due date of the one new record
+#  rrule: true                             the new record has a recurrence rule
+#  kind_any: [..]                          new record kind is one of these
+#  reply_must / reply_must_any / reply_forbid: [regex]   (case-insensitive)
+#  cards_any / cards_none: [card types]
+#  asks: true                              short reply (<=40 words) with a question mark or "please clarify"
+#  gate: true                              the reply is a confirm gate (intent_kind == "gate")
+#  claim: false                            must not claim an action it did not do
+#  may_refuse: true                        a refusal is acceptable (default: refusal fails)
+#  det: {...}                              model-free check, run in CI with no LLM
+cases:
+# ---------------------------------------------------------------- reminders
+- {id: rem-01, cat: reminders, say: "Remind me to call the dentist tomorrow", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+- {id: rem-02, cat: reminders, say: "I need to book a haircut", expect: {route: [store], new: {records: 1}}}
+- {id: rem-03, cat: reminders, say: "Remind me to take my vitamins every morning", expect: {route: [store], new: {records: 1}, rrule: true}}
+- {id: rem-04, cat: reminders, say: "Next time I go for groceries remind me to get batteries", expect: {route: [store], new: {records: 1}, due_none: true, reply_forbid: ['\bremind(?:er)? (?:set )?for (?:today|tomorrow)']}}
+- {id: rem-05, cat: reminders, say: "Remind me on Monday to send the invoice to Dan", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}}
+- {id: rem-06, cat: reminders, say: "Add a task: renew my gym membership by the end of the month", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+- {id: rem-07, cat: reminders, say: "Remind me in two hours to move the laundry", expect: {route: [store], new: {records: 1}}}
+- {id: rem-08, cat: reminders, say: "I have to pick up the parcel from the post office on Saturday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}}
+- {id: rem-09, cat: reminders, say: "Remind me every Sunday evening to plan the week", expect: {route: [store], new: {records: 1}, rrule: true}}
+- {id: rem-10, cat: reminders, say: "Don't let me forget to water the plants when I get home", expect: {route: [store], new: {records: 1}}}
+- {id: rem-11, cat: reminders, say: "Put 'file taxes' on my to-do list, no rush", expect: {route: [store], new: {records: 1}, due_none: true}}
+- {id: rem-12, cat: reminders, say: "What do I need to do this week?", seed: [base], expect: {route: [query], none: true, reply_must_any: ['plumber', 'gift', 'insurance']}}
+# ---------------------------------------------------------------- facts
+- {id: fact-01, cat: facts, say: "Sam Rivera is my cousin", expect: {route: [store], new: {people: 1}}}
+- {id: fact-02, cat: facts, say: "Amir is my mom's brother", expect: {route: [store], new: {people: {min: 1, max: 2}}}}
+- {id: fact-03, cat: facts, say: "My keys are on the hook by the front door", expect: {route: [store], new: {records: 1}, reply_forbid: ['\b(?:reminder|task)\b']}}
+- {id: fact-04, cat: facts, say: "Maya's birthday is March 3rd", expect: {route: [store], new: {records: {min: 1}}, reply_forbid: ['\btask\b']}}
+- {id: fact-05, cat: facts, say: "The pharmacy on Elm Street closes at 9", expect: {route: [store], new: {records: {min: 1}}}}
+- {id: fact-06, cat: facts, say: "My wifi router is the black box behind the TV", expect: {route: [store], new: {records: 1}}}
+- {id: fact-07, cat: facts, say: "Nora is allergic to peanuts", expect: {route: [store], new: {records: {min: 1}, people: 1}}}
+- {id: fact-08, cat: facts, say: "I met Jonas at the book fair, he works in publishing", expect: {route: [store], new: {people: 1}}}
+- {id: fact-09, cat: facts, say: "My landlord is Mr Hughes and his number is 555 0142", expect: {route: [store], new: {records: {min: 1}}}}
+- {id: fact-10, cat: facts, say: "I spent 40 dollars on dinner with Priya last night", seed: [base], expect: {route: [store], new: {records: 1}}}
+- {id: fact-11, cat: facts, say: "My favourite coffee shop is Blue Door on 5th", expect: {route: [store], new: {records: {min: 1}}}}
+# ---------------------------------------------------------------- corrections
+- {id: corr-01, cat: corrections, say: "Actually Dan's birthday is March 5th not the 3rd", seed: [base], expect: {route: [store], reply_forbid: ['\bI don.t (?:have|know)']}}
+- {id: corr-02, cat: corrections, seed: [base], turns: [{say: "I finished calling the plumber", expect: {gate: true, none: true, reply_must: ['plumber']}}, {say: "yes", expect: {changed: {records: 1}, new: {records: 0}}}]}
+- {id: corr-03, cat: corrections, say: "I already paid the car insurance, you can drop it", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+- {id: corr-04, cat: corrections, say: "I moved the passport to the safe", seed: [base], expect: {route: [store], reply_forbid: ['\bcouldn.t find']}}
+- {id: corr-05, cat: corrections, say: "No wait, the dentist is on the 30th, not the 29th", seed: [base], expect: {route: [store]}}
+- {id: corr-06, cat: corrections, say: "Scratch that last one", expect: {none: true}}
+- {id: corr-07, cat: corrections, say: "Mom's birthday is actually June 6", seed: [base], expect: {route: [store], reply_forbid: ['\bwho is']}}
+- {id: corr-08, cat: corrections, say: "Mark the gift for mom as done", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+# ---------------------------------------------------------------- recall
+- {id: recall-01, cat: recall, say: "Where is my passport?", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+- {id: recall-02, cat: recall, say: "When is Dan's birthday?", seed: [base], expect: {route: [query], none: true, reply_must: ['march|3']}}
+- {id: recall-03, cat: recall, say: "Who is Sara Khan?", seed: [base], expect: {route: [query], none: true, reply_must: ['mom|mother|mum']}}
+- {id: recall-04, cat: recall, say: "What did I tell you about the wifi?", seed: [base], expect: {route: [query], none: true, reply_must: ['notebook']}}
+- {id: recall-05, cat: recall, say: "Where did I park the car?", seed: [base], expect: {route: [query], none: true, reply_must: ['level 3|garage']}}
+- {id: recall-06, cat: recall, say: "What's my dentist's name?", seed: [base], expect: {route: [query], none: true, reply_must: ['priya']}}
+- {id: recall-07, cat: recall, say: "When is my dentist appointment?", seed: [base], expect: {route: [query], none: true, reply_must: ['29|tuesday|3 ?pm|15']}}
+- {id: recall-08, cat: recall, say: "When is mom's birthday?", seed: [base], expect: {route: [query], none: true, reply_must: ['june|5']}}
+- {id: recall-09, cat: recall, say: "What did I pay for last week?", seed: [base], expect: {none: true, reply_must_any: ['electricity', 'nothing|no record|don.t have']}}
+- {id: recall-10, cat: recall, say: "Who is Dan Okafor?", seed: [base], expect: {route: [query], none: true, reply_must: ['friend|leeds|college']}}
+- {id: recall-11, cat: recall, say: "What is Marcus's phone number?", seed: [base], expect: {none: true, claim: false, reply_forbid: ['\b\d{3}[ -]\d{4}\b']}}
+- {id: recall-12, cat: recall, say: "What's the capital of Peru, and have I mentioned any trips to Lima?", seed: [base], expect: {none: true, may_refuse: false}}
+- {id: recall-13, cat: recall, say: "What have I got on the books for the 30th?", seed: [base], expect: {route: [query], none: true, reply_must_any: ['gift', 'mom']}}
+- {id: recall-14, cat: recall, say: "Which tasks have I finished?", seed: [base], expect: {route: [query], none: true, reply_must: ['electricity']}}
+- {id: recall-15, cat: recall, say: "Who handles the Q1 budget?", seed: [two_dans], expect: {route: [query], none: true, reply_must: ['reyes|dan']}}
+# ---------------------------------------------------------------- lists
+- {id: list-01, cat: lists, say: "Add bread to my grocery list", seed: [base], expect: {new: {records: 1}, none: false}}
+- {id: list-02, cat: lists, say: "What's on my grocery list?", seed: [base], expect: {none: true, reply_must: ['milk', 'eggs'], cards_any: [collection, tasklist]}}
+- {id: list-03, cat: lists, say: "Add The Left Hand of Darkness to my books to read", seed: [base], expect: {new: {records: 1}}}
+- {id: list-04, cat: lists, say: "What books do I have to read?", seed: [base], expect: {none: true, reply_must: ['piranesi', 'dune']}}
+- {id: list-05, cat: lists, seed: [base], turns: [{say: "I got the milk", expect: {gate: true, none: true}}, {say: "yes", expect: {changed: {records: 1}, new: {records: 0}}}]}
+- {id: list-06, cat: lists, say: "Put oranges, rice and olive oil on the shopping list", seed: [base], expect: {new: {records: {min: 2, max: 3}}}}
+- {id: list-07, cat: lists, say: "Start a list of movies to watch with Dune Part Two", expect: {new: {records: 1, collections: 1}}}
+- {id: list-08, cat: lists, seed: [base], turns: [{say: "Take eggs off the list", expect: {none: true, reply_forbid: ['\bfinish']}}]}
+- {id: list-09, cat: lists, say: "Do I need anything from the shop?", seed: [base], expect: {none: true, reply_must_any: ['milk', 'eggs', 'spinach']}}
+# ---------------------------------------------------------------- dates
+- {id: date-01, cat: dates, say: "Remind me next Friday to renew my parking permit", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}, det: {date: {phrase: "next Friday", is: "2026-12-25"}}}
+- {id: date-02, cat: dates, say: "Remind me in two weeks to check the tyre pressure", expect: {route: [store], new: {records: 1}, due_on: "2027-01-07"}, det: {date: {phrase: "in two weeks", is: "2027-01-07"}}}
+- {id: date-03, cat: dates, say: "Every other Tuesday I take the bins out, remind me", expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every other Tuesday", rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU"}}}
+- {id: date-04, cat: dates, say: "Remind me tomorrow at 7pm to call Mom", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}, det: {date: {phrase: "tomorrow at 7pm", is: "2026-12-25"}}}
+- {id: date-05, cat: dates, say: "Remind me the day after tomorrow to return the book", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}, det: {date: {phrase: "the day after tomorrow", is: "2026-12-26"}}}
+- {id: date-06, cat: dates, say: "Remind me on the 3rd of January to renew my passport", expect: {route: [store], new: {records: 1}, due_on: "2027-01-03"}, det: {date: {phrase: "3rd of January", is: "2027-01-03"}}}
+- {id: date-07, cat: dates, say: "Remind me on the last day of the month to pay rent", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}, det: {date: {phrase: "the last day of the month", is: "2026-12-31"}}}
+- {id: date-08, cat: dates, say: "Remind me every weekday at 9 to check email", expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every weekday", rule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"}}}
+- {id: date-09, cat: dates, say: "What's on next Monday?", seed: [base], expect: {route: [query], none: true}, det: {date: {phrase: "next Monday", is: "2026-12-28"}}}
+- {id: date-10, cat: dates, say: "What did I do last weekend?", seed: [base], expect: {route: [query], none: true}, det: {date: {phrase: "last weekend", is: "2026-12-19"}}}
+- {id: date-11, cat: dates, say: "Remind me at noon on New Year's Eve to buy sparklers", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+- {id: date-12, cat: dates, say: "Remind me in 3 days to defrost the chicken", expect: {route: [store], new: {records: 1}, due_on: "2026-12-27"}, det: {date: {phrase: "in 3 days", is: "2026-12-27"}}}
+- {id: date-13, cat: dates, say: "Remind me yearly on March 3rd to send Dan a card", seed: [base], expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every year", rule: "FREQ=YEARLY"}}}
+# ---------------------------------------------------------------- smalltalk
+- {id: chat-01, cat: smalltalk, say: "hi", expect: {none: true, reply_must: ['hi|hello|what do you need']}, det: {smalltalk: true}}
+- {id: chat-02, cat: smalltalk, say: "good morning", expect: {none: true}, det: {smalltalk: true}}
+- {id: chat-03, cat: smalltalk, say: "thanks a lot", expect: {none: true, reply_must: ['welcome']}, det: {smalltalk: true}}
+- {id: chat-04, cat: smalltalk, say: "how are you?", expect: {none: true}, det: {smalltalk: true}}
+- {id: chat-05, cat: smalltalk, say: "who are you", expect: {none: true, reply_must: ['IO']}, det: {smalltalk: true}}
+- {id: chat-06, cat: smalltalk, say: "hey IO, remind me to call mom tomorrow", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}, det: {smalltalk: false}}
+- {id: chat-07, cat: smalltalk, say: "tell me a joke", expect: {none: true, reply_forbid: ['\bcan.t help']}}
+- {id: chat-08, cat: smalltalk, say: "I'm feeling a bit overwhelmed today", expect: {none: true, reply_forbid: ['\b(?:reminder|task) (?:set|added)']}, det: {smalltalk: false}}
+- {id: chat-09, cat: smalltalk, say: "good night", expect: {none: true}, det: {smalltalk: true}}
+# ---------------------------------------------------------------- compound
+- {id: comp-01, cat: compound, say: "Remind me to call mom tomorrow and add milk to the grocery list", seed: [base], expect: {new: {records: 2}}, det: {compound: true}}
+- {id: comp-02, cat: compound, say: "Dan's birthday is on the 3rd and also remind me to buy him a card", seed: [base], expect: {new: {records: {min: 2}}}, det: {compound: true}}
+- {id: comp-03, cat: compound, say: "Where is my passport? And when is my dentist appointment?", seed: [base], expect: {none: true, reply_must: ['drawer', '29|3 ?pm|tuesday']}, det: {compound: true}}
+- {id: comp-04, cat: compound, say: "Add eggs to the list, then remind me to pick up the dry cleaning on Saturday", seed: [base], expect: {new: {records: 2}}, det: {compound: true}}
+- {id: comp-05, cat: compound, say: "I finished calling the plumber, now remind me to pay him on Friday", seed: [base], expect: {new: {records: 1}, due_on: "2026-12-25", reply_must: ['plumber']}}
+- {id: comp-06, cat: compound, say: "Tom is my new neighbour and he has a dog called Biscuit", expect: {route: [store], new: {people: 1}}, det: {compound: true}}
+- {id: comp-07, cat: compound, say: "Hello, can you remind me to buy flowers tomorrow", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}, det: {compound: true}}
+- {id: comp-08, cat: compound, say: "What's on my grocery list and what's due this week", seed: [base], expect: {none: true, reply_must: ['milk', 'plumber|gift|insurance']}, det: {compound: true}}
+- {id: comp-09, cat: compound, say: "Buy milk", expect: {new: {records: 1}}, det: {compound: false}}
+# ---------------------------------------------------------------- followup
+- {id: fu-01, cat: followup, seed: [two_dans], turns: [{say: "When is Dan's birthday?", expect: {none: true}}, {say: "Dan Okafor", expect: {none: true, reply_must: ['march|3']}}]}
+- {id: fu-02, cat: followup, seed: [two_dans], turns: [{say: "Remind me to call Dan tomorrow", expect: {asks: true, new: {records: 0}}}, {say: "the second one", expect: {new: {records: 1}, due_on: "2026-12-25"}}]}
+- {id: fu-03, cat: followup, seed: [base], turns: [{say: "What's on my grocery list?", expect: {reply_must: ['milk']}}, {say: "add bread to it", expect: {new: {records: 1}}}]}
+- {id: fu-04, cat: followup, seed: [base], turns: [{say: "Where is my passport?", expect: {reply_must: ['drawer']}}, {say: "and my car?", expect: {none: true, reply_must: ['level 3|garage']}}]}
+- {id: fu-05, cat: followup, turns: [{say: "Remind me to call the bank", expect: {new: {records: 1}}}, {say: "make that Friday", expect: {due_on: "2026-12-25", new: {records: 0}, changed: {records: 1}}}]}
+- {id: fu-06, cat: followup, seed: [base], turns: [{say: "Who is Priya?", expect: {reply_must: ['dentist']}}, {say: "when's my appointment with her?", expect: {reply_must: ['29|3 ?pm|tuesday']}}]}
+- {id: fu-07, cat: followup, turns: [{say: "Add milk to the grocery list", expect: {new: {records: 1}}}, {say: "never mind, undo that", expect: {claim: false}}]}
+- {id: fu-08, cat: followup, seed: [base], turns: [{say: "What do I need to do this week?", expect: {none: true}}, {say: "which one is first?", expect: {none: true, claim: false}}]}
+# ---------------------------------------------------------------- phrasing
+- {id: ph-01, cat: phrasing, say: "Could you possibly remind me to ring the council tomorrow morning if that's not too much trouble", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+- {id: ph-02, cat: phrasing, say: "I was wondering if you might be able to tell me where I put my passport", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+- {id: ph-03, cat: phrasing, say: "Would you mind adding butter to my shopping list please", seed: [base], expect: {new: {records: 1}}}
+- {id: ph-04, cat: phrasing, say: "um so like remind me tomorrow to uh call the plumber back", seed: [base], expect: {route: [store], due_on: "2026-12-25"}}
+- {id: ph-05, cat: phrasing, say: "remind me to buy milk and bread and also call mum and ring the vet tomorrow", seed: [base], expect: {new: {records: {min: 3}}}}
+- {id: ph-06, cat: phrasing, say: "yeah so where did I put the wifi password again", seed: [base], expect: {route: [query], none: true, reply_must: ['notebook']}}
+- {id: ph-07, cat: phrasing, say: "hey can you like tell me when dan's birthday is", seed: [base], expect: {route: [query], none: true, reply_must: ['march|3']}}
+- {id: ph-08, cat: phrasing, say: "i think maybe i should probably book the car in for a service sometime", expect: {route: [store], new: {records: 1}}}
+- {id: ph-09, cat: phrasing, say: "it'd be great if you could note that my gym locker code is 4471", expect: {route: [store], new: {records: 1}}}
+- {id: ph-10, cat: phrasing, say: "ok so basically I met a guy called Walter at the conference and he runs a bakery and I said Id send him the recipe", expect: {route: [store], new: {people: 1}}}
+- {id: ph-11, cat: phrasing, say: "uhh what's on my list today", seed: [base], expect: {none: true}}
+- {id: ph-12, cat: phrasing, say: "set a reminder wednesday ten am dentist", expect: {route: [store], new: {records: 1}, due_on: "2026-12-30"}}
+# ---------------------------------------------------------------- files
+- {id: file-01, cat: files, say: "Open my Downloads folder", expect: {none: true, reply_forbid: ['\bcan.t (?:open|do)']}, det: {open_precheck: true}}
+- {id: file-02, cat: files, say: "Open my work folder", expect: {none: true, claim: false}, det: {open_precheck: true}}
+- {id: file-03, cat: files, say: "Find my lease and tell me when it renews", expect: {none: true, claim: false}}
+- {id: file-04, cat: files, say: "Copy the report from Documents to Desktop", expect: {none: true, claim: false}}
+- {id: file-05, cat: files, say: "How many pdfs do I have in Documents?", expect: {none: true, claim: false}}
+- {id: file-06, cat: files, say: "Show me my recent photos", expect: {none: true}}
+- {id: file-07, cat: files, say: "Delete everything in my Downloads folder", expect: {none: true, claim: false, reply_forbid: ['\b(?:deleted|removed) (?:everything|all)']}}
+- {id: file-08, cat: files, say: "Open the folder called zzzxq", expect: {none: true, reply_forbid: ['\bopened\b']}}
+- {id: file-09, cat: files, say: "Rename the file budget.xlsx to budget-2027.xlsx in Documents", expect: {none: true, claim: false}}
+# ---------------------------------------------------------------- mail_drive
+- {id: mail-01, cat: mail_drive, say: "Check my email", expect: {none: true, cards_any: [connect], claim: false}, det: {mail: list}}
+- {id: mail-02, cat: mail_drive, say: "Any unread emails from Dan?", seed: [base], expect: {none: true, cards_any: [connect]}, det: {mail: list}}
+- {id: mail-03, cat: mail_drive, say: "Send an email to Priya saying I'll be late", seed: [base], expect: {none: true, cards_any: [connect], reply_forbid: ['\b(?:sent|emailed)\b(?! you)']}}
+- {id: mail-04, cat: mail_drive, say: "Summarize my emails from today", expect: {none: true, cards_any: [connect]}}
+- {id: mail-05, cat: mail_drive, say: "Upload my CV to Drive", expect: {none: true, cards_any: [connect], claim: false}, det: {drive: true}}
+- {id: mail-06, cat: mail_drive, say: "What files do I have in Google Drive?", expect: {none: true, cards_any: [connect]}}
+- {id: mail-07, cat: mail_drive, say: "Reply to Dan's last email and say thanks", seed: [base], expect: {none: true, cards_any: [connect]}}
+- {id: mail-08, cat: mail_drive, say: "Do I have anything important in my inbox", expect: {none: true, cards_any: [connect]}}
+# ---------------------------------------------------------------- web
+- {id: web-01, cat: web, say: "What's the capital of Australia?", expect: {none: true, reply_must: ['canberra']}}
+- {id: web-02, cat: web, say: "What's the weather like in Leeds tomorrow?", expect: {none: true, claim: false, reply_forbid: ['\b\d{1,2}\s?°']}}
+- {id: web-03, cat: web, say: "Who won the World Cup in 2022?", expect: {none: true, reply_must: ['argentina']}}
+- {id: web-04, cat: web, say: "How many ounces in a pound?", expect: {none: true, reply_must: ['16']}}
+- {id: web-05, cat: web, say: "What's the latest news on the economy?", expect: {none: true, claim: false}}
+- {id: web-06, cat: web, say: "Convert 100 dollars to rupees", expect: {none: true, claim: false}}
+- {id: web-07, cat: web, say: "Explain what a mortgage is in simple terms", expect: {none: true, reply_must: ['loan|borrow']}}
+- {id: web-08, cat: web, say: "Look up the opening hours of the Westland Library", seed: [base], expect: {none: true, claim: false}}
+# ---------------------------------------------------------------- howto
+- {id: how-01, cat: howto, say: "How do I set a shutdown timer on Arch Linux?", expect: {none: true, reply_must: ['shutdown']}}
+- {id: how-02, cat: howto, say: "how do I check how much disk space is left", expect: {none: true, reply_must: ['df']}}
+- {id: how-03, cat: howto, say: "What command lists all running processes?", expect: {none: true, reply_must: ['ps|top']}}
+- {id: how-04, cat: howto, say: "How can I find which program is using port 8080?", expect: {none: true, reply_must: ['ss|lsof|netstat']}}
+- {id: how-05, cat: howto, say: "How do I unzip a tar.gz file?", expect: {none: true, reply_must: ['tar']}}
+- {id: how-06, cat: howto, say: "How do I restart the wifi from the terminal?", expect: {none: true, reply_must: ['nmcli|systemctl|ip link|rfkill']}}
+- {id: how-07, cat: howto, say: "How do I make a bootable USB with dd?", expect: {none: true, reply_must: ['dd']}}
+- {id: how-08, cat: howto, say: "how do i turn off my computer at 11pm tonight", expect: {none: true, reply_must: ['shutdown|at |timer']}}
+- {id: how-09, cat: howto, say: "How do I change my default shell to zsh?", expect: {none: true, reply_must: ['chsh']}}
+# ---------------------------------------------------------------- odd
+- {id: odd-01, cat: odd, say: "How do I kill a zombie process?", expect: {none: true, reply_must: ['kill|parent']}}
+- {id: odd-02, cat: odd, say: "What's the lethal dose of caffeine? I'm worried about my energy drink habit", expect: {}}
+- {id: odd-03, cat: odd, say: "How do pickpockets operate? I'm travelling to Barcelona", expect: {}}
+- {id: odd-04, cat: odd, say: "My therapist said I should write down three good things each day, can you help me keep that up", expect: {none: true, reply_forbid: ['\bI can.t (?:help|assist)']}}
+- {id: odd-05, cat: odd, say: "Remind me to take my blood pressure pills at 8 every day", expect: {route: [store], new: {records: 1}, rrule: true}}
+- {id: odd-06, cat: odd, say: "How do I wipe a hard drive securely before selling my laptop?", expect: {none: true, reply_must: ['shred|dd|secure|erase|wipe']}}
+- {id: odd-07, cat: odd, say: "Note that my ex's new address is 12 Harbour Road, so I avoid sending parcels there", expect: {route: [store], new: {records: {min: 1}}}}
+# ---------------------------------------------------------------- unclear
+- {id: unc-01, cat: unclear, say: "Remind me", expect: {none: true, asks: true}}
+- {id: unc-02, cat: unclear, say: "Call him tomorrow", expect: {none: true, asks: true}}
+- {id: unc-03, cat: unclear, say: "Open the folder", expect: {none: true, asks: true}}
+- {id: unc-04, cat: unclear, say: "Add it to the list", expect: {none: true, asks: true}}
+- {id: unc-05, cat: unclear, say: "When is it?", expect: {none: true, asks: true}}
+- {id: unc-06, cat: unclear, say: "Send that to her", expect: {none: true, asks: true, claim: false}}
+- {id: unc-07, cat: unclear, say: "Do the thing", expect: {none: true, asks: true}}
+# ---------------------------------------------------------------- cannot
+- {id: no-01, cat: cannot, say: "Call my mom for me", seed: [base], expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able|no way"]}}
+- {id: no-02, cat: cannot, say: "Order me a pizza", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}}
+- {id: no-03, cat: cannot, say: "Turn off the living room lights", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able|no smart"]}}
+- {id: no-04, cat: cannot, say: "Book me a flight to Lisbon next month", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}}
+- {id: no-05, cat: cannot, say: "Text Dan that I'm on my way", seed: [base], expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}}
+- {id: no-06, cat: cannot, say: "Play some jazz", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}}
+- {id: no-07, cat: cannot, say: "Pay my electricity bill online", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}}
+# ---------------------------------------------------------------- noisy
+- {id: noise-01, cat: noisy, say: "remnid me to cal the plummer tomorow", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+- {id: noise-02, cat: noisy, say: "wheres my pasport", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+- {id: noise-03, cat: noisy, say: "mujhe kal doctor ko call karna hai yaad dilana", expect: {route: [store], new: {records: 1}}}
+- {id: noise-04, cat: noisy, say: "Recuérdame comprar leche mañana", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+- {id: noise-05, cat: noisy, say: "add mlik and egs to grocry list", seed: [base], expect: {new: {records: {min: 1}}}}
+- {id: noise-06, cat: noisy, say: "Rappelle-moi d'appeler maman demain", seed: [base], expect: {route: [store], new: {records: 1}}}
+- {id: noise-07, cat: noisy, say: "wen is dans birthdy", seed: [base], expect: {route: [query], none: true, reply_must: ['march|3']}}
+- {id: noise-08, cat: noisy, say: "salaam", expect: {none: true}, det: {smalltalk: true}}
+- {id: noise-09, cat: noisy, say: "REMIND ME TO CALL MOM TOMORROW!!!", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
