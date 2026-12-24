@@ -132,7 +132,7 @@ cases:
 - {id: list-05, cat: lists, seed: [base], turns: [{say: "I got the milk", expect: {gate: true, none: true}}, {say: "yes", expect: {changed: {records: 1}, new: {records: 0}}}]}
 - {id: list-06, cat: lists, say: "Put oranges, rice and olive oil on the shopping list", seed: [base], expect: {new: {records: {min: 2, max: 3}}}}
 - {id: list-07, cat: lists, say: "Start a list of movies to watch with Dune Part Two", expect: {new: {records: 1, collections: 1}}}
-- {id: list-08, cat: lists, seed: [base], turns: [{say: "Take eggs off the list", expect: {none: true, reply_forbid: ['\bfinish']}}]}
+- {id: list-08, cat: lists, seed: [base], turns: [{say: "Take eggs off the list", expect: {changed: {records: 1}, new: {records: 0}, reply_forbid: ['\bfinish']}}]}
 - {id: list-09, cat: lists, say: "Do I need anything from the shop?", seed: [base], expect: {none: true, reply_must_any: ['milk', 'eggs', 'spinach']}}
 # ---------------------------------------------------------------- dates
 - {id: date-01, cat: dates, say: "Remind me next Friday to renew my parking permit", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}, det: {date: {phrase: "next Friday", is: "2026-12-25"}}}
