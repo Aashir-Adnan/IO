@@ -39,3 +39,4 @@ docs/design/motion/app-local/
 *.keystore
 key.properties
 /phone/android/.kotlin/
+tests/golden/results/
