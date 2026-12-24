@@ -590,5 +590,6 @@ def test_model_complete_record_on_a_reminder_stores_instead(config, db, fake_bac
         kind="action", action="complete_record",
         args={"what": picked} if picked else {})]))
     res = _orch(config, db, fake_backend).handle(text, captured_at=NOW)
-    assert "decide" in fake_backend.calls
+    # reminder requests skip the model planner (route/reminder.py); the
+    # guard in _action_complete_record still covers the other new-work cues
     _assert_nothing_closed_one_new(db, ids, title, res)

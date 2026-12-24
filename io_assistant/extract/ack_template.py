@@ -51,6 +51,8 @@ def _record_clause(session, rec, now: datetime) -> str:
     title = rec.title.strip().rstrip(".")
     if rec.status == "open" and rec.due_at is not None:
         return f"Got it: {title}, due {day_label(_local_date(rec.due_at, now), today)}."
+    if rec.status == "open" and rec.kind == "task":
+        return f"Got it: {title}."
     coll = session.execute(
         select(m.Collection).where(m.Collection.kind_slug == rec.kind)).scalar_one_or_none()
     if coll is not None:
