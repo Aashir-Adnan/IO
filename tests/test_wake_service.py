@@ -2,6 +2,7 @@
 step, download, and that it opens no sockets. Fake microphone + fake confirm."""
 import socket
 
+import time
 import numpy as np
 import pytest
 
@@ -249,7 +250,11 @@ def test_socket_pushes_state_and_holds_follow_the_socket(cfg, tmp_path):
             assert ev["state"] == "paused" and ev["holds"] == ["tts"]
             speak_after = svc.state()["state"]
         assert speak_after == "paused"
-        assert svc.state()["state"] == "listening"     # socket closed: hold dropped
+        # socket closed: the server drops the hold on its own loop, so wait for it
+        deadline = time.monotonic() + 3
+        while svc.state()["state"] != "listening" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert svc.state()["state"] == "listening"
 
 
 def test_socket_gets_the_wake_event(cfg, tmp_path):
