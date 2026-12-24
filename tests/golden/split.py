@@ -16,7 +16,7 @@ def half(case_id: str) -> str:
 def load(d: str):
     out = {}
     for f in sorted(glob.glob(str(Path(d) / "*.json"))):
-        if Path(f).name.startswith(("scorecard", "summary")):
+        if Path(f).name.startswith(("scorecard", "summary", "small")):
             continue
         try:
             for r in json.load(open(f)).get("results", []):
