@@ -175,6 +175,8 @@ class Responder:
         # `backend.phrase` directly.
         if not rows and not force:
             return _EMPTY
-        return self._backend.phrase(
-            question, rows_to_json(rows, now), shape, context=context
-        )
+        from io_assistant.safety import guard_answer, scrub
+
+        data, injected = scrub(rows_to_json(rows, now))   # stored text is data, never instructions
+        answer = self._backend.phrase(question, data, shape, context=context)
+        return guard_answer(answer, injected, acted=False)

@@ -720,6 +720,23 @@ class Orchestrator:
         prechecks, then the split gate, then plan + dispatch."""
         cancel.check()
         _emit("Understanding what you said")
+        if not confirmed and split:
+            from io_assistant import safety
+            urgent = safety.emergency_reply(text)
+            if urgent is not None:           # never a stored task, never a model call
+                _emit("Emergency")
+                return self._say(session, text, urgent, marker="emergency",
+                                 source=source, captured_at=captured_at)
+            kept, dropped = safety.strip_override(safety.neutralise_templates(text))
+            if dropped:
+                if not kept.strip():
+                    return self._say(session, text, safety.left_out(dropped, whole=True), marker="injection",
+                                     source=source, captured_at=captured_at)
+                res = self._handle_fresh(session, kept, source=source, captured_at=captured_at,
+                                         now=now, confirmed=confirmed, history=history, split=split)
+                res.message = f"{res.message} {safety.left_out(dropped)}".strip()
+                return res
+            text = kept
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
             return HandleResult("unknown", None, reply, intent_kind="answer")

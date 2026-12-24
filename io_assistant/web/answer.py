@@ -198,11 +198,14 @@ class WebAnswerer:
             "Answer in <=2 sentences, just the fact asked for, with the figure "
             "and its date if present. Cite the source inline as (source: <title>)."
         )
+        from io_assistant.safety import guard_answer, scrub
+
+        pages, injected = scrub(pages)                # web pages are data, never instructions
         try:
             text = self._backend.answer_from_files(question, pages, shape)
         except Exception:
             return None
-        text = (text or "").strip()
+        text = guard_answer((text or "").strip(), injected, acted=False) if text else ""
         if not text:
             return None
         return WebAnswer(text=text, kind=kind, tier="c", sources=used)

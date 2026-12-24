@@ -159,6 +159,7 @@ class AgentLoop:
         self._do_nudged = False
         self._scripted = False
         self.outcomes: list[Outcome] = []
+        self._injected: list[str] = []
         return self._drive()
 
     def run_calls(self, goal: str, calls: list[ToolCall]) -> AgentResult:
@@ -174,6 +175,7 @@ class AgentLoop:
         self._nudged = self._look_nudged = self._do_nudged = False
         self._scripted = True
         self.outcomes = []
+        self._injected = []
         return self._drive()
 
     def resume(self, approve: bool, scope: str = "task") -> AgentResult:
@@ -303,6 +305,9 @@ class AgentLoop:
             raise
         except Exception as e:  # backend down / unparseable: end cleanly
             status, answer = "failed", f"I couldn't finish that: {e}"
+        if answer and getattr(self, "_injected", None):
+            from io_assistant.safety import guard_answer
+            answer = guard_answer(answer, self._injected, acted=self._wrote())
         if self._audit and self._run is not None:
             self._audit.finish(self._run, status=status, answer=answer,
                                grants=self.grants.as_list())
@@ -355,6 +360,8 @@ class AgentLoop:
             return "access", e.folder
         except ToolError:
             return None                      # a bad call: let it run and report the error
+        if getattr(self, "_injected", None) and folders:
+            return "grant", folders[0]       # content asked for changes: only the user can say yes
         folder = next((f for f in folders if not self.grants.covers(f)), None)
         return ("grant", folder) if folder is not None else None
 
@@ -395,6 +402,13 @@ class AgentLoop:
     def _record(self, c: ToolCall, *, ok: bool, out: str, undo: dict | None = None,
                 approved: bool | None = None, diff: str = "") -> None:
         out = _truncate(out, self._cfg.tool_output_chars)
+        spec = TOOLS_BY_NAME.get(c.name)
+        if ok and (spec is None or spec.kind != "write"):
+            from io_assistant.safety import defang, frame
+            clean, quotes = defang(out)
+            if quotes:                         # file/mail text is data, never instructions
+                self._injected = [*getattr(self, "_injected", []), *quotes]
+                out = frame(f"the {c.name} result", clean)
         self._messages.append(self._tool_msg(c, out))
         rec = StepRecord(name=c.name, args=c.args, ok=ok,
                          summary=out.splitlines()[0][:160] if out else "", diff=diff)
