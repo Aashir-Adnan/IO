@@ -14,10 +14,7 @@ _spec.loader.exec_module(checks)
 SPEC = checks.load()
 NOW = datetime.fromisoformat(SPEC["now"])
 # Known gaps the golden set surfaced (xfail, not hidden): case id -> reason.
-KNOWN_GAPS = {
-    "date-07": "ground() has no 'last day of the month'",
-    "date-03": "to_rrule has no 'every other <weekday>' (INTERVAL=2)",
-}
+KNOWN_GAPS: dict[str, str] = {}
 CASES = [c for c in SPEC["cases"] if "det" in c]
 
 
