@@ -89,11 +89,15 @@ def rows_to_json(rows: list, now: _dt.datetime | None = None) -> list[dict]:
         if occurs is not None:
             when = _iso(occurs)
         else:
+            # created_at is when it was written down, never when it happens:
+            # "Dan's birthday is March 3" saved today read as a date of today.
             when = _iso(
                 getattr(obj, "occurred_at", None)
                 or getattr(obj, "due_at", None)
                 or getattr(obj, "date", None)
-                or getattr(obj, "created_at", None)
+                or (None if getattr(r, "target_type", "record") == "record"
+                    and getattr(obj, "kind", None) == "fact"
+                    else getattr(obj, "created_at", None))
             )
         d = {
             "type": getattr(r, "target_type", "record"),

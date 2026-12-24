@@ -12,6 +12,7 @@ from io_assistant.db import models as m
 from io_assistant.query.entities import resolve_query_entities
 from io_assistant.query.planner import Planner
 from io_assistant.query.rank import rank
+from io_assistant.query.repair import bind_list, relaxations
 from io_assistant.query.recur import expand_recurrences
 from io_assistant.query.respond import Responder, fit_rows
 from io_assistant.query.retrieve import pop_count, retrieve_subquery
@@ -81,6 +82,15 @@ class QueryPipeline:
         self._embedder = embedder
         self._cfg = resolver_cfg
 
+    def _retrieve(self, session, embedder, sq, ids, now):
+        rows = retrieve_subquery(session, embedder, sq, ids, now, self._qcfg.min_score)
+        # A named person / place / occasion IO has no row for: the unfiltered
+        # table is not an answer ("dentist" must not list everyone).
+        if (sq.target_type != "record" and sq.aggregation != "count"
+                and sq.entities and not ids.get(sq.target_type)):
+            return []
+        return rows
+
     def answer(
         self, session, question: str, now: datetime, *, context: str | None = None
     ) -> QueryAnswer:
@@ -100,9 +110,16 @@ class QueryPipeline:
         for sq in plan.subqueries:
             resolver = EntityResolver(session, embedder, self._cfg)
             _emit("Resolving people & places", ", ".join(sq.entities) or "—")
+            planned = sq
+            sq = bind_list(session, question, sq)
             ids = resolve_query_entities(resolver, session, sq.entities)
-            rows = retrieve_subquery(session, embedder, sq, ids, now,
-                                     self._qcfg.min_score)
+            rows = self._retrieve(session, embedder, sq, ids, now)
+            # an empty named list is empty: nothing to relax toward
+            if not rows and sq.aggregation != "count" and sq is planned:
+                for looser in relaxations(sq, question):
+                    rows = self._retrieve(session, embedder, looser, ids, now)
+                    if rows:
+                        break
             # A "count" subquery's result is a synthetic `_Count` carrier, not
             # a real row — pop it out here, before `rank()`, so it never gets
             # scored (it has no date and would rank like a very old row),
