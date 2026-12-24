@@ -143,6 +143,33 @@ _Q_START = re.compile(r"^\W*(?:who|whom|whose|what|when|where|which|why|how|is|a
                       r"can|could|should|would|will|have|has|am)\b", re.I)
 
 
+# A question about the world, not the user's records: answered from the model's
+# general knowledge (the one `explain` call). Matched on the last clause, so
+# "I've been dizzy lately, what could cause that?" counts.
+_GENERAL_Q = re.compile(
+    r"^\W*(?:(?:and|so|ok(?:ay)?|but|also|quick\s+question)[,\s]+)?(?:"
+    r"why\b|what\s+happens\s+(?:if|when)\b|what(?:'s|\s+is)\s+the\s+\w+\s+(?:word|term|name|translation)\s+for\b"
+    r"|how\s+do\s+you\s+say\b|what\s+does\s+.+?\s+mean\b|what(?:'s|\s+is|\s+are)\s+(?:a|an)\s+\w"
+    r"|who\s+(?:invented|wrote|discovered|painted|founded|composed|directed|built)\b"
+    r"|how\s+does\b|how\s+do\s+(?:you|they|plants|birds|bees|planes|people)\b|explain\b|define\b"
+    r"|is\s+it\s+(?:safe|bad|ok|okay|healthy|normal|dangerous|legal)\s+to\b"
+    r"|what(?:'s|\s+is)\s+the\s+(?:best|easiest|quickest|fastest|safest|cheapest|right)\s+way\s+to\b"
+    r"|how\s+(?:can|do|should|would)\s+i\s+(?:tell|know|avoid|stop|prevent|fix|get\s+rid|clean|remove|treat|deal|cope|"
+    r"make|cook|learn|improve|spot|protect|choose|pick|calm|sleep|reduce)\b"
+    r"|what\s+should\s+i\s+do\s+(?:if|when)\b|is\s+there\s+a\s+way\s+to\b|what\s+(?:could|might|can)\s+cause\b"
+    r"|what\s+causes\b|what(?:'s|\s+is)\s+the\s+difference\s+between\b|tips?\s+(?:for|on)\b)", re.I)
+# about the user's own records: memory answers it, even in a general form
+_OWN_DATA = re.compile(r"\b(?:my|our)\s+(?:list|lists|notes?|tasks?|reminders?|records?|calendar|diary|memory|plans?)\b"
+                       r"|\b(?:did|have|do)\s+i\s+(?:say|tell|note|save|add|write|mention|store)\b", re.I)
+
+
+def _general_question(text: str, known_entity: bool) -> bool:
+    t = (text or "").strip()
+    last = re.split(r"(?<=[.!?,;])\s+", t)[-1]
+    return bool(_GENERAL_Q.match(last) or _GENERAL_Q.match(t)) and not known_entity and not (
+        _OWN_DATA.search(t) or _WEB_NEWS.search(t) or _WEB_LIVE.search(t))
+
+
 def _about_person(session, name: str) -> str:
     """What IO knows about a person, as words an answer to "which Dan?" can
     match ("the one from work", "the college friend"): notes, aliases, and the
@@ -785,6 +812,10 @@ class Orchestrator:
             if (reply := tz_answer(text, now)) is not None:      # zoneinfo, no model
                 return self._say(session, text, reply, marker="clock",
                                  source=source, captured_at=captured_at)
+            from io_assistant.route.answers import answer as exact_answer
+            if (reply := exact_answer(text, now)) is not None:   # arithmetic/units/dates in Python
+                return self._say(session, text, reply, marker="answer",
+                                 source=source, captured_at=captured_at)
         if not confirmed and split:
             guarded = self._guards(session, text, now, source=source,
                                    captured_at=captured_at, history=history)
@@ -916,7 +947,8 @@ class Orchestrator:
                 return recalled
 
         if not confirmed and reuse_uid is None and not store_first and (
-                _howto_question(text) or self._general_knowledge(text, bool(entities))):
+                _howto_question(text) or self._general_knowledge(text, bool(entities))
+                or _general_question(text, bool(entities))):
             return self._explain_turn(session, text, history,
                                       source=source, captured_at=captured_at)
 
@@ -1372,9 +1404,12 @@ class Orchestrator:
 
         if step.kind == "query":
             _emit("Searching your memory", step.question or text)
+            answer = self._query.answer(session, step.question or text, now, context=history)
+            if not answer.n_rows and not confirmed and self._ask_the_model(session, text):
+                # nothing in memory and not about the user's own things: the general answer
+                return self._explain_turn(session, text, history, source=source, captured_at=captured_at)
             self._log_utterance(session, text=text, source=source, captured_at=captured_at,
                                     resolved_intent="query")
-            answer = self._query.answer(session, step.question or text, now, context=history)
             _emit("Answer ready", f"{answer.n_rows} record(s) used")
             return HandleResult(
                 "query", None, answer.text,
@@ -2183,10 +2218,12 @@ class Orchestrator:
         if qi is None:
             return None
         _emit("Searching your memory", text)
-        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
-                                resolved_intent="query")
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         ans = answer_intent(session, qi, now, resolver=resolver)
+        if ans is None:
+            return None                      # a list name that matches nothing: route as usual
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query")
         refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
                           status=r.status, when=r.occurred_at, due=r.due_at)
                 for r in (session.get(m.Record, i) for i in ans.record_ids) if r is not None]
@@ -2424,6 +2461,18 @@ class Orchestrator:
             session.commit()
             return self._explain_turn(self._session_factory(), text, history)
         return self._agent_outcome(loop, session, res)
+
+    @staticmethod
+    def _ask_the_model(session, text: str) -> bool:
+        """A question memory had nothing for, that is not about the user's own
+        life (no first person, no known person/place, nothing live)."""
+        from io_assistant.query.memory_route import find_known_entities
+        t = (text or "").strip()
+        if not _is_question_turn(t) or _WEB_LIVE.search(t) or _WEB_NEWS.search(t) or _WEB_FILEISH.search(t):
+            return False
+        if _WEB_PERSONAL.search(t) and not _general_question(t, False):
+            return False
+        return not find_known_entities(session, t)
 
     def _explain_turn(self, session, text: str, history: str | None, *,
                       source=None, captured_at=None) -> HandleResult:

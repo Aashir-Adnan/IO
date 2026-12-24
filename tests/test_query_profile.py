@@ -82,11 +82,16 @@ def test_focused_question_answers_only_the_matching_facts(db):
 
 
 @requires_db
-def test_focus_with_no_match_falls_back_to_the_whole_summary(db):
+def test_focus_with_no_match_says_so_then_the_whole_summary(db):
+    # round 3: an attribute IO has no line for is answered "I don't have that" first
     maya, _ = _seed_maya(db)
     ent = KnownEntity("person", maya.id, "Maya")
     t = profile_answer(db, "Maya", ent, NOW, question="Is Maya vegetarian?").text
-    assert t.startswith("Here's what I have on Maya")
+    assert t.startswith("I don't have that for Maya.") and "Trip to Lisbon" in t
+    t = profile_answer(db, "Maya", ent, NOW, question="What colour is Maya's front door?").text
+    assert t.startswith("I don't have that for Maya.")
+    t = profile_answer(db, "Maya", ent, NOW, question="What's Maya been up to lately?").text
+    assert not t.startswith("I don't have that")
 
 
 @requires_db

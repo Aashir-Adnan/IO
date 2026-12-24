@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from io_assistant.db import models as m
 from io_assistant.extract.ack_template import day_label
@@ -46,7 +46,13 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
                           + _FOR_W)),
     ("count_tasks", _full(r"how\s+many\s+things\s+(?:do\s+i\s+have\s+)?to\s+do" + _FOR_W)),
     ("tasks", _full(r"what\s+(?:do|else\s+do)\s+i\s+(?:need|have|got)\s+to\s+do" + _FOR_W)),
-    ("tasks", _full(r"what'?s\s+on\s+my\s+(?:plate|to-?do(?:\s+list)?)" + _FOR_W)),
+    ("tasks", _full(r"what'?s\s+on\s+my\s+(?:plate|to-?do(?:\s+list)?|list)" + _FOR_W)),
+    ("tasks", _full(r"(?:(?:and\s+)?now\s+)?what'?s\s+on\s+my\s+list" + _FOR_W)),
+    # a named list: "read me my movie list", "how many things are on my grocery list?"
+    ("count_list", _full(r"how\s+many\s+(?:things|items|entries|\w+s)\s+(?:are\s+|do\s+i\s+have\s+)?(?:there\s+)?(?:on|in)\s+"
+                         r"(?:my|the|our)\s+(?P<coll>[\w' -]+?)\s+list")),
+    ("list", _full(r"(?:(?:can\s+you\s+)?(?:read|show|give|tell)\s+(?:me\s+)?|list\s+|what'?s\s+|what\s+is\s+|what\s+are\s+)?"
+                   r"(?:(?:on|in)\s+|the\s+(?:things|items)\s+on\s+)?(?:my|the|our)\s+(?P<coll>(?!to-?do\b)[\w' -]+?)\s+list")),
     ("tasks", _full(r"(?:show\s+me\s+|list\s+)?my\s+(?:open\s+)?(?:tasks|to-?dos)" + _FOR_W)),
     ("tasks", _full(r"what\s+tasks\s+do\s+i\s+have" + _FOR_W)),
     ("tasks", _full(r"(?:is\s+there\s+)?anything\s+due" + _FOR_W)),
@@ -68,9 +74,10 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
 
 @dataclass
 class QueryIntent:
-    name: str                  # tasks | count_tasks | agenda | birthdays | last_seen
+    name: str                  # tasks | count_tasks | agenda | birthdays | last_seen | list | count_list
     window: str | None = None  # today | tomorrow | this week | this weekend | this month
     entity: str | None = None
+    collection: str | None = None
 
 
 @dataclass
@@ -91,7 +98,8 @@ def match_query_intent(text: str) -> QueryIntent | None:
         win = re.sub(r"\s+", " ", (g.get("win") or "").lower()) or None
         if win == "tonight":
             win = "today"
-        return QueryIntent(name=name, window=win, entity=(g.get("who") or None))
+        return QueryIntent(name=name, window=win, entity=(g.get("who") or None),
+                           collection=(g.get("coll") or None))
     return None
 
 
@@ -275,7 +283,67 @@ def _last_seen(session, qi, now, resolver) -> IntentAnswer:
                         [rec.id])
 
 
-def answer_intent(session, qi: QueryIntent, now: datetime, *, resolver=None) -> IntentAnswer:
+_LIST_SYN = [{"movie", "movies", "film", "films", "watch", "watchlist", "cinema"},
+             {"book", "books", "read", "reading", "novel", "novels"},
+             {"grocery", "groceries", "shopping", "food", "supermarket"},
+             {"gift", "gifts", "present", "presents", "idea", "ideas"},
+             {"packing", "pack", "luggage", "trip"}, {"restaurant", "restaurants", "eat", "dining"},
+             {"hardware", "diy", "tools"}, {"show", "shows", "tv", "series"}]
+
+
+def _list_words(s: str) -> set[str]:
+    words = {w for w in re.findall(r"[a-z]+", (s or "").lower().replace("_", " "))
+             if w not in {"to", "the", "my", "list", "a", "of", "for", "and"}}
+    out = set(words)
+    for w in words:
+        for g in _LIST_SYN:
+            if w in g or w.rstrip("s") in g:
+                out |= g
+    return out
+
+
+def _resolve_list(session, phrase: str):
+    """(name, kind) for "movie", "grocery", "to-read"...: a learned collection by its
+    name/noun/synonyms, else a record kind that open records use. None if unclear."""
+    want = _list_words(phrase)
+    if not want:
+        return None
+    best, pick = 0, None
+    for c in session.execute(select(m.Collection)).scalars():
+        have = _list_words(" ".join([c.name, c.kind_slug, c.item_noun or "", *(c.synonyms or [])]))
+        sc = len(want & have)
+        if sc > best:
+            best, pick = sc, (c.name, c.kind_slug)
+    kinds = [k for (k,) in session.execute(
+        select(m.Record.kind).where(or_(m.Record.status == "open", m.Record.status.is_(None))).distinct())]
+    for k in kinds:
+        sc = len(want & _list_words(k))
+        if sc > best:
+            best, pick = sc, (k.replace("_", " ") + " list", k)
+    return pick if best else None
+
+
+def _list_items(session, qi, now, count: bool):
+    got = _resolve_list(session, qi.collection or "")
+    if got is None:
+        return None
+    name, kind = got
+    rows = session.execute(
+        select(m.Record).where(m.Record.kind == kind, or_(m.Record.status == "open", m.Record.status.is_(None)))
+        .order_by(m.Record.created_at, m.Record.id)).scalars().all()
+    label = name if name.lower().endswith("list") or " " in name else f"{name} list"
+    if not rows:
+        return IntentAnswer(f"Your {label} is empty.", [])
+    titles = [r.title for r in rows]
+    if count:
+        return IntentAnswer(f"{_plural(len(rows), 'item')} on your {label}: " + ", ".join(titles[:12])
+                            + ("…" if len(titles) > 12 else "") + ".", [r.id for r in rows][:12])
+    return IntentAnswer(f"On your {label}:\n" + "\n".join(f"- {t}" for t in titles[:30]), [r.id for r in rows][:30])
+
+
+def answer_intent(session, qi: QueryIntent, now: datetime, *, resolver=None) -> IntentAnswer | None:
+    if qi.name in ("list", "count_list"):
+        return _list_items(session, qi, now, qi.name == "count_list")
     if qi.name == "tasks":
         return _tasks(session, qi, now)
     if qi.name == "count_tasks":

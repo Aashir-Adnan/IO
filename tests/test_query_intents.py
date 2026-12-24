@@ -161,3 +161,37 @@ def test_empty_answers(db, config, fake_backend, monkeypatch):
     assert o.handle("any birthdays coming up?", captured_at=NOW).message == \
         "No birthdays in the next 30 days."
     assert fake_backend.calls == []
+
+
+import datetime as _dt
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("t,name,coll", [
+    ("Read me my movie list", "list", "movie"), ("what's on my grocery list?", "list", "grocery"),
+    ("show me the packing list", "list", "packing"), ("How many things are on my grocery list?", "count_list", "grocery"),
+    ("how many items are on the gift list", "count_list", "gift"), ("what's on my list?", "tasks", None),
+    ("now what's on my list", "tasks", None), ("What's in my packing list?", "list", "packing"),
+])
+def test_list_intents(t, name, coll):
+    qi = match_query_intent(t)
+    assert qi is not None and qi.name == name and qi.collection == coll, (t, qi)
+
+
+@requires_db
+def test_named_lists_resolve_by_synonym_and_count(db):
+    from io_assistant.db import models as m
+    from io_assistant.query.intents import answer_intent
+    now = _dt.datetime(2026, 12, 24, 10, tzinfo=_dt.timezone.utc)
+    u = m.Utterance(text="x", source="text", captured_at=now); db.add(u); db.flush()
+    db.add(m.Collection(name="Movies to watch", kind_slug="to_watch", item_noun="movie", synonyms=["films"]))
+    db.add(m.Collection(name="Books to read", kind_slug="to_read", item_noun="book", synonyms=[]))
+    for k, t in [("to_watch", "Arrival"), ("to_watch", "Parasite"), ("to_read", "Dune"), ("grocery", "milk"),
+                 ("grocery", "eggs"), ("grocery", "spinach")]:
+        db.add(m.Record(kind=k, domain="home", title=t, status="open", source_utterance_id=u.id))
+    db.flush()
+    ans = answer_intent(db, match_query_intent("Read me my film list"), now)
+    assert "Arrival" in ans.text and "Dune" not in ans.text
+    ans = answer_intent(db, match_query_intent("How many things are on my shopping list?"), now)
+    assert ans.text.startswith("3 items") and "milk" in ans.text
+    assert answer_intent(db, match_query_intent("what's on my zanzibar list"), now) is None

@@ -232,10 +232,25 @@ def profile_answer(session, name: str, entity, now: datetime, *,
         if lines:
             return IntentAnswer(f"What I have on {shown}:\n" + "\n".join(lines[:8]),
                                 ids[:8])
+        specific = focus - {_stem(w) for w in _GENERIC_FOCUS}
+        if specific and (records or bday is not None or notes):
+            # "what colour is Maya's front door?": an attribute IO has no line for.
+            # Say so; the summary follows so the user sees what there is.
+            head = f"I don't have that for {shown}. What I do have:"
+            rest = _summary(shown, notes, facts, recent, upcoming, bday, today, fact_line, recent_line, upcoming_line)
+            return IntentAnswer(head + "\n" + "\n".join(rest.text.split("\n")[1:]), rest.record_ids)
 
     if not records and bday is None and not notes:
         return IntentAnswer(nothing_on(shown), [])
 
+    return _summary(shown, notes, facts, recent, upcoming, bday, today, fact_line, recent_line, upcoming_line)
+
+
+_GENERIC_FOCUS = ("like", "info", "information", "detail", "details", "everything", "anything", "doing", "news",
+                  "latest", "lately", "up", "going", "whole", "summary", "stuff", "things", "else", "more", "all")
+
+
+def _summary(shown, notes, facts, recent, upcoming, bday, today, fact_line, recent_line, upcoming_line) -> IntentAnswer:
     out = [f"Here's what I have on {shown}:"]
     ids: list[int] = []
     if notes:
