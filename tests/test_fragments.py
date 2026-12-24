@@ -85,3 +85,7 @@ def test_retracted(t):
 def test_not_retracted(t):
     from io_assistant.route.guards import retracted
     assert not retracted(t)
+
+
+def test_bare_noun_with_history_is_a_follow_up():
+    assert fragment("Dan Okafor", has_history=True) is None

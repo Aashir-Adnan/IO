@@ -370,7 +370,8 @@ def fragment(text: str, *, has_history: bool) -> str | None:
             and (rest or [words[0]])[-1] in _EMPTY_NOUN and len(rest or [words[0]]) == 1):
         return "ask:" + _EMPTY_NOUN[(rest or [words[0]])[-1]]
     if not words or content:
-        if (content and len(content) <= 2 and len(words) == len(content) and not t.rstrip().endswith("?")
+        if (content and not has_history and len(content) <= 2 and len(words) == len(content)
+                and not t.rstrip().endswith("?")
                 and not any("'" in w or re.search(r"(?:ed|ing|en)$", w) for w in words)):
             return "noun"
         return None
