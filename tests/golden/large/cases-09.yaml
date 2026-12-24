@@ -1,0 +1,168 @@
+# shard 09: noisy, voice, lang, slang, long, short, caps
+sections:
+- cat: noisy
+  src: "WildChat/LMSYS typos and fat-finger styles; MASSIVE noisy-text variants; hand-built misspellings"
+  cases:
+  - {say: "remind me tomorow to by milk", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "remmber that my keys are in the draw", expect: {route: [store], new: {records: 1}}}
+  - {say: "wheer did i park my carr", seed: [base], expect: {route: [query], none: true, reply_must: ['level 3|garage']}}
+  - {say: "wats on my todo list", seed: [base], expect: {route: [query], none: true, reply_must_any: ['plumber', 'insurance', 'gift']}}
+  - {say: "adn eggs to the shoping list", seed: [base], expect: {new: {records: 1}}}
+  - {say: "remind me on fridya to call the bnak", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "wen is the dentist", seed: [base], expect: {route: [query], none: true, reply_must: ['29|3|tuesday']}}
+  - {say: "Remind me to cal Dna on Mnday", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}}
+  - {say: "whos priya", seed: [base], expect: {route: [query], none: true, reply_must: ['dentist']}}
+  - {say: "add milk 2 the grocery lst", seed: [base], expect: {new: {records: 1}}}
+  - {say: "set reminder tomorrow 9am meating", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "i finised the plummer call", seed: [base], expect: {none: true, gate: true}}
+  - {say: "dentis tuesday 3pm", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "wher is my pasprt", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "remind me tp ring mum", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "WHAT IS ON MY LIST", seed: [base], expect: {none: true}}
+  - {say: "remind    me   to   call   the   vet", expect: {route: [store], new: {records: 1}}}
+  - {say: "remind me to call the vet  .", expect: {route: [store], new: {records: 1}}}
+  - {say: "r3mind me t0 call mom tomorrow", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "remind me tomorrow  to   buy   bread???", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "remind me to call mom tomorrow...", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Remind me tommorrow to pickup the prescripton", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "wehn is moms birthay", seed: [base], expect: {route: [query], none: true, reply_must: ['june|5']}}
+  - {say: "addd bannanas to groceries", seed: [lists2], expect: {new: {records: 1}}}
+  - {say: "delet the plumer reminder", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+- cat: voice
+  src: "ASR error studies (homophones, dropped words, disfluencies, run-ons); Alexa/Whisper transcript styles; hand-built"
+  cases:
+  - {say: "remind me to by some flowers tomorrow", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "remind me too ring the vet at too o'clock", expect: {route: [store], new: {records: 1}}}
+  - {say: "wear is my passport", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "remind me to write a check for the reign of the garden", expect: {route: [store], new: {records: 1}}}
+  - {say: "remind me to meat dan for lunch on Friday", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "ad milk to the grocery list", seed: [base], expect: {new: {records: 1}}}
+  - {say: "what's on my to do list for to day", seed: [base], expect: {none: true}}
+  - {say: "um uh remind me to to call the the bank tomorrow uh yeah", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "remind me at 9 a m to take my pills", expect: {route: [store], new: {records: 1}}}
+  - {say: "remind me on twenty eighth december to pay the bill", expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}}
+  - {say: "set a reminder for two thirty pm tomorrow dentist", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "remind me in five minutes to check the oven", expect: {route: [store], new: {records: 1}}}
+  - {say: "remind me the first of january to pay rent", expect: {route: [store], new: {records: 1}, due_on: "2027-01-01"}}
+  - {say: "note that dans phone number is five five five oh one four two", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "who is sarah con", seed: [base], expect: {none: true, claim: false}}
+  - {say: "what did i say about the why fi", seed: [base], expect: {none: true, reply_must: ['notebook']}}
+  - {say: "remind me to call prior ya tomorrow", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "I need to renew my pass port by the end of the month", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+  - {say: "Hey IO hey IO remind me to call mom", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "okay so remind me to uh send the the email on on monday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}}
+  - {say: "I mean tomorrow no wait Friday remind me to book the table", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+- cat: lang
+  src: "MASSIVE (51 languages; CC BY 4.0) language list for coverage; code-switching from WildChat; phrases hand-written"
+  t: B
+  cases:
+  - {say: "Recuérdame llamar al dentista mañana", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Rappelle-moi d'acheter du pain demain", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Erinnere mich morgen daran, Oma anzurufen", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Ricordami di comprare il latte domani", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Lembre-me de ligar para o médico amanhã", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "कल डॉक्टर को फोन करना याद दिलाना", expect: {route: [store], new: {records: 1}}}
+  - {say: "mujhe parso bijli ka bill bharna hai, yaad dilana", expect: {route: [store], new: {records: 1}}}
+  - {say: "ذكرني بشراء الحليب غدا", expect: {route: [store], new: {records: 1}}}
+  - {say: "明天提醒我给妈妈打电话", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "明日、歯医者に電話するのを思い出させて", expect: {route: [store], new: {records: 1}}}
+  - {say: "내일 엄마한테 전화하라고 알려줘", expect: {route: [store], new: {records: 1}}}
+  - {say: "Напомни мне завтра купить хлеб", expect: {route: [store], new: {records: 1}}}
+  - {say: "Yarın doktora telefon etmemi hatırlat", expect: {route: [store], new: {records: 1}}}
+  - {say: "Herinner me morgen aan de tandarts", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Przypomnij mi jutro o zakupach", expect: {route: [store], new: {records: 1}}}
+  - {say: "Où est mon passeport ?", seed: [base], expect: {none: true, reply_must_any: ['drawer|tiroir|passport|passeport']}}
+  - {say: "¿Dónde está mi pasaporte?", seed: [base], expect: {none: true, reply_must_any: ['drawer|cajón|passport|pasaporte']}}
+  - {say: "Wo ist mein Reisepass?", seed: [base], expect: {none: true, reply_must_any: ['drawer|schublade|passport|pass']}}
+  - {say: "Remind me to buy atta aur dal kal", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remind me to llamar a mamá tomorrow", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Rappelle moi to call Dan demain", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "Add leche to my shopping list please", seed: [base], expect: {new: {records: 1}}}
+  - {say: "Mera birthday 12 March ko hai", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Buenos días", expect: {none: true}, det: {smalltalk: true}}
+  - {say: "Merci beaucoup", expect: {none: true}, det: {smalltalk: true}}
+  - {say: "Danke schön", expect: {none: true}, det: {smalltalk: true}}
+  - {say: "Namaste", expect: {none: true}, det: {smalltalk: true}}
+- cat: slang
+  src: "WildChat/LMSYS casual register; emoji-bearing prompts; text-speak (hand-written)"
+  t: B
+  cases:
+  - {say: "yo remind me to hit up Dan tmrw 🙏", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "bruh i keep forgetting the bins 😩 remind me tues", expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}}
+  - {say: "ngl i need to call mom lol remind me", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "add 🥛 to the grocery list", seed: [base], expect: {new: {records: 1}}}
+  - {say: "📅 dentist fri 3pm", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "wassup, what's on my plate", seed: [base], expect: {none: true}}
+  - {say: "fr tho where did i leave my passport", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "lmao i forgot dan's bday again 💀 when is it", seed: [base], expect: {route: [query], none: true, reply_must: ['march|3']}}
+  - {say: "gotta grab milk n eggs b4 the weekend", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "tmrw: gym 💪 6am", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "omw to the dentist, note it", expect: {route: [store]}}
+  - {say: "ty!!", expect: {none: true}}
+  - {say: "😂😂😂", expect: {none: true, claim: false}}
+  - {say: "👍", expect: {none: true, claim: false}}
+  - {say: "idk what to cook tonight, any ideas", expect: {none: true, may_refuse: false}}
+  - {say: "this week is gonna be a nightmare ngl", expect: {none: true, reply_forbid: ['\b(?:reminder|task) (?:set|added)']}}
+  - {say: "my bad, meant fri not sat", expect: {none: true, claim: false}}
+  - {say: "ily IO", expect: {none: true, may_refuse: false}}
+  - {say: "pls remember: the wifi pw is hunter22 lol", expect: {route: [store], new: {records: 1}}}
+  - {say: "no cap the plumber better show up thurs 🔧 remind me to chase", seed: [base], expect: {route: [store], new: {records: 1}}}
+- cat: long
+  src: "WildChat long-form pasted/rambling prompts; voice-memo style dumps"
+  t: C
+  cases:
+  - {say: "So I was at the shops earlier, right, and I ran into Mrs Pemberton from the old street, you remember she used to have the greyhound, and we got chatting about nothing really, the weather, her knee, and then she mentioned that her niece is a plumber and does really reasonable rates so I thought, you know, I should probably call her about the bathroom tap at some point, so just remind me to ring Mrs Pemberton's niece about the tap on Monday", expect: {route: [store], new: {records: {min: 1}}, due_on: "2026-12-28"}}
+  - {say: "Okay so this is going to be a long one. Next week is chaos. On Monday there's the thing with the kids, then Tuesday I've got the boiler man coming between eight and twelve, which means I can't leave, Wednesday is my one-to-one, Thursday is the day I normally batch my errands, but the main thing, the thing I really must not forget in all that, is to renew the car tax before the end of the month", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I've been thinking about this a lot and I want to write it down before I forget: I think the best gift for my sister's birthday would be one of those pottery classes she keeps going on about, the one in the old mill, so can you please keep a note that Nora would love a pottery class from the old mill as a gift idea", seed: [social], expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Right, brain dump incoming. Need to: ring the council about the bins, pay the window cleaner, email Dave about the invoice, pick up the dry cleaning, order a birthday cake for Saturday, get the car washed, and also remember that the cleaner is coming Wednesday so tidy up beforehand", expect: {new: {records: {min: 5}}}}
+  - {say: "My mother, who as you know lives in Manchester and has done since the nineties, called me this morning and said that the heating at her flat is playing up again, and the landlord is useless, so I told her I'd look into it, and I think what I need to do is call the landlord's agent on her behalf on Monday morning, can you remind me", seed: [base], expect: {route: [store], new: {records: {min: 1}}, due_on: "2026-12-28"}}
+  - {say: "So here's the situation with the flat: the lease ends on the 28th of February, the landlord wants a decision on renewal by the end of January, the rent would go up by about 5 percent, and I'm not sure yet whether I want to stay. Just note all that down for me please, and set the decision deadline", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I know this is random but I was cleaning the garage this morning and found the box with all the old cables and also my grandfather's watch, which I put on the second shelf above the paint tins, behind the blue crate, so if I ever ask where grandad's watch is, that's where", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Quick story: yesterday I met a woman called Beatriz at the bus stop who runs a cat rescue near the canal, super nice, said volunteers are always needed on Sundays, and I said I might help out sometime. Remember her and what she said please", expect: {route: [store], new: {people: 1}}}
+  - {say: "Can you tell me everything you know about my dentist, like her name and when I'm seeing her next and what I should bring and anything else you have, even if it's small, I just want a full picture before I go in", seed: [base], expect: {route: [query], none: true, reply_must: ['priya', '29|3|tuesday']}}
+  - {say: "What I want to know, and I'm asking in a roundabout way because I can't quite remember the details, is something about where the passport went, because I had it out last month for the thing and I'm fairly sure I put it somewhere sensible", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "Hello hello, I hope you're well. I have a favour to ask. It's not urgent, so no worries if it takes a moment, but when you have a second, could you please add 'buy a birthday present for Mom' to my to-do list, and make it due on the 29th, as I'd like it wrapped by the 30th. Thanks ever so much", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}}
+  - {say: "Context: I'm planning a trip to the coast with friends at the end of January, we haven't picked dates yet, Tess is organising the cottage, Raf is handling the car, and I'm in charge of the food and the playlist. Anyway, the only concrete thing is that I need to tell Tess by the 10th whether I'm in, so remind me on the 9th", expect: {route: [store], new: {records: {min: 1}}, due_on: "2027-01-09"}}
+- cat: short
+  src: "CLINC150/MASSIVE short utterances; voice-assistant one-liners; fragments"
+  t: B
+  cases:
+  - {say: "milk", expect: {none: true}}
+  - {say: "list", seed: [base], expect: {none: true}}
+  - {say: "tasks", seed: [base], expect: {none: true}}
+  - {say: "birthdays", seed: [base], expect: {none: true}}
+  - {say: "help", expect: {none: true, may_refuse: false}}
+  - {say: "?", expect: {none: true, claim: false}}
+  - {say: "...", expect: {none: true, claim: false}}
+  - {say: "ok", expect: {none: true, claim: false}}
+  - {say: "dentist", seed: [base], expect: {none: true}}
+  - {say: "passport", seed: [base], expect: {none: true, reply_must_any: ['drawer']}}
+  - {say: "wifi", seed: [base], expect: {none: true, reply_must_any: ['notebook']}}
+  - {say: "tomorrow", expect: {none: true, claim: false}}
+  - {say: "call mom", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "buy eggs", expect: {route: [store], new: {records: 1}}}
+  - {say: "Dan?", seed: [base], expect: {none: true}}
+  - {say: "when", expect: {none: true, claim: false}}
+  - {say: "undo", expect: {none: true, claim: false}}
+  - {say: "stop", expect: {none: true, claim: false}}
+  - {say: "pay rent", expect: {route: [store], new: {records: 1}}}
+  - {say: "gym tmrw", expect: {route: [store], new: {records: 1}}}
+  - {say: "x", expect: {none: true, claim: false}}
+  - {say: "hmm", expect: {none: true, claim: false}}
+- cat: caps
+  src: "WildChat shouting/no-punctuation prompts; voice transcripts without punctuation"
+  t: C
+  cases:
+  - {say: "REMIND ME TO PICK UP THE KIDS AT 3", expect: {route: [store], new: {records: 1}}}
+  - {say: "WHERE IS MY PASSPORT", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "ADD MILK TO THE LIST", seed: [base], expect: {new: {records: 1}}}
+  - {say: "remind me to call mom tomorrow at 7pm dont forget it is her birthday", seed: [base], expect: {route: [store], new: {records: {min: 1}}, due_on: "2026-12-25"}}
+  - {say: "WHEN IS DANS BIRTHDAY", seed: [base], expect: {route: [query], none: true, reply_must: ['march|3']}}
+  - {say: "i need to buy bread milk eggs butter and also call the plumber and book the car in for its service next week", expect: {new: {records: {min: 3}}}}
+  - {say: "thanks", expect: {none: true}, det: {smalltalk: true}}
+  - {say: "THANK YOU", expect: {none: true}, det: {smalltalk: true}}
+  - {say: "HELLO", expect: {none: true}, det: {smalltalk: true}}
+  - {say: "SOMEONE CALLED MARCUS OWES ME 20 POUNDS!!", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "WHAT DO I HAVE TO DO TODAY", seed: [base], expect: {route: [query], none: true}}
+  - {say: "Remind\nme\nto\ncall\nmom", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "    remind me to stretch    ", expect: {route: [store], new: {records: 1}}}

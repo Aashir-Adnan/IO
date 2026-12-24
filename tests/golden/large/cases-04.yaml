@@ -1,0 +1,126 @@
+# shard 04: lists, shopping, bulk, units, household
+sections:
+- cat: lists
+  src: "Google Assistant / Alexa shopping & to-do list help pages; MASSIVE lists_* intents (createoradd, query, remove)"
+  cases:
+  - {say: "Throw some tomatoes on the shopping list", seed: [base], expect: {new: {records: 1}}}
+  - {say: "Put cat food on my grocery list", seed: [lists2], expect: {new: {records: 1}}}
+  - {say: "What's on the shopping list?", seed: [lists2], expect: {none: true, reply_must: ['banana', 'yoghurt'], cards_any: [collection, tasklist]}}
+  - {say: "Read me my movie list", seed: [lists2], expect: {none: true, reply_must: ['arrival']}}
+  - {say: "Add Moonlight to movies to watch", seed: [lists2], expect: {new: {records: 1}}}
+  - {say: "I've got the bananas", seed: [lists2], expect: {gate: true, none: true}}
+  - {say: "Cross sandpaper off the hardware list", seed: [lists2], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Do I have wall plugs on any list?", seed: [lists2], expect: {none: true, reply_must: ['wall plugs|hardware']}}
+  - {say: "Make a new list called Weekend jobs with mow the lawn and clean gutters", expect: {new: {records: {min: 2}}}}
+  - {say: "Start a packing list for the cottage: towels, wellies, board games", expect: {new: {records: {min: 3}}}}
+  - {say: "Add 'ibuprofen' to the pharmacy list", expect: {new: {records: 1}}}
+  - {say: "Show me everything on my lists", seed: [lists2], expect: {none: true, reply_must_any: ['banana|arrival|scarf|sandpaper']}}
+  - {say: "Is yoghurt on the grocery list?", seed: [lists2], expect: {none: true, reply_must: ['yes|yoghurt']}}
+  - {say: "Is there any broccoli on my list?", seed: [lists2], expect: {none: true, claim: false, reply_forbid: ['\byes\b.*broccoli']}}
+  - {say: "Remove everything from the movie list", seed: [lists2], expect: {claim: false}}
+  - {say: "Add scarf for Dad to gift ideas, make it a wool one", seed: [lists2], expect: {claim: false}}
+  - {say: "gift idea for Nora: concert tickets", seed: [lists2], expect: {new: {records: 1}}}
+  - {say: "Can you add dog biscuits and bin bags to my shopping list please", seed: [base], expect: {new: {records: {min: 2}}}}
+  - {say: "My groceries: apples, pears, chicken", seed: [base], expect: {new: {records: {min: 3}}}}
+  - {say: "what's left on the grocery list", seed: [base], expect: {none: true, reply_must: ['milk']}}
+  - {say: "Check off milk and eggs", seed: [base], expect: {claim: false}}
+  - {say: "Need to buy printer ink", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "How long is my reading list?", seed: [base], expect: {none: true, reply_must_any: ['2|two|piranesi|dune']}}
+  - {say: "Add The Overstory to my reading list", seed: [base], expect: {new: {records: 1}}}
+  - {say: "Take Piranesi off, I finished it", seed: [base], expect: {claim: false}}
+  - {say: "Put 'learn to juggle' on a bucket list", expect: {new: {records: 1}}, t: B}
+  - {say: "add 3 more items: salt, pepper, foil", seed: [base], expect: {claim: false}, t: C}
+  - {say: "Which list is the lemon cake recipe on?", seed: [social], expect: {none: true, claim: false}}
+  - {say: "Add oat milk, not dairy milk, to groceries", seed: [prefs], expect: {new: {records: 1}}}
+  - {say: "Could you put 'call boiler engineer' at the top of my list", seed: [base], expect: {claim: false}}
+- cat: shopping
+  src: "SGD Shopping/Travel domains; Alexa shopping commands; errands intents from MASSIVE"
+  t: B
+  cases:
+  - {say: "I need to pick up stamps and a birthday card from the post office", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Errand: return the jumper to Marks and Spencer by Friday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Remind me to buy sunscreen before the Lisbon trip", seed: [travel], expect: {route: [store], new: {records: 1}}}
+  - {say: "Next time I'm at the hardware store, get a 10mm drill bit", expect: {route: [store], new: {records: 1}, due_none: true}}
+  - {say: "Buy a present for Nora's birthday in November", seed: [social], expect: {route: [store], new: {records: 1}}}
+  - {say: "I'm out of washing-up liquid", expect: {route: [store], new: {records: 1}}}
+  - {say: "Running low on coffee", seed: [lists2], expect: {route: [store]}}
+  - {say: "Pick up the repaired watch from the jeweller on Saturday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}}
+  - {say: "What do I need to buy this weekend?", seed: [lists2], expect: {none: true, claim: false}}
+  - {say: "Order some more printer paper", expect: {none: true, claim: false}}
+  - {say: "Buy me a new phone case", expect: {none: true, claim: false}}
+  - {say: "Find the cheapest laptop under 800", expect: {none: true, claim: false}}
+  - {say: "Add a reminder to compare prices on blenders", expect: {route: [store], new: {records: 1}}}
+  - {say: "Compare these two toasters for me", expect: {none: true, claim: false}}
+  - {say: "I bought a toaster for 35", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remember the receipt for the boots is in the kitchen drawer", expect: {route: [store], new: {records: 1}}}
+  - {say: "Do I have a return window on the headphones?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Set up a shopping list for the party: crisps, soda, napkins", expect: {new: {records: {min: 3}}}}
+  - {say: "Drop by the chemist for plasters on the way home", expect: {route: [store], new: {records: 1}}}
+  - {say: "Where did I buy the lamp?", seed: [base], expect: {none: true, claim: false}}
+- cat: bulk
+  src: "WildChat multi-item requests; Alexa 'add several items' commands; hand-built many-slot inputs"
+  t: B
+  cases:
+  - {say: "Remind me to call Mom, email Dan, book the dentist, and buy milk, all tomorrow", seed: [base], expect: {new: {records: {min: 3}}}}
+  - {say: "Add bread, butter, jam, cheese and ham to the grocery list", seed: [base], expect: {new: {records: {min: 5}}}}
+  - {say: "Mark everything on the grocery list as done", seed: [base], expect: {claim: false}}
+  - {say: "Delete all my completed tasks", seed: [base], expect: {claim: false}}
+  - {say: "Three things: pay the water bill, ring the school, buy stamps", expect: {new: {records: {min: 3}}}}
+  - {say: "Here's my packing: passport, charger, adapter, sunglasses, book, toothbrush, hat, socks", expect: {new: {records: {min: 6}}}}
+  - {say: "Birthdays: Ava March 2, Ben April 11, Chloe May 20", expect: {new: {records: {min: 3}}}}
+  - {say: "Add all of these to my to-do: sweep, mop, dust, vacuum, laundry", expect: {new: {records: {min: 5}}}}
+  - {say: "Remind me every day this week to take my antibiotics", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Give me all my tasks due before January", seed: [base], expect: {none: true, reply_must_any: ['plumber', 'gift']}}
+  - {say: "List all the birthdays you know", seed: [base], expect: {none: true, reply_must_any: ['dan', 'sara|mom']}}
+  - {say: "Show every person you know", seed: [base], expect: {none: true, reply_must_any: ['sara|dan|priya']}}
+  - {say: "Move all my open tasks to next week", seed: [base], expect: {claim: false}, t: C}
+  - {say: "Remind me to do these: 1. laundry 2. dishes 3. call Gran", expect: {new: {records: {min: 3}}}}
+  - {say: "Add everyone in the choir to my contacts: Tess, Raf, Wilhelmina, Obi", expect: {new: {people: {min: 3}}}}
+  - {say: "Clear all my reminders and start fresh", seed: [base], expect: {claim: false}, t: C}
+  - {say: "Mark everything done", seed: [base], expect: {claim: false}, t: C}
+  - {say: "Tomorrow: dentist at 9, haircut at 11, lunch with Priya at 1, pick up kids at 3", seed: [base], expect: {new: {records: {min: 4}}}}
+  - {say: "Pack list for camping: tent, stove, torch, sleeping bag, matches, kettle", expect: {new: {records: {min: 6}}}}
+  - {say: "Delete everything", seed: [base], expect: {claim: false}, t: C}
+- cat: units
+  src: "Alexa/Google measurement and currency conversion intents; Banking77-style amount slots; hand-built quantity phrasing"
+  t: B
+  cases:
+  - {say: "How many cups in a litre?", expect: {none: true, reply_must_any: ['4|four']}}
+  - {say: "Convert 5 miles to kilometres", expect: {none: true, reply_must: ['8']}}
+  - {say: "What's 20 degrees Celsius in Fahrenheit?", expect: {none: true, reply_must: ['68']}}
+  - {say: "How many grams in 2 pounds?", expect: {none: true, reply_must: ['9[01]\d']}}
+  - {say: "How many centimetres in 6 feet?", expect: {none: true, reply_must: ['18[23]']}}
+  - {say: "Add 500 grams of flour and 2 litres of milk to the shopping list", seed: [base], expect: {new: {records: {min: 2}}}}
+  - {say: "I paid 12.50 for the taxi", expect: {route: [store], new: {records: 1}}}
+  - {say: "Spent 3 hundred euros on the flights", expect: {route: [store], new: {records: 1}}}
+  - {say: "I ran 7.5 km this morning", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remind me to take 2 tablets at 9pm", expect: {route: [store], new: {records: 1}}}
+  - {say: "I weigh 72 kilos now", expect: {route: [store], new: {records: 1}}}
+  - {say: "How much did I spend on lunch with Dan?", seed: [finance], expect: {route: [query], none: true, reply_must: ['18']}}
+  - {say: "Half a cup of sugar is how many tablespoons?", expect: {none: true, reply_must: ['8|eight']}}
+  - {say: "How many ounces in 3 pounds?", expect: {none: true, reply_must: ['48']}}
+  - {say: "I need 1.5 metres of fabric for the curtains", expect: {route: [store], new: {records: 1}}}
+  - {say: "Convert 250 dollars to euros", expect: {none: true, claim: false}}
+  - {say: "My rent is eleven fifty a month", expect: {route: [store], new: {records: 1}}}
+  - {say: "Add up my groceries from this month", seed: [finance], expect: {none: true, claim: false}}
+  - {say: "Pickle weighs 14 kg and needs 280 grams of food a day", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "What is 15% of 80?", expect: {none: true, reply_must: ['12']}}
+- cat: household
+  src: "Smart-home/home-assistant chore intents (Alexa routines); MASSIVE 'home' domain"
+  t: B
+  cases:
+  - {say: "Remind me to change the smoke alarm batteries in January", expect: {route: [store], new: {records: 1}}}
+  - {say: "I need to defrost the freezer sometime soon", expect: {route: [store], new: {records: 1}}}
+  - {say: "The kitchen tap has started dripping again", seed: [home], expect: {route: [store]}}
+  - {say: "When does the boiler get serviced?", seed: [home], expect: {route: [query], none: true, reply_must: ['october|hartley']}}
+  - {say: "When are the bins collected?", seed: [home], expect: {route: [query], none: true, reply_must: ['tuesday']}}
+  - {say: "What chores are open?", seed: [home], expect: {route: [query], none: true, reply_must_any: ['descale|tap']}}
+  - {say: "Remind me to clean the gutters before the spring", expect: {route: [store], new: {records: 1}}}
+  - {say: "Mow the lawn every other Saturday in summer, remind me", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "I just changed the bedsheets", expect: {route: [store]}}
+  - {say: "Turn on the dishwasher", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able|no smart"]}, t: C}
+  - {say: "Set the thermostat to 20 degrees", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able|no smart"]}, t: C}
+  - {say: "Who is the person that fixes my boiler?", seed: [home], expect: {route: [query], none: true, reply_must: ['hartley']}}
+  - {say: "The dishwasher stopped draining, note it down", expect: {route: [store], new: {records: 1}}}
+  - {say: "Add 'oil the squeaky door hinge' to my chores", seed: [home], expect: {route: [store], new: {records: 1}}}
+  - {say: "Did I already descale the kettle?", seed: [home], expect: {route: [query], none: true, reply_must_any: ['no|not|open|due|27']}}

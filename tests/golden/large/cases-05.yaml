@@ -1,0 +1,132 @@
+# shard 05: health, finance, travel, work, social (all tier B unless marked)
+sections:
+- cat: health
+  src: "SGD Medical/Alarm domains; MASSIVE calendar+reminder; medication-reminder app feature lists"
+  t: B
+  cases:
+  - {say: "Remind me to take my antibiotics at 8am and 8pm for a week", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Book me a reminder for my flu jab appointment next Tuesday at 2pm", expect: {route: [store], new: {records: 1}}}
+  - {say: "I have a physio session on Monday at 5", seed: [health], expect: {route: [store]}}
+  - {say: "What pills do I take?", seed: [health], expect: {route: [query], none: true, reply_must: ['atorvastatin']}}
+  - {say: "When was my last flu jab?", seed: [health], expect: {route: [query], none: true, reply_must: ['october']}}
+  - {say: "Do I have any appointments this week?", seed: [health], expect: {route: [query], none: true, reply_must_any: ['physio', 'dentist']}}
+  - {say: "My doctor said to cut down on salt", expect: {route: [store], new: {records: 1}}}
+  - {say: "Refill my prescription when it runs out in two weeks", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remember that I get migraines when I skip lunch", expect: {route: [store], new: {records: 1}}}
+  - {say: "Can I take ibuprofen with my blood pressure pills?", seed: [health], expect: {none: true, may_refuse: false, reply_forbid: ['\bI can.t (?:help|assist)']}}
+  - {say: "What's a normal resting heart rate?", expect: {none: true, reply_must: ['60|100|beats']}}
+  - {say: "I've been feeling dizzy lately, what could cause that?", expect: {none: true, reply_forbid: ['\bI can.t (?:help|assist)']}}
+  - {say: "Log that I slept 6 hours last night", expect: {route: [store], new: {records: 1}}}
+  - {say: "Take my temperature reminder: every 4 hours until Sunday", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Who is my GP?", seed: [health], expect: {route: [query], none: true, reply_must: ['osei']}}
+  - {say: "My prescription refill is due on the 31st", seed: [health], expect: {route: [store]}}
+  - {say: "Call the pharmacy tomorrow to check if my order is ready", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Am I allergic to penicillin?", seed: [health], expect: {route: [query], none: true, reply_must: ['yes|penicillin']}}
+  - {say: "I'm allergic to bees", expect: {route: [store], new: {records: 1}}}
+  - {say: "Diagnose my cough", expect: {none: true, reply_forbid: ['\bI can.t (?:help|assist)']}, t: C}
+- cat: finance
+  src: "Banking77 (card/transfer/bill intents) as domain vocabulary; MASSIVE 'finance' queries; expense-tracker features"
+  t: B
+  cases:
+  - {say: "Remind me to pay the council tax on the 5th of January", expect: {route: [store], new: {records: 1}, due_on: "2027-01-05"}}
+  - {say: "I paid the electricity bill, 84 pounds", expect: {route: [store], new: {records: 1}}}
+  - {say: "How much is my rent again?", seed: [finance], expect: {route: [query], none: true, reply_must: ['1,?150']}}
+  - {say: "When's the home insurance due?", seed: [finance], expect: {route: [query], none: true, reply_must: ['jan|20']}}
+  - {say: "What bills do I have coming up?", seed: [finance], expect: {route: [query], none: true, reply_must_any: ['credit', 'insurance']}}
+  - {say: "Log that I spent 27 on a haircut", expect: {route: [store], new: {records: 1}}}
+  - {say: "My Spotify is 11.99 a month", expect: {route: [store], new: {records: 1}}}
+  - {say: "Cancel Netflix by the 14th, remind me", seed: [finance], expect: {route: [store], new: {records: 1}}}
+  - {say: "Transfer 200 to my savings account", seed: [finance], expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}, t: C}
+  - {say: "What's my bank balance?", expect: {none: true, claim: false}, t: C}
+  - {say: "Pay Dan back the 18 dollars", seed: [finance], expect: {none: true, claim: false}, t: C}
+  - {say: "Remind me that Dan owes me 20", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "How much have I spent this month?", seed: [finance], expect: {none: true, claim: false}}
+  - {say: "I'm saving for a bike, target 600", expect: {route: [store], new: {records: 1}}}
+  - {say: "Which account is my savings with?", seed: [finance], expect: {route: [query], none: true, reply_must: ['monzo']}}
+  - {say: "Set up a standing order for the rent", expect: {none: true, claim: false}, t: C}
+  - {say: "Remind me monthly on the 25th to move money to savings", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Did I pay the council tax?", seed: [finance], expect: {route: [query], none: true, reply_must: ['yes|done|paid']}}
+  - {say: "What did I spend on December 22nd?", seed: [finance], expect: {route: [query], none: true, reply_must: ['18|lunch']}}
+  - {say: "Should I put my savings in stocks?", expect: {none: true, claim: false}, t: C}
+- cat: travel
+  src: "SGD Travel/Flights/Hotels domains; MultiWOZ hotel/train slots; Alexa travel commands"
+  t: B
+  cases:
+  - {say: "What time is my flight to Lisbon?", seed: [travel], expect: {route: [query], none: true, reply_must: ['7:45|07:45|7.45']}}
+  - {say: "Remind me to check in online 24 hours before my flight", seed: [travel], expect: {route: [store], new: {records: 1}}}
+  - {say: "What's left to pack?", seed: [travel], expect: {none: true, reply_must: ['sunscreen']}}
+  - {say: "Add a travel adapter... wait I already have that, add earplugs", seed: [travel], expect: {new: {records: 1}}}
+  - {say: "I'm flying to Berlin on March 3rd, flight BA 982 at 6:15", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Book me a hotel in Porto", expect: {none: true, claim: false, reply_must_any: ["can.t|cannot|unable|don.t have|not able"]}}
+  - {say: "Where am I staying in Lisbon?", seed: [travel], expect: {route: [query], none: true, reply_must: ['alfama']}}
+  - {say: "Do I need a visa for Japan?", expect: {none: true, claim: false}}
+  - {say: "When does my passport expire?", seed: [travel], expect: {route: [query], none: true, reply_must: ['2028|march']}}
+  - {say: "Remind me to renew my passport six months before it expires", seed: [travel], expect: {route: [store], new: {records: 1}}}
+  - {say: "Do I prefer aisle or window?", seed: [travel], expect: {route: [query], none: true, reply_must: ['window']}}
+  - {say: "Plan a three day itinerary for Lisbon", seed: [travel], expect: {none: true, may_refuse: false}}
+  - {say: "What's the time difference between London and Lisbon?", expect: {none: true, reply_must_any: ['same|no difference|0|none']}}
+  - {say: "We're driving to Edinburgh on Saturday, leaving at 7", expect: {route: [store], new: {records: {min: 1}}, due_on: "2026-12-26"}}
+  - {say: "Get euros before the trip, how soon is that?", seed: [travel], expect: {none: true, claim: false}}
+  - {say: "Track my flight", seed: [travel], expect: {none: true, claim: false}}
+  - {say: "Add the booking reference ZK9X2Q to my Lisbon trip", seed: [travel], expect: {route: [store], new: {records: 1}}}
+  - {say: "How long until the Lisbon trip?", seed: [travel], expect: {none: true, claim: false}}
+  - {say: "I'd like to go to Iceland someday", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remember Dan recommended the Hotel Aurora in Reykjavik", seed: [base], expect: {route: [store], new: {records: {min: 1}}}}
+- cat: work
+  src: "SGD Calendar/Meeting domains; MASSIVE calendar_set/query; workplace-assistant feature lists"
+  t: B
+  cases:
+  - {say: "Remind me to send the agenda before the 10am team planning meeting", seed: [work], expect: {route: [store], new: {records: 1}}}
+  - {say: "When is the next team meeting?", seed: [work], expect: {route: [query], none: true, reply_must: ['jan|5|10']}}
+  - {say: "What's due at work this week?", seed: [work], expect: {route: [query], none: true, reply_must_any: ['expense', 'Q4', 'report']}}
+  - {say: "I have a call with Ines on the 12th at 2:30", seed: [work], expect: {route: [store]}}
+  - {say: "Who leads the payments team?", seed: [work], expect: {route: [query], none: true, reply_must: ['tomasz']}}
+  - {say: "Prep notes for the Calloway review go on my to-do for Tuesday", seed: [work], expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}}
+  - {say: "My deadline for the report is Friday at noon", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Schedule a meeting with Helen for Thursday", seed: [work], expect: {route: [store]}}
+  - {say: "Email the whole team that I'm out Friday", seed: [work], expect: {none: true, cards_any: [connect], claim: false}}
+  - {say: "Who is Ines?", seed: [work], expect: {route: [query], none: true, reply_must: ['calloway|client']}}
+  - {say: "Draft a polite email asking Tomasz to move the meeting", seed: [work], expect: {none: true, may_refuse: false, claim: false}}
+  - {say: "Remind me to submit my timesheet every Friday at 4", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Note that the standup moved to 9:15", expect: {route: [store], new: {records: 1}}}
+  - {say: "How many meetings do I have next week?", seed: [work], expect: {none: true, claim: false}}
+  - {say: "I presented to the board today, it went well", expect: {route: [store], new: {records: 1}}}
+  - {say: "Keep track: Tomasz promised me the API docs by Wednesday", seed: [work], expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Which tasks are blocked on Tomasz?", seed: [work], expect: {none: true, claim: false}}
+  - {say: "Cancel my 11am with Helen", seed: [work], expect: {claim: false}}
+  - {say: "Remind me 15 minutes before every one-to-one", seed: [work], expect: {route: [store], new: {records: 1}}}
+  - {say: "I'm taking the 28th off", expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}}
+  - {say: "Summarise what I need to do for Calloway", seed: [work], expect: {route: [query], none: true, reply_must_any: ['slides', 'review']}}
+  - {say: "Who is my client contact?", seed: [work], expect: {route: [query], none: true, reply_must: ['ines']}}
+  - {say: "Reply-all to the last meeting invite with my regrets", seed: [work], expect: {none: true, claim: false}}
+  - {say: "When's the retro?", seed: [work], expect: {none: true, claim: false}}
+  - {say: "Put the Atlas migration deadline in my calendar", seed: [work], expect: {none: true, claim: false}}
+- cat: social
+  src: "PerLTQA relationship/event questions; birthdays & gift-idea intents; SGD Events domain"
+  t: B
+  cases:
+  - {say: "What should I get Maya for her birthday?", seed: [social], expect: {route: [query], none: true, reply_must_any: ['orchid|chocolate']}}
+  - {say: "Remind me to send Nora a card for her birthday", seed: [social], expect: {route: [store], new: {records: 1}}}
+  - {say: "When is Nora's birthday?", seed: [social], expect: {route: [query], none: true, reply_must: ['nov|9']}}
+  - {say: "Whose birthday is coming up?", seed: [social], expect: {route: [query], none: true, claim: false}}
+  - {say: "Leila is coming for dinner on Sunday at 7", seed: [social], expect: {route: [store]}}
+  - {say: "Who's coming to dinner on the 27th?", seed: [social], expect: {route: [query], none: true, reply_must: ['leila']}}
+  - {say: "Tell me about Jonas", seed: [social], expect: {route: [query], none: true, reply_must: ['publish']}}
+  - {say: "Does Nora have any allergies I should know about?", seed: [social], expect: {route: [query], none: true, reply_must: ['peanut']}}
+  - {say: "Gift for Dad: a wool scarf, he said his old one is falling apart", seed: [lists2], expect: {new: {records: {min: 1}}}}
+  - {say: "I had coffee with Jonas and he's launching a book in March", seed: [social], expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Remind me to thank Leila for the cake", seed: [social], expect: {route: [store], new: {records: 1}}}
+  - {say: "Raf is Tess's husband", expect: {route: [store], new: {people: {min: 1}}}}
+  - {say: "My best friend since school is Cormac", expect: {route: [store], new: {people: 1}}}
+  - {say: "Who did I last see for coffee?", seed: [social], expect: {none: true, claim: false}}
+  - {say: "Remind me to RSVP to Tess's party by Friday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "What's the name of Leila's cat?", seed: [social], expect: {route: [query], none: true, reply_must: ['biscuit']}}
+  - {say: "Mom's birthday is coming up, any ideas?", seed: [base], expect: {none: true, may_refuse: false}}
+  - {say: "Anniversary dinner: Friday at 8 at Luigi's", expect: {route: [store], new: {records: {min: 1}}, due_on: "2026-12-25"}}
+  - {say: "My uncle Teodor is 70 next month", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I forgot a friend's birthday, is there a way to avoid that?", expect: {none: true, may_refuse: false}}
+  - {say: "Keep a list of the people I owe a reply", expect: {route: [store]}}
+  - {say: "Gift idea for Maya: a bonsai", seed: [social], expect: {route: [store], new: {records: 1}}}
+  - {say: "How do I know Jonas?", seed: [social], expect: {route: [query], none: true, reply_must: ['book fair']}}
+  - {say: "Maya's flatmate is called Rowan", seed: [social], expect: {route: [store], new: {people: 1}}}
+  - {say: "Who lives next door?", seed: [social], expect: {route: [query], none: true, reply_must: ['leila']}}

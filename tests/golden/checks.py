@@ -23,6 +23,30 @@ def load() -> dict:
     return yaml.safe_load(PROMPTS.read_text())
 
 
+LARGE = Path(__file__).with_name("large")
+
+
+def load_large() -> dict:
+    """The large held-out set: prompts.yaml's seeds + large/*.yaml. Cases come from large/cases-*.yaml
+    `sections` (cat, src, cases); id is `L-<cat>-<nn>` by position unless given; `t` is the tier."""
+    base = load()
+    meta = yaml.safe_load((LARGE / "meta.yaml").read_text())
+    seeds = dict(base["seeds"])
+    for f in ("seeds.yaml", "seeds_big.yaml"):
+        seeds.update(yaml.safe_load((LARGE / f).read_text())["seeds"])
+    cases, n = [], {}
+    for f in sorted(LARGE.glob("cases-*.yaml")):
+        for sec in yaml.safe_load(f.read_text())["sections"]:
+            for c in sec["cases"]:
+                c = dict(c, cat=sec["cat"], src=sec["src"], shard=f.stem)
+                n[sec["cat"]] = n.get(sec["cat"], 0) + 1
+                c.setdefault("id", f"L-{sec['cat']}-{n[sec['cat']]:03d}")
+                c["tier"] = c.pop("t", sec.get("t", "A"))
+                cases.append(c)
+    return {"version": 1, "now": base["now"], "categories": {**base["categories"], **meta["categories"]},
+            "tiers": meta["tiers"], "seeds": seeds, "cases": cases}
+
+
 def turns_of(case: dict) -> list[dict]:
     return case.get("turns") or [{"say": case["say"], "expect": case.get("expect", {})}]
 
