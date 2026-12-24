@@ -5,6 +5,8 @@ from sqlalchemy import delete, select
 
 from io_assistant.config import FilesConfig
 from io_assistant.db import models as m
+from io_assistant.db.base import make_session_factory
+from io_assistant.orchestrator import Orchestrator
 from io_assistant.service.app import create_app
 from tests.conftest import requires_db
 from tests.faces_helpers import FakeEngine, face, identity, sample
@@ -32,8 +34,10 @@ def client(config, engine, tmp_path, fake_backend):
     config.faces.crops_dir = str(tmp_path / "crops")
     config.faces.throttle = 0.0
     _wipe(engine)
-    app = create_app(config, engine=engine)
-    app.state.orchestrator._backend = fake_backend
+    # backend= so the router/planner/query pipeline get the fake too (setting
+    # `_backend` afterwards leaves them on a real LocalBackend → needs Ollama).
+    orch = Orchestrator(config, session_factory=make_session_factory(engine), backend=fake_backend)
+    app = create_app(config, orchestrator=orch, engine=engine)
     app.state.index_queue._indexer.index_path = lambda *a, **k: None   # we mark nodes indexed ourselves
     svc = app.state.faces
     svc.models = _Models()
