@@ -9,6 +9,8 @@ them was routed without the model, and the planner sent 7 of the 14 to the
 file agent ("unknown")."""
 import pytest
 
+from tests.conftest import requires_db
+
 from io_assistant.query.memory_route import (
     KnownEntity, classify_memory_question, match_entities,
 )
@@ -127,3 +129,19 @@ def test_about_carries_the_entity_and_unknown_carries_the_name():
     assert r.entity.name == "Maya"
     r = classify_memory_question("Who is Zara Khan?", [])
     assert r.name == "Zara Khan" and r.entity is None
+
+
+@requires_db
+def test_a_first_name_alone_finds_the_one_person_who_has_it(db):
+    from io_assistant.db import models as m
+    from io_assistant.query.memory_route import find_known_entities
+    db.add_all([m.Person(canonical_name="Dan Okafor", aliases=[]),
+                m.Person(canonical_name="Sara Khan", aliases=[]),
+                m.Person(canonical_name="Tom Alder", aliases=[]),
+                m.Person(canonical_name="Tom Reyes", aliases=[])])
+    db.flush()
+    for q in ("When is Dan's birthday?", "wen is dans birthdy", "who is Dan?"):
+        (e,) = find_known_entities(db, q)
+        assert e.name == "Dan Okafor", q
+    assert find_known_entities(db, "When is Tom's birthday?") == []   # two Toms: not guessed
+    assert find_known_entities(db, "What did Dan Okafor say?")[0].name == "Dan Okafor"

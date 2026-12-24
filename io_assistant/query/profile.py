@@ -174,6 +174,11 @@ def profile_answer(session, name: str, entity, now: datetime, *,
     today = now.date()
     bday, bday_rec = _birthday(session, kind, eid, labels, records, today)
 
+    notes = ""
+    if kind == "person" and eid is not None:
+        person = session.get(m.Person, eid)
+        notes = (person.notes or "").strip() if person else ""
+
     facts, recent, upcoming = [], [], []
     for r in records:
         if r.id == bday_rec:
@@ -203,6 +208,8 @@ def profile_answer(session, name: str, entity, now: datetime, *,
         focus = _focus_words(question, shown)
         want_bday = bool(focus & {_stem(w) for w in ("birthday", "born", "age")})
         lines, ids = [], []
+        if notes and _matches(notes, focus):
+            lines.append(f"- {second_person(notes).rstrip('.')}")
         for r in facts[:20]:
             if _matches(f"{r.title} {r.body or ''}", focus):
                 lines.append(fact_line(r)); ids.append(r.id)
@@ -218,11 +225,13 @@ def profile_answer(session, name: str, entity, now: datetime, *,
             return IntentAnswer(f"What I have on {shown}:\n" + "\n".join(lines[:8]),
                                 ids[:8])
 
-    if not records and bday is None:
+    if not records and bday is None and not notes:
         return IntentAnswer(nothing_on(shown), [])
 
     out = [f"Here's what I have on {shown}:"]
     ids: list[int] = []
+    if notes:
+        out.append(f"- {second_person(notes).rstrip('.')}")
     out += [fact_line(r) for r in facts[:_MAX_FACTS]]
     ids += [r.id for r in facts[:_MAX_FACTS]]
     if recent:
