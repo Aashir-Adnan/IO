@@ -39,7 +39,8 @@ def test_stub_titles(title):
     assert is_stub_title(title)
 
 
-@pytest.mark.parametrize("title", ["call mom", "send Mom the recipe", "buy milk", "dentist", "Call the plumber"])
+@pytest.mark.parametrize("title", ["call mom", "send Mom the recipe", "buy milk", "dentist", "Call the plumber",
+                                   "check email", "Check email every weekday", "read email", "email the landlord"])
 def test_real_titles(title):
     assert not is_stub_title(title)
 

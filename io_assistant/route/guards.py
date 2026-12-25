@@ -386,7 +386,8 @@ def fragment(text: str, *, has_history: bool) -> str | None:
 def is_stub_title(title: str) -> bool:
     """A record title with no content word ("remind me", "call", "that", "Noted")."""
     words, content = _classes(title)
-    return bool(words) and not content or not words
+    # two action words are a task ("check email", "call back"), not a stub
+    return not words or (not content and sum(w in _VERB_W for w in words) <= 1)
 
 
 # ---------------------------------------------- a message that cancels itself

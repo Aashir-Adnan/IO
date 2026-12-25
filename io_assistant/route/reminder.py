@@ -18,7 +18,7 @@ from io_assistant.resolve.typos import fix_typos
 __all__ = ["is_reminder_request", "shape_reminder"]
 
 _POLITE = (r"(?:(?:hey\s+|ok(?:ay)?\s+)?io[,:\s]+)?(?:so\s+|and\s+|also\s+)?"
-           r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+"
+           r"(?:(?:can|could|would|will)\s+you\s+(?:(?:please|possibly|kindly|just|maybe|perhaps)\s+)*|please\s+"
            r"|i(?:'d|\s+would)\s+like\s+you\s+to\s+|i\s+want\s+you\s+to\s+)?(?:please\s+)?")
 _TRIGGER = (r"(?:(?:the\s+)?next\s+time\s+(?:i|we)\b"
             r"|(?:when|whenever|once|as\s+soon\s+as)\s+(?:i|we)\b)")

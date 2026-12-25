@@ -136,9 +136,11 @@ _TYPED_FILE = re.compile(
 
 
 _ASKS_TO_WRITE = re.compile(
-    r"^\W*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+|any\s+chance\s+you\s+could\s+)"
+    r"^\W*(?:(?:can|could|would|will)\s+you\s+(?:(?:please|possibly|kindly|just|maybe|perhaps)\s+)*|please\s+|"
+    r"any\s+chance\s+you\s+could\s+)"
     r"(?:add|put|pop|set|create|make|note|save|remember|remind|log|track|schedule|book|write|jot|store|keep|list|"
-    r"mark|tick|move|change|delete|remove)\b", re.I)
+    r"mark|tick|move|change|delete|remove)\b"
+    r"(?!\s+(?:me\s+)?(?:what|when|where|who|whose|which|how|why|whether|if)\b)", re.I)
 _Q_START = re.compile(r"^\W*(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|"
                       r"can|could|should|would|will|have|has|am)\b", re.I)
 
@@ -161,6 +163,12 @@ _GENERAL_Q = re.compile(
 # about the user's own records: memory answers it, even in a general form
 _OWN_DATA = re.compile(r"\b(?:my|our)\s+(?:list|lists|notes?|tasks?|reminders?|records?|calendar|diary|memory|plans?)\b"
                        r"|\b(?:did|have|do)\s+i\s+(?:say|tell|note|save|add|write|mention|store)\b", re.I)
+
+
+# "what's on Monday?", "anything due tomorrow?": the user's own schedule, never a general answer
+_SCHEDULE_Q = re.compile(
+    r"\bwhat(?:'s|\s+is|\s+are|s|\s+else\s+is)\s+(?:on|happening|planned|scheduled|due|coming\s+up|left)\b"
+    r"|\b(?:anything|something|stuff|what)\s+(?:else\s+)?(?:on|due|planned|happening|scheduled|coming\s+up)\b", re.I)
 
 
 def _general_question(text: str, known_entity: bool) -> bool:
@@ -2469,6 +2477,8 @@ class Orchestrator:
         from io_assistant.query.memory_route import find_known_entities
         t = (text or "").strip()
         if not _is_question_turn(t) or _WEB_LIVE.search(t) or _WEB_NEWS.search(t) or _WEB_FILEISH.search(t):
+            return False
+        if _SCHEDULE_Q.search(t):
             return False
         if _WEB_PERSONAL.search(t) and not _general_question(t, False):
             return False
