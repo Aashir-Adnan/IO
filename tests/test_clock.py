@@ -5,9 +5,9 @@ import re
 import pytest
 
 from io_assistant.route.clock import tz_answer
-from io_assistant.resolve.dates import local_tz
+from zoneinfo import ZoneInfo
 
-NOW = dt.datetime(2026, 12, 24, 10, 0, tzinfo=local_tz())   # Detroit, 15:00 UTC
+NOW = dt.datetime(2026, 12, 24, 10, 0, tzinfo=ZoneInfo("America/Detroit"))   # pinned: the machine's own zone must not matter; Detroit, 15:00 UTC
 
 
 @pytest.mark.parametrize("q,want", [
