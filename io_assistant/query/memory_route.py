@@ -27,6 +27,8 @@ from dataclasses import dataclass
 
 from sqlalchemy import text as sql
 
+from io_assistant.route.reminder import is_reminder_request
+
 __all__ = [
     "KnownEntity", "MemoryRoute", "classify_memory_question",
     "find_known_entities", "match_entities",
@@ -166,7 +168,34 @@ def find_known_entities(session, text: str) -> list[KnownEntity]:
     cands = [KnownEntity(r.kind, r.id, r.name,
                          tuple(a for a in (r.aliases or []) if len(a.strip()) >= 2))
              for r in rows if len((r.name or "").strip()) >= 2]
+    have = {(c.kind, c.id) for c in cands}
+    cands += _first_name_hits(session, t, have)
     return match_entities(text, cands)
+
+
+def _first_name_hits(session, t: str, have: set) -> list[KnownEntity]:
+    """"When is Dan's birthday?" names Dan Okafor by his first name. Counts
+    only when exactly one person has that first name; "dans" (a dropped
+    apostrophe) counts too. Two Toms are never guessed."""
+    rows = session.execute(sql(
+        """
+        SELECT id, canonical_name AS name, aliases, lower(split_part(canonical_name, ' ', 1)) AS first,
+               count(*) OVER (PARTITION BY lower(split_part(canonical_name, ' ', 1))) AS n
+          FROM people
+         WHERE position(' ' in trim(canonical_name)) > 0
+           AND length(split_part(canonical_name, ' ', 1)) >= 3
+        """
+    )).all()
+    out = []
+    for r in rows:
+        if r.n != 1 or ("person", r.id) in have:
+            continue
+        if re.search(rf"(?<![\w'])(?:{re.escape(r.first)})(?:'s|\u2019s|s)?(?![\w])", t):
+            first = r.name.split()[0]
+            out.append(KnownEntity("person", r.id, r.name,
+                                   (*(a for a in (r.aliases or []) if len(a.strip()) >= 2),
+                                    first, first + "s")))
+    return out
 
 
 def classify_memory_question(text: str, entities: list[KnownEntity]) -> MemoryRoute | None:
@@ -175,7 +204,7 @@ def classify_memory_question(text: str, entities: list[KnownEntity]) -> MemoryRo
     t = _strip_lead(text)
     if not t or not _is_question(t) or len(t.split()) > 25:
         return None
-    if _NOT_MEMORY.search(t) or _COMPOUND.search(t) or _COMMAND.match(t) \
+    if is_reminder_request(t) or _NOT_MEMORY.search(t) or _COMPOUND.search(t) or _COMMAND.match(t) \
             or _WHATS_IN.match(t):
         return None
 

@@ -85,6 +85,8 @@ def retrieve_subquery(
         dist = model.embedding.cosine_distance(vec).label("dist")
         stmt = select(model, dist).where(model.embedding.isnot(None),
                                          dist <= 1.0 - min_score)
+        if sq.target_type == "record" and sq.status_filter:
+            stmt = stmt.where(model.status.in_(sq.status_filter))   # "finished" is a hard filter
         if sq.time_window is not None:
             recency = recency_column(sq.target_type)
             if sq.time_window.start is not None:

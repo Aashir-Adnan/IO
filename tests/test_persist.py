@@ -216,11 +216,11 @@ def test_record_item_link_persists(db, config):
     assert db.query(m.RecordItem).filter_by(record_id=rid).count() == 1
 
 
-def _persist_rec(db, config, rec):
+def _persist_rec(db, config, rec, utterance="x"):
     return persist_store(
         db, StubEmbedder(),
         EntityResolver(db, StubEmbedder(), config.resolver),
-        utterance_text="x", source="text", captured_at=NOW,
+        utterance_text=utterance, source="text", captured_at=NOW,
         extraction=ExtractionResult(records=[rec]), now=NOW,
         confidence_gate=config.resolver.confidence_gate_threshold)
 
@@ -352,3 +352,51 @@ def test_two_names_for_one_entity_link_once(db, config):
                         captured_at=NOW, extraction=ext, now=NOW,
                         confidence_gate=config.resolver.confidence_gate_threshold, confirmed=True)
     assert db.query(m.RecordPlace).filter_by(record_id=out.record_ids[0]).count() == 1
+
+
+@requires_db
+def test_repeat_in_a_date_slot_is_a_recurrence_not_a_gate(db, config):
+    out = _persist_rec(db, config, ExtractedRecord(
+        kind="task", title="check email", when_phrase="every weekday at 9",
+        confidence=0.9), "Remind me every weekday at 9 to check email")
+    assert not out.gated
+    rec = db.get(m.Record, out.record_ids[0])
+    assert rec.recurrence_rule == "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+    assert rec.due_at is None
+
+
+@requires_db
+def test_dropped_repeat_is_recovered_from_the_utterance(db, config):
+    out = _persist_rec(db, config, ExtractedRecord(
+        kind="task", title="send Dan a card", due_phrase="March 3rd",
+        confidence=0.9), "Remind me yearly on March 3rd to send Dan a card")
+    rec = db.get(m.Record, out.record_ids[0])
+    assert rec.recurrence_rule == "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=3"
+    assert rec.due_at is not None
+
+
+@requires_db
+def test_event_conditioned_reminder_is_stored_dateless(db, config):
+    out = _persist_rec(db, config, ExtractedRecord(
+        kind="task", title="get batteries", when_phrase="next time I go for groceries",
+        confidence=0.9), "Next time I go for groceries remind me to get batteries")
+    assert not out.gated
+    assert db.get(m.Record, out.record_ids[0]).due_at is None
+
+
+@requires_db
+def test_foreign_tomorrow_stores(db, config):
+    out = _persist_rec(db, config, ExtractedRecord(
+        kind="task", title="comprar leche", due_phrase="mañana",
+        confidence=0.9), "Recuérdame comprar leche mañana")
+    assert not out.gated
+
+
+@requires_db
+def test_one_off_month_end_in_recurrence_slot_is_a_due_date(db, config):
+    out = _persist_rec(db, config, ExtractedRecord(
+        kind="task", title="pay rent", recurrence_phrase="on the last day of the month",
+        confidence=0.9), "Remind me on the last day of the month to pay rent")
+    assert not out.gated
+    rec = db.get(m.Record, out.record_ids[0])
+    assert rec.recurrence_rule is None and rec.due_at.date() == dt.date(2026, 9, 30)

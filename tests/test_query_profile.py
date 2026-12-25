@@ -106,3 +106,29 @@ def test_nothing_known(db):
     assert profile_answer(db, "Omar", ent, NOW).text == "I don't have anything on Omar yet."
     assert profile_answer(db, "Zara Khan", None, NOW).text == (
         "I don't have anything on Zara Khan yet.")
+
+
+@requires_db
+def test_person_notes_are_part_of_who_is(db):
+    u = m.Utterance(text="x", source="text", captured_at=NOW)
+    db.add(u); db.flush()
+    dan = m.Person(canonical_name="Dan Okafor", aliases=[], notes="college friend, lives in Leeds")
+    db.add(dan); db.flush()
+    ans = profile_answer(db, "Dan Okafor", KnownEntity("person", dan.id, "Dan Okafor"), NOW)
+    assert "college friend" in ans.text.lower() and "Leeds" in ans.text
+
+
+@requires_db
+def test_a_stored_birthday_fact_answers_when_is_the_birthday(db):
+    u = m.Utterance(text="x", source="text", captured_at=NOW)
+    db.add(u); db.flush()
+    dan = m.Person(canonical_name="Dan Okafor", aliases=[])
+    db.add(dan); db.flush()
+    r = m.Record(kind="fact", domain="social", title="Dan Okafor's birthday is March 3",
+                 attributes={}, source_utterance_id=u.id)
+    db.add(r); db.flush()
+    db.add(m.RecordPerson(record_id=r.id, person_id=dan.id)); db.flush()
+    for q in ("When is Dan's birthday?", "wen is dans birthdy"):
+        ans = profile_answer(db, "Dan Okafor", KnownEntity("person", dan.id, "Dan Okafor"),
+                             NOW, question=q)
+        assert "March 3" in ans.text and "December" not in ans.text

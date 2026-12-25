@@ -31,6 +31,7 @@ _TASK_KINDS = {"task", "chore"}
 
 _EXPLICIT_CUE = re.compile(
     r"\bremind(?:er)?s?\b|\bremind me\b"
+    r"|\brecu[eé]rdame\b|\brappelle-moi\b|\byaad dilana\b|\byaad dila\b"
     r"|\b(?:need|needs|have|has|got)\s+to\b|\bgotta\b|\bmust\b|\bshould\b|\bought to\b"
     r"|\bdon'?t\s+(?:let\s+me\s+)?forget\b|\bdo not\s+(?:let\s+me\s+)?forget\b"
     r"|\bremember\s+to\b|\bmake\s+sure\b"

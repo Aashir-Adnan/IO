@@ -29,6 +29,10 @@ _TEMPLATES: list[tuple[re.Pattern, str]] = [
                 rf"{_TAIL}", re.I), "Good, thanks. What do you need?"),
     (re.compile(rf"^\s*(?:bye|goodbye|good\s*bye|see\s+(?:you|ya)(?:\s+later)?|"
                 rf"later|cya){_TAIL}", re.I), "Bye."),
+    # a phone call is something IO can't do; offer the reminder instead
+    (re.compile(r"^\s*(?:please\s+)?(?:call|phone|ring|dial)\s+(?:my\s+)?\w+(?:\s+\w+)?\s+for\s+me\W*$",
+                re.I),
+     "I can't make phone calls. Say \"remind me to call ...\" and I'll keep it on your list."),
     (re.compile(rf"^\s*(?:who\s+are\s+you|what\s+are\s+you){_TAIL}", re.I),
      "I'm IO, your assistant. I remember things for you and work on your files."),
 ]
