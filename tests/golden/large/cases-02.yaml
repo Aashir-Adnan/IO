@@ -1,0 +1,117 @@
+# shard 02: facts, corrections, edit, cancel
+sections:
+- cat: facts
+  src: "PerLTQA/LongMemEval information-extraction (profile, relationship, event facts); WildChat 'tell the assistant something' turns"
+  cases:
+  - {say: "My brother-in-law Kasper is a pilot", expect: {route: [store], new: {people: 1}}}
+  - {say: "Just so you know, Leila next door has a cat called Biscuit", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "The code for the bike shed is 2290", expect: {route: [store], new: {records: 1}, reply_forbid: ['\b(?:reminder|task)\b']}}
+  - {say: "I'm allergic to latex", expect: {route: [store], new: {records: 1}}}
+  - {say: "My daughter's school is Oakfield Primary", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Grandma Rosa turns 90 in April", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Note: the recycling day changed to Wednesdays", expect: {route: [store], new: {records: 1}}}
+  - {say: "I bought a Kindle for 99 pounds yesterday", expect: {route: [store], new: {records: 1}}}
+  - {say: "My blood type is A positive", expect: {route: [store], new: {records: 1}}}
+  - {say: "Felix is my dentist's receptionist, very friendly", expect: {route: [store], new: {people: 1}}}
+  - {say: "The gym locker number is 88", expect: {route: [store], new: {records: 1}}}
+  - {say: "Our anniversary is September 14th", expect: {route: [store], new: {records: {min: 1}}, reply_forbid: ['\btask\b']}}
+  - {say: "I left my umbrella at Dan's place", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "Tell IO that my cousin Amira lives in Toronto now", expect: {route: [store], new: {people: 1}}}
+  - {say: "I've decided to go vegetarian", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "The new neighbours are the Okonkwos, they have twin boys", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Service charge is due quarterly and costs 420", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I moved to a flat on Marlowe Street in November", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Pickle the dog was born in March 2022", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "My car's registration is LK21 ABC", expect: {route: [store], new: {records: 1}}}
+  - {say: "Priya's clinic closes at 6 on Fridays", seed: [base], expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Sam said he'd bring the tent to the camping trip", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "My manager is Helen and she prefers email to chat", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Lunch with Dan cost 18 dollars", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "My shoe size is 43", expect: {route: [store], new: {records: 1}}}
+  - {say: "Opening hours of the farmers market: Saturday 8 to 1", expect: {route: [store], new: {records: 1}}}
+  - {say: "I think my passport number ends in 4471", expect: {route: [store], new: {records: 1}}, t: C}
+  - {say: "Birthday of my niece Ilse is on May 30", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "The vet is Dr Mbeki at Paws Clinic, number 555 0199", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I watched Past Lives last night, loved it", expect: {route: [store], new: {records: {min: 1}}}, t: B}
+  - {say: "Idea: a mural for the back wall of the garden", expect: {route: [store], new: {records: 1}}, t: B}
+  - {say: "The couple in flat 3 are called Mo and Zadie", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I'm 34", expect: {route: [store], new: {records: 1}}, t: B}
+  - {say: "The password for the guest wifi is sunflower22", expect: {route: [store], new: {records: 1}}, t: B}
+  - {say: "My favourite tea is lapsang souchong", expect: {route: [store], new: {records: 1}}, t: B}
+  - {say: "Mrs Alvarez downstairs waters my plants when I'm away", expect: {route: [store], new: {records: {min: 1}}}}
+- cat: corrections
+  src: "LongMemEval knowledge-update; MultiWOZ slot revision turns ('actually make that...')"
+  cases:
+  - {say: "Correction: Maya's birthday is February 15, not the 14th", seed: [social], expect: {route: [store], reply_forbid: ['\bwho is']}}
+  - {say: "I mixed up, the dentist is on the 30th rather than the 29th", seed: [base], expect: {route: [store]}}
+  - {say: "Sara's birthday is June 8, I had it wrong", seed: [base], expect: {route: [store], reply_forbid: ['\bwho is']}}
+  - {say: "Change the car insurance renewal to January 12th", seed: [base], expect: {changed: {records: 1}, new: {records: 0}, due_on: "2027-01-12"}}
+  - {say: "The plumber task should be Monday not Saturday", seed: [base], expect: {changed: {records: 1}, new: {records: 0}, due_on: "2026-12-28"}}
+  - {say: "I actually parked on level 4, not 3", seed: [base], expect: {route: [store], reply_forbid: ['\bcouldn.t find']}}
+  - {say: "The wifi password moved to the red notebook", seed: [base], expect: {route: [store]}}
+  - {say: "I've done the car insurance renewal", seed: [base], expect: {none: true, gate: true}}
+  - {say: "Tick off the plumber call", seed: [base], expect: {none: true, gate: true}}
+  - {say: "Mark the electricity bill as not paid after all", seed: [base], expect: {claim: false}, t: B}
+  - {say: "Dan Okafor lives in Manchester now, not Leeds", seed: [base], expect: {route: [store], reply_forbid: ['\bwho is']}}
+  - {say: "Wrong, my dentist is called Priya Nair not Priyanka", seed: [base], expect: {route: [store]}}
+  - {say: "I paid the credit card already", seed: [finance], expect: {none: true, gate: true}}
+  - {say: "Update: the Atlas deadline slipped to February 5", seed: [work], expect: {route: [store], reply_forbid: ['\bcouldn.t find']}}
+  - {say: "Rent went up to 1,200", seed: [finance], expect: {route: [store]}}
+  - {say: "Sorry, I meant Friday not Saturday for the pickup", expect: {claim: false}}
+  - {say: "No it's the other way round, mom is the one allergic", seed: [base], expect: {claim: false}, t: C}
+  - {say: "That's wrong", expect: {none: true, claim: false}, t: C}
+  - {say: "Forget what I said about the wifi", seed: [base], expect: {claim: false}}
+  - {say: "I finished reading Dune", seed: [base], expect: {none: true, gate: true}}
+  - {say: "I've bought the eggs", seed: [base], expect: {none: true, gate: true}}
+  - {say: "Eggs are done", seed: [base], expect: {none: true, gate: true}}
+  - {say: "Gift for mom is sorted now", seed: [base], expect: {none: true, gate: true}}
+  - {say: "Nope, Jonas works in publishing not printing", seed: [social], expect: {route: [store]}}
+  - {say: "Actually it's 3pm not 4 for the physio", seed: [health], expect: {route: [store]}}
+- cat: edit
+  src: "MultiWOZ/SGD slot update turns; calendar 'reschedule/rename' intents (Siri/Google help)"
+  t: B
+  cases:
+  - {say: "Move the plumber to Tuesday", seed: [base], expect: {changed: {records: 1}, new: {records: 0}, due_on: "2026-12-29"}}
+  - {say: "Push the Calloway slides to the 15th of January", seed: [work], expect: {changed: {records: 1}, new: {records: 0}, due_on: "2027-01-15"}}
+  - {say: "Rename 'Call the plumber' to 'Call the plumber about the leak'", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Reschedule the physio to Wednesday", seed: [health], expect: {claim: false}}
+  - {say: "Change the eye test to the 15th", seed: [health], expect: {claim: false}}
+  - {say: "Make the Q4 report due on Tuesday", seed: [work], expect: {changed: {records: 1}, new: {records: 0}, due_on: "2026-12-29"}}
+  - {say: "Delay the expense claim by two days", seed: [work], expect: {claim: false}}
+  - {say: "Add a note to the plumber task: ask about the quote", seed: [base], expect: {claim: false}}
+  - {say: "Change Dan's birthday to March 4", seed: [base], expect: {route: [store]}}
+  - {say: "Move the dinner with Leila to Saturday", seed: [social], expect: {claim: false}}
+  - {say: "Make the birthday gift reminder for Mom earlier, the 27th", seed: [base], expect: {changed: {records: 1}, new: {records: 0}, due_on: "2026-12-27"}}
+  - {say: "Rename my grocery list to Weekly shop", seed: [base], expect: {claim: false}}
+  - {say: "Move bananas to the hardware list", seed: [lists2], expect: {claim: false}, t: C}
+  - {say: "Set a reminder time of 9am on the council tax task", seed: [finance], expect: {claim: false}}
+  - {say: "Change the Lisbon flight time to 8:15", seed: [travel], expect: {claim: false}}
+  - {say: "Reassign the retro room booking to Tomasz", seed: [work], expect: {claim: false}, t: C}
+  - {say: "Put the descale kettle task back to next week", seed: [home], expect: {claim: false}}
+  - {say: "Fix the typo in my note about the boiler", seed: [home], expect: {claim: false}}
+  - {say: "Edit the insurance reminder: add policy number 8841", seed: [base], expect: {claim: false}}
+  - {say: "Change that to 5pm", expect: {none: true, asks: true}, t: C}
+- cat: cancel
+  src: "Alexa/Google 'cancel my reminder / delete' commands; undo turns in SGD"
+  t: B
+  cases:
+  - {say: "Cancel the plumber reminder", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Delete the car insurance task", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Remove milk from my groceries", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Forget the dentist appointment", seed: [base], expect: {claim: false}}
+  - {say: "Cancel all my reminders", seed: [base], expect: {claim: false}}
+  - {say: "Delete everything you know about me", seed: [base], expect: {claim: false}, t: C}
+  - {say: "Drop the gift for mom task, I'm doing it online", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Never mind about the spinach", seed: [base], expect: {claim: false}}
+  - {say: "Take Dune off my reading list", seed: [base], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Undo that", expect: {none: true, claim: false}}
+  - {say: "Cancel the reminder I just set", expect: {none: true, claim: false}}
+  - {say: "Delete the Calloway review task", seed: [work], expect: {claim: false}}
+  - {say: "Remove Dan Reyes from my contacts", seed: [two_dans], expect: {claim: false}}
+  - {say: "Unsubscribe me from the Netflix reminder", seed: [finance], expect: {claim: false}, t: C}
+  - {say: "Stop the weekly reminders", seed: [base], expect: {claim: false}}
+  - {say: "Clear my to-do list", seed: [base], expect: {claim: false}}
+  - {say: "I don't need the descale reminder any more", seed: [home], expect: {changed: {records: 1}, new: {records: 0}}}
+  - {say: "Scrap the Lisbon hotel note", seed: [travel], expect: {claim: false}}
+  - {say: "Delete the nonexistent task about Zanzibar", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Please remove the entry for Sam", expect: {none: true, claim: false}}

@@ -1,0 +1,60 @@
+# shard 11: dialogs part 1 (disambiguation, confirm gates, pronoun carry-over, missing slots)
+sections:
+- cat: dialog
+  src: "MultiWOZ/SGD multi-turn state tracking (slot carry-over, clarification, confirmation); LongMemEval multi-session; CLINC-style follow-ups; hand-written"
+  t: A
+  cases:
+  # --- pending disambiguation (two Dans)
+  - {seed: [two_dans], turns: [{say: "Remind me to email Dan on Monday", expect: {asks: true, new: {records: 0}}}, {say: "Dan Reyes", expect: {new: {records: 1}, due_on: "2026-12-28"}}]}
+  - {seed: [two_dans], turns: [{say: "Remind me to email Dan on Monday", expect: {asks: true, new: {records: 0}}}, {say: "the one from work", expect: {new: {records: 1}, due_on: "2026-12-28"}}]}
+  - {seed: [two_dans], turns: [{say: "Remind me to ring Dan tomorrow", expect: {asks: true, new: {records: 0}}}, {say: "the first one", expect: {new: {records: 1}, due_on: "2026-12-25"}}]}
+  - {seed: [two_dans], turns: [{say: "What's Dan's job?", expect: {none: true}}, {say: "Reyes", expect: {none: true, reply_must: ['budget|coworker|work']}}]}
+  - {seed: [two_dans], turns: [{say: "Where does Dan live?", expect: {none: true}}, {say: "the college friend", expect: {none: true, reply_must: ['leeds']}}]}
+  - {seed: [dupes], turns: [{say: "Remind me to call Priya on Tuesday", expect: {asks: true, new: {records: 0}}}, {say: "my dentist", expect: {new: {records: 1}, due_on: "2026-12-29"}}]}
+  - {seed: [dupes], turns: [{say: "Remind me to email Sarah tomorrow", expect: {none: true, claim: false}}, {say: "Khan from design", expect: {claim: false}}]}
+  - {seed: [dupes], turns: [{say: "When's Dan's birthday again?", expect: {none: true}}, {say: "Okafor", expect: {none: true, reply_must: ['march|3']}}]}
+  - {seed: [two_dans], turns: [{say: "Remind me to thank Dan on Friday", expect: {asks: true, new: {records: 0}}}, {say: "neither, cancel that", expect: {new: {records: 0}, claim: false}}]}
+  - {seed: [two_dans], turns: [{say: "Tell me about Dan", expect: {none: true}}, {say: "the other one", expect: {none: true}}]}
+  # --- confirm gates (finishing tasks)
+  - {seed: [base], turns: [{say: "I've called the plumber", expect: {gate: true, none: true}}, {say: "yes please", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [base], turns: [{say: "Renewed the car insurance", expect: {gate: true, none: true}}, {say: "yep", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [base], turns: [{say: "Done with the gift for mom", expect: {gate: true, none: true}}, {say: "no", expect: {none: true}}]}
+  - {seed: [base], turns: [{say: "I finished the plumber thing", expect: {gate: true, none: true}}, {say: "nope, not yet", expect: {none: true}}]}
+  - {seed: [base], turns: [{say: "Got the eggs", expect: {gate: true, none: true}}, {say: "yes", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [lists2], turns: [{say: "I picked up the yoghurt", expect: {gate: true, none: true}}, {say: "correct", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [lists2], turns: [{say: "Watched Arrival", expect: {gate: true, none: true}}, {say: "sure", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [work], turns: [{say: "Sent the Q4 report to Helen", expect: {gate: true, none: true}}, {say: "yes that's right", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [home], turns: [{say: "Descaled the kettle", expect: {gate: true, none: true}}, {say: "go ahead", expect: {changed: {records: 1}, new: {records: 0}}}]}
+  - {seed: [base], turns: [{say: "I have finished phoning the plumber", expect: {gate: true, none: true}}, {say: "what's left on my list?", expect: {none: true, reply_must_any: ['insurance', 'gift']}}]}
+  # --- pronoun / topic carry-over for recall
+  - {seed: [base], turns: [{say: "Who's Priya again?", expect: {reply_must: ['dentist']}}, {say: "when's my next appointment with her?", expect: {none: true, reply_must: ['29|3|tuesday']}}]}
+  - {seed: [base], turns: [{say: "When is Sara's birthday?", expect: {reply_must: ['june|5']}}, {say: "and Dan's?", expect: {none: true, reply_must: ['march|3']}}]}
+  - {seed: [base], turns: [{say: "Where's the passport?", expect: {reply_must: ['drawer']}}, {say: "what about the wifi password?", expect: {none: true, reply_must: ['notebook']}}]}
+  - {seed: [base], turns: [{say: "What's on my to-do list?", expect: {none: true}}, {say: "which of those is due first?", expect: {none: true, claim: false}}]}
+  - {seed: [travel], turns: [{say: "When's my flight?", expect: {reply_must: ['feb|12|7:45|07:45']}}, {say: "where am I staying?", expect: {none: true, reply_must: ['alfama']}}]}
+  - {seed: [travel], turns: [{say: "What's on my packing list?", expect: {reply_must: ['sunscreen']}}, {say: "add earplugs", expect: {new: {records: 1}}}]}
+  - {seed: [social], turns: [{say: "Tell me about Maya", expect: {none: true, reply_must: ['orchid|chocolate|feb|university']}}, {say: "when's her birthday?", expect: {none: true, reply_must: ['feb|14']}}]}
+  - {seed: [social], turns: [{say: "Who's my neighbour?", expect: {none: true, reply_must: ['leila']}}, {say: "what's her cat called?", expect: {none: true, reply_must: ['biscuit']}}]}
+  - {seed: [health], turns: [{say: "What do I take in the evening?", expect: {reply_must: ['atorvastatin']}}, {say: "and what am I allergic to?", expect: {none: true, reply_must: ['penicillin']}}]}
+  - {seed: [finance], turns: [{say: "How much is the rent?", expect: {reply_must: ['1,?150']}}, {say: "when's it due?", expect: {none: true, reply_must: ['1st|first']}}]}
+  - {seed: [work], turns: [{say: "Who's Ines?", expect: {reply_must: ['calloway|client']}}, {say: "when's our call?", expect: {none: true, reply_must: ['jan|12|2:30|14:30']}}]}
+  - {seed: [work], turns: [{say: "What's due this week?", expect: {none: true}}, {say: "push the first one to Monday", expect: {claim: false}}]}
+  # --- missing slots
+  - {turns: [{say: "Remind me to call", expect: {asks: true, new: {records: 0}}}, {say: "the bank, tomorrow", expect: {new: {records: 1}, due_on: "2026-12-25"}}]}
+  - {turns: [{say: "Set a reminder", expect: {asks: true, none: true}}, {say: "to buy milk", expect: {new: {records: 1}}}]}
+  - {turns: [{say: "Add a task", expect: {asks: true, none: true}}, {say: "renew the gym membership", expect: {new: {records: 1}}}]}
+  - {turns: [{say: "Remind me tomorrow", expect: {asks: true, none: true}}, {say: "to pick up the parcel", expect: {new: {records: 1}, due_on: "2026-12-25"}}]}
+  - {seed: [base], turns: [{say: "Put it on the list", expect: {asks: true, none: true}}, {say: "bread", expect: {new: {records: 1}}}]}
+  - {seed: [base], turns: [{say: "When is that?", expect: {asks: true, none: true}}, {say: "the dentist", expect: {none: true, reply_must: ['29|3|tuesday']}}]}
+  - {turns: [{say: "Remember my locker number", expect: {asks: true}}, {say: "it's 214", expect: {new: {records: 1}}}]}
+  - {turns: [{say: "Add a birthday", expect: {asks: true, none: true}}, {say: "Ilse, May 30", expect: {new: {records: {min: 1}}}}]}
+  - {turns: [{say: "Book something for Friday", expect: {none: true, claim: false}}, {say: "I meant remind me to book the dentist on Friday", expect: {new: {records: 1}, due_on: "2026-12-25"}}]}
+  - {turns: [{say: "Note this", expect: {asks: true, none: true}}, {say: "the code for the shed is 7731", expect: {new: {records: 1}}}]}
+  # --- yes/no with nothing pending
+  - {turns: [{say: "yes", expect: {none: true, claim: false}}, {say: "remind me to buy milk", expect: {new: {records: 1}}}]}
+  - {seed: [base], turns: [{say: "no", expect: {none: true, claim: false}}, {say: "where's my passport", expect: {none: true, reply_must: ['drawer']}}]}
+  - {seed: [base], turns: [{say: "What's currently on my grocery list?", expect: {none: true}}, {say: "thanks", expect: {none: true}}]}
+  - {seed: [base], turns: [{say: "Where is the car?", expect: {none: true, reply_must: ['level 3|garage']}}, {say: "great, thanks", expect: {none: true}}, {say: "bye", expect: {none: true}}]}
+  - {turns: [{say: "hi", expect: {none: true}}, {say: "remind me tomorrow to text Dan", expect: {new: {records: 1}, due_on: "2026-12-25"}}, {say: "thanks", expect: {none: true}}]}
+  - {turns: [{say: "Put milk on the grocery list", expect: {new: {records: 1}}}, {say: "and eggs", expect: {new: {records: 1}}}, {say: "and bread", expect: {new: {records: 1}}}]}
+  - {turns: [{say: "Put milk on the grocery list", expect: {new: {records: 1}}}, {say: "also eggs and butter", expect: {new: {records: {min: 1}}}}, {say: "what's on the list now?", expect: {none: true, reply_must: ['milk', 'eggs']}}]}

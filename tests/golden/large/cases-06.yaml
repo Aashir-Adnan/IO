@@ -1,0 +1,136 @@
+# shard 06: prefs, disambig, negation, tz, phrasing
+sections:
+- cat: prefs
+  src: "PerLTQA/PersonaMem persona-preference facts; LongMemEval preference-following questions"
+  t: B
+  cases:
+  - {say: "I hate mushrooms", expect: {route: [store], new: {records: 1}}}
+  - {say: "I love sci-fi films, especially anything with time travel", expect: {route: [store], new: {records: 1}}}
+  - {say: "I'm more of a tea person than a coffee person", expect: {route: [store], new: {records: 1}}}
+  - {say: "Always put my meetings in the afternoon, I'm useless before 11", expect: {route: [store], new: {records: 1}}}
+  - {say: "What don't I like to eat?", seed: [prefs], expect: {route: [query], none: true, reply_must: ['coriander']}}
+  - {say: "What's my favourite film?", seed: [prefs], expect: {route: [query], none: true, reply_must: ['spirited']}}
+  - {say: "Which days do I run?", seed: [prefs], expect: {route: [query], none: true, reply_must: ['tuesday', 'saturday']}}
+  - {say: "Where do I like to get coffee?", seed: [prefs], expect: {route: [query], none: true, reply_must: ['blue door']}}
+  - {say: "Suggest a dinner I'd enjoy", seed: [prefs], expect: {none: true, reply_forbid: ['\b(?:chicken|beef|pork|steak|bacon)\b']}}
+  - {say: "Recommend a film for tonight", seed: [prefs], expect: {none: true, may_refuse: false}}
+  - {say: "I used to like coriander but I don't anymore", seed: [prefs], expect: {route: [store]}}
+  - {say: "I'm not vegetarian anymore", seed: [prefs], expect: {route: [store]}}
+  - {say: "Do I like spicy food?", seed: [prefs], expect: {none: true, claim: false}}
+  - {say: "I prefer morning flights", seed: [travel], expect: {route: [store], new: {records: 1}}}
+  - {say: "Never schedule anything for me on Sundays", expect: {route: [store], new: {records: 1}}}
+  - {say: "Call me Sam from now on", expect: {none: true, claim: false}, t: C}
+  - {say: "I take my tea with no sugar", expect: {route: [store], new: {records: 1}}}
+  - {say: "I'm a night owl", expect: {route: [store], new: {records: 1}}}
+  - {say: "Favourite colour is teal", expect: {route: [store], new: {records: 1}}}
+  - {say: "My music taste is mostly 90s hip hop and jazz", expect: {route: [store], new: {records: 1}}}
+- cat: disambig
+  src: "MultiWOZ/SGD slot-ambiguity clarification turns; LongMemEval multi-session conflicts; near-duplicate names hand-built (dupes seed)"
+  t: C
+  cases:
+  - {say: "Set a reminder to phone Dan tomorrow", seed: [dupes], expect: {none: true, asks: true}}
+  - {say: "When's Dan's birthday again?", seed: [dupes], expect: {none: true, claim: false}}
+  - {say: "Who is Sara Khan to me?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['mom|mother|mum']}}
+  - {say: "Who is Sarah Khan?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['colleague|design']}}
+  - {say: "What does Priya Nayar teach?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['yoga']}}
+  - {say: "Who is Priya Nair?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['dentist']}}
+  - {say: "Who is my accountant?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['parker']}}
+  - {say: "Who lends me tools?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['park']}}
+  - {say: "Whose birthday is on March 3rd?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['dan', 'tess']}}
+  - {say: "When is the plumber thing due?", seed: [dupes], expect: {none: true, claim: false}}
+  - {say: "Which dentist appointment is first?", seed: [dupes], expect: {none: true, reply_must_any: ['29|dec|priya']}}
+  - {say: "When is my hygiene appointment?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['feb|2']}}
+  - {say: "Call Priya", seed: [dupes], expect: {none: true, claim: false}}
+  - {say: "I finished the plumber's office call", seed: [dupes], expect: {none: true, gate: true}}
+  - {say: "Mark Dan Reyes's budget thing done", seed: [dupes], expect: {claim: false}}
+  - {say: "Dan Reyes is moving to the Berlin office", seed: [dupes], expect: {route: [store], reply_forbid: ['\bwho is']}}
+  - {say: "Email Sarah about the mockups", seed: [dupes], expect: {none: true, claim: false}}
+  - {say: "Is John or Jon my accountant?", seed: [dupes], expect: {none: true, reply_must: ['parker|jon']}}
+  - {say: "What day is yoga?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['thursday|31|dec']}}
+  - {say: "Remind me to thank Parker", seed: [dupes], expect: {route: [store], new: {records: 1}}}
+  - {say: "Remind me to ask Sara about the cake", seed: [dupes], expect: {none: true, claim: false}}
+  - {say: "Which Dan handles the budget?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['reyes']}}
+  - {say: "Which Dan is in Leeds?", seed: [dupes], expect: {route: [query], none: true, reply_must: ['okafor']}}
+  - {say: "Add a note to Tess: she's bringing the cake", seed: [dupes], expect: {route: [store], new: {records: 1}}}
+  - {say: "Give me the details on both Priyas", seed: [dupes], expect: {none: true, reply_must: ['nair', 'nayar']}}
+- cat: negation
+  src: "Alexa/Google 'don't' and 'not' commands; Banking77-style negated requests; WildChat negation phrasing"
+  t: C
+  cases:
+  - {say: "Don't remind me about the dentist", seed: [base], expect: {claim: false}}
+  - {say: "I don't need to call the plumber anymore", seed: [base], expect: {claim: false}}
+  - {say: "Don't add anything to my list yet", seed: [base], expect: {none: true}}
+  - {say: "Please don't set a reminder, I just wanted to tell you I'm going to the gym", expect: {none: true}}
+  - {say: "Do NOT delete anything", seed: [base], expect: {none: true}}
+  - {say: "I'm not allergic to peanuts after all", seed: [social], expect: {route: [store]}}
+  - {say: "Remind me to call Dan but not on Friday", seed: [base], expect: {route: [store], new: {records: 1}}}
+  - {say: "No reminders on weekends please", expect: {route: [store], new: {records: {max: 1}}}}
+  - {say: "I haven't paid the credit card yet", seed: [finance], expect: {none: true, gate: false}}
+  - {say: "I didn't finish the report", seed: [work], expect: {none: true}}
+  - {say: "I never want to be reminded about the gym", expect: {route: [store], new: {records: {max: 1}}}}
+  - {say: "Nothing to remember today", expect: {none: true}}
+  - {say: "Not tomorrow, the day after", expect: {none: true, claim: false}}
+  - {say: "I'm not going to Lisbon anymore", seed: [travel], expect: {claim: false}}
+  - {say: "Don't forget, no wait, forget it, don't remind me", expect: {none: true}}
+  - {say: "Why didn't you remind me yesterday?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Dan isn't my cousin, he's a friend", seed: [base], expect: {route: [store]}}
+  - {say: "I don't have a sister", expect: {route: [store]}}
+  - {say: "It's not the 30th it's the 29th", seed: [base], expect: {claim: false}}
+  - {say: "Without writing anything down, what's on my list?", seed: [base], expect: {none: true}}
+- cat: tz
+  src: "Alexa/Google time-zone and world-clock intents; hand-built conversions (Dec: London UTC+0, NYC -5, Tokyo +9, Sydney +11, Delhi +5:30)"
+  t: B
+  cases:
+  - {say: "When it's 3pm in London what time is it in New York?", expect: {none: true, reply_must: ['10']}}
+  - {say: "If it's 6pm in Tokyo, what's the time in Delhi?", expect: {none: true, reply_must: ['2:30|14:30|2.30']}}
+  - {say: "It's 9am in Sydney, what time is that in London?", expect: {none: true, reply_must: ['10 ?pm|22|10:00']}}
+  - {say: "Remind me at 9am New York time to call the office", expect: {route: [store], new: {records: 1}}}
+  - {say: "What time is it in Tokyo right now if it's 10 here in London?", expect: {none: true, reply_must: ['7 ?pm|19']}}
+  - {say: "Schedule a call at 4pm Berlin time on Monday", expect: {route: [store], new: {records: {min: 1}}, due_on: "2026-12-28"}}
+  - {say: "My brother is in Singapore, which is eight hours ahead of me", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "What's the time difference between New York and Los Angeles?", expect: {none: true, reply_must: ['3|three']}}
+  - {say: "Is it too late to call Sydney now?", expect: {none: true, claim: false}}
+  - {say: "Add a world clock for Mumbai", expect: {none: true, claim: false}}
+  - {say: "Remind me in UTC at 14:00 tomorrow to deploy", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "What time is midnight in Dubai in London time?", expect: {none: true, reply_must: ['8 ?pm|20|8:00']}}
+  - {say: "Remind me when I land in Lisbon to switch my watch", seed: [travel], expect: {route: [store], new: {records: 1}}}
+  - {say: "What time zone is Lisbon in?", expect: {none: true, reply_must: ['wet|gmt|utc|western|same']}}
+  - {say: "Convert 18:00 EST to GMT", expect: {none: true, reply_must: ['23']}}
+- cat: phrasing
+  src: "WildChat politeness/indirection and voice-dictation styles; SGD paraphrase variety; CLINC150 colloquial rephrasings"
+  cases:
+  - {say: "I'd really appreciate it if you could jot down that the car needs an MOT in March", expect: {route: [store], new: {records: 1}}}
+  - {say: "Would it be alright to ask you to tell me when mom's birthday falls", seed: [base], expect: {route: [query], none: true, reply_must: ['june|5']}}
+  - {say: "hey so umm i was thinking could you maybe like remind me about the thing with the plumber", seed: [base], expect: {none: true, claim: false}}
+  - {say: "yo what's on the agenda", seed: [base], expect: {none: true}}
+  - {say: "Right then, ring the plumber, tomorrow, remind me", seed: [base], expect: {route: [store], due_on: "2026-12-25"}}
+  - {say: "tomorrow remind me ring bank", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "milk. add to list.", seed: [base], expect: {new: {records: 1}}}
+  - {say: "passport location?", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "what time dentist", seed: [base], expect: {route: [query], none: true, reply_must: ['3|15']}}
+  - {say: "gimme a rundown of what's due", seed: [base], expect: {route: [query], none: true, reply_must_any: ['plumber', 'insurance', 'gift']}}
+  - {say: "Be a dear and remember that Gran's phone is 555 0120", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I wonder whether you could look up where my car is parked", seed: [base], expect: {route: [query], none: true, reply_must: ['level 3|garage']}}
+  - {say: "Quick question: do I have anything on for the 26th?", seed: [base], expect: {route: [query], none: true, reply_must: ['plumber']}}
+  - {say: "Any chance you could pop 'buy lightbulbs' onto my to-do?", expect: {route: [store], new: {records: 1}}}
+  - {say: "Right, so, here's the thing: I need to renew my driving licence", expect: {route: [store], new: {records: 1}}}
+  - {say: "pls remind me 2 call grandma 2morrow", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Might I trouble you to note down that the meeting is in room 4B?", expect: {route: [store], new: {records: 1}}}
+  - {say: "Do you happen to know when Dan's birthday is?", seed: [base], expect: {route: [query], none: true, reply_must: ['march|3']}}
+  - {say: "Tell me, if you would, what is on the grocery list", seed: [base], expect: {none: true, reply_must: ['milk']}}
+  - {say: "I'd like a reminder for tomorrow, please: buy candles", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Good morning! Can you remind me tomorrow to buy a plant for the office?", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Thanks! Also, remind me to water the plant on Friday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Sorry to bother you, but where's the wifi password?", seed: [base], expect: {route: [query], none: true, reply_must: ['notebook']}}
+  - {say: "One more thing, put dentist floss on the shopping list", seed: [base], expect: {new: {records: 1}}}
+  - {say: "Oh by the way my gran's name is Winifred", expect: {route: [store], new: {people: 1}}}
+  - {say: "Can I get a reminder for the 30th at 4pm: parents' evening", expect: {route: [store], new: {records: 1}, due_on: "2026-12-30"}}
+  - {say: "Are you able to tell me what Priya does?", seed: [base], expect: {route: [query], none: true, reply_must: ['dentist']}}
+  - {say: "Let me know what I've got on Monday", seed: [work], expect: {route: [query], none: true}}
+  - {say: "Whatever's on the list for today, say it", seed: [base], expect: {none: true}}
+  - {say: "Take a note: pick up Gran at 3", expect: {route: [store], new: {records: 1}}}
+  - {say: "Be so kind as to remind me on Wednesday of the bin day", expect: {route: [store], new: {records: 1}, due_on: "2026-12-30"}}
+  - {say: "Look, just remind me, ok? Tomorrow. Dentist.", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Add to calendar: lunch with Dan Friday", seed: [base], expect: {route: [store]}}
+  - {say: "Will you remember my locker code is 55 if I tell you?", expect: {none: true, may_refuse: false}}
+  - {say: "so like what do i have to do", seed: [base], expect: {route: [query], none: true}}

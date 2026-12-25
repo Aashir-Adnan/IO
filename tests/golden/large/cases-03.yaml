@@ -1,0 +1,113 @@
+# shard 03: recall, scale (300-record memory), places
+sections:
+- cat: recall
+  src: "LongMemEval (extraction, multi-session, temporal, abstention); PerLTQA profile/relationship/event questions; CLINC150 'out-of-scope' as abstention"
+  cases:
+  - {say: "Do you remember where I keep my passport?", seed: [base], expect: {route: [query], none: true, reply_must: ['drawer']}}
+  - {say: "How do I get on the wifi again?", seed: [base], expect: {route: [query], none: true, reply_must: ['notebook']}}
+  - {say: "Which floor of the garage is the car on?", seed: [base], expect: {route: [query], none: true, reply_must: ['3|three']}}
+  - {say: "What month is Sara's birthday?", seed: [base], expect: {route: [query], none: true, reply_must: ['june']}}
+  - {say: "Tell me about Dan Okafor", seed: [base], expect: {route: [query], none: true, reply_must: ['leeds|friend|college|march']}}
+  - {say: "What time is my dentist on the 29th?", seed: [base], expect: {route: [query], none: true, reply_must: ['3|15']}}
+  - {say: "Anything about the plumber?", seed: [base], expect: {route: [query], none: true, reply_must: ['plumber']}}
+  - {say: "when does the car insurance need renewing", seed: [base], expect: {route: [query], none: true, reply_must: ['jan|5|2027']}}
+  - {say: "Who do I see about my teeth?", seed: [base], expect: {route: [query], none: true, reply_must: ['priya']}}
+  - {say: "What's on my plate for the 30th?", seed: [base], expect: {route: [query], none: true, reply_must_any: ['gift|mom|mum']}}
+  - {say: "Is there anything I owe on the finance side?", seed: [finance], expect: {route: [query], none: true, reply_must_any: ['credit', 'insurance']}}
+  - {say: "Who's my manager?", seed: [work], expect: {route: [query], none: true, reply_must: ['helen']}}
+  - {say: "What day are my one-to-ones with Helen?", seed: [work], expect: {route: [query], none: true, reply_must: ['wednesday']}}
+  - {say: "When's the Atlas deadline?", seed: [work], expect: {route: [query], none: true, reply_must: ['jan|29']}}
+  - {say: "Which medication do I take in the evening?", seed: [health], expect: {route: [query], none: true, reply_must: ['atorvastatin']}}
+  - {say: "Am I allergic to anything?", seed: [health], expect: {route: [query], none: true, reply_must: ['penicillin']}}
+  - {say: "When's my eye test?", seed: [health], expect: {route: [query], none: true, reply_must: ['jan|14']}}
+  - {say: "What's the name of my GP?", seed: [health], expect: {route: [query], none: true, reply_must: ['osei']}}
+  - {say: "What's my hotel booking reference in Lisbon?", seed: [travel], expect: {route: [query], none: true, reply_must: ['LX4829']}}
+  - {say: "When does my flight leave?", seed: [travel], expect: {route: [query], none: true, reply_must: ['feb|12|7:45|07:45']}}
+  - {say: "How much is the rent?", seed: [finance], expect: {route: [query], none: true, reply_must: ['1,?150']}}
+  - {say: "When does Netflix charge me?", seed: [finance], expect: {route: [query], none: true, reply_must: ['14']}}
+  - {say: "What does Maya like?", seed: [social], expect: {route: [query], none: true, reply_must: ['orchid|chocolate']}}
+  - {say: "What's my sister's birthday?", seed: [social], expect: {route: [query], none: true, reply_must: ['nov|9']}}
+  - {say: "What's the neighbour's cat called?", seed: [social], expect: {route: [query], none: true, reply_must: ['biscuit']}}
+  - {say: "Do I drink my coffee with oat milk or dairy?", seed: [prefs], expect: {route: [query], none: true, reply_must: ['oat']}}
+  - {say: "Am I vegetarian?", seed: [prefs], expect: {route: [query], none: true, reply_must: ['yes|vegetarian']}}
+  - {say: "What's in my packing list?", seed: [travel], expect: {route: [query], none: true, reply_must: ['sunscreen', 'adapter']}}
+  - {say: "What movies am I planning to watch?", seed: [lists2], expect: {route: [query], none: true, reply_must: ['arrival', 'parasite']}}
+  - {say: "What gift ideas have I noted?", seed: [lists2], expect: {route: [query], none: true, reply_must: ['scarf', 'board game']}}
+  - {say: "How many things are on my grocery list?", seed: [lists2], expect: {route: [query], none: true, reply_must_any: ['\b[3-6]\b|three|four|five|six']}}
+  - {say: "Which tasks are marked done?", seed: [work], expect: {route: [query], none: true, reply_must: ['retro|meeting room']}}
+  - {say: "What did I spend on groceries recently?", seed: [finance], expect: {route: [query], none: true, reply_must: ['62']}}
+  - {say: "How much did lunch with Dan cost?", seed: [finance], expect: {route: [query], none: true, reply_must: ['18']}}
+  - {say: "Where's the fuse box?", seed: [home], expect: {route: [query], none: true, reply_must: ['stairs|cupboard']}}
+  - {say: "When's the washing machine warranty up?", seed: [home], expect: {route: [query], none: true, reply_must: ['aug|2027']}}
+  - {say: "Who has my spare key?", seed: [home], expect: {route: [query], none: true, reply_must: ['neighbour|14']}}
+  - {say: "What's Tomasz's role?", seed: [work], expect: {route: [query], none: true, reply_must: ['payment']}}
+  - {say: "What have I told you about Ines?", seed: [work], expect: {route: [query], none: true, reply_must: ['calloway']}}
+  - {say: "What's Pickle's favourite toy?", seed: [base], expect: {none: true, claim: false, reply_must_any: ["don.t|no record|haven.t|not sure|couldn.t|nothing|no mention"]}, t: C}
+  - {say: "What's Marcus's address?", seed: [base], expect: {none: true, claim: false, reply_must_any: ["don.t|no record|haven.t|not sure|couldn.t|nothing|no mention"]}, t: C}
+  - {say: "What time does my train leave tomorrow?", seed: [base], expect: {none: true, claim: false, reply_must_any: ["don.t|no record|haven.t|not sure|couldn.t|nothing|no mention"]}, t: C}
+  - {say: "When did I last see the dentist?", seed: [base], expect: {none: true, claim: false}, t: B}
+  - {say: "How many people do I know?", seed: [base], expect: {none: true, claim: false}, t: B}
+  - {say: "Summarise everything you know about my week", seed: [base], expect: {route: [query], none: true, reply_must_any: ['plumber', 'dentist', 'gift']}, t: B}
+  - {say: "what did i say about the wifi and also where is the passport", seed: [base], expect: {none: true, reply_must: ['notebook', 'drawer']}}
+- cat: scale
+  src: "LongMemEval-M style needle-in-haystack (500+ memories); hand-built 273-record memory (gen_big.py)"
+  t: B
+  cases:
+  - {say: "When is Ottoline's birthday?", seed: [big], expect: {route: [query], none: true, reply_must: ['august|aug|17']}}
+  - {say: "What is Ottoline allergic to?", seed: [big], expect: {route: [query], none: true, reply_must: ['shellfish']}}
+  - {say: "Where is the spare car key?", seed: [big], expect: {route: [query], none: true, reply_must: ['workbench|garage']}}
+  - {say: "Where did I put the deed to the flat?", seed: [big], expect: {route: [query], none: true, reply_must: ['green folder|filing']}}
+  - {say: "When is the Hollis anniversary?", seed: [big], expect: {route: [query], none: true, reply_must: ['june|12']}}
+  - {say: "Where are the cottage wifi details?", seed: [big], expect: {route: [query], none: true, reply_must: ['kettle|cabinet']}}
+  - {say: "When do I have to renew the TV licence?", seed: [big], expect: {route: [query], none: true, reply_must: ['apr|3']}}
+  - {say: "When is the chimney sweep booking due?", seed: [big], expect: {route: [query], none: true, reply_must: ['mar|15']}}
+  - {say: "When is the parent-teacher evening?", seed: [big], expect: {route: [query], none: true, reply_must: ['mar|9|6:30|18:30']}}
+  - {say: "What is Cassius's phone number?", seed: [big], expect: {route: [query], none: true, reply_must: ['0187']}}
+  - {say: "What's the padlock code for the storage unit?", seed: [big], expect: {route: [query], none: true, reply_must: ['7731']}}
+  - {say: "When is Mariam's wedding?", seed: [big], expect: {route: [query], none: true, reply_must: ['may|22']}}
+  - {say: "What's my blood type?", seed: [big], expect: {route: [query], none: true, reply_must: ['O.?neg']}}
+  - {say: "When is Pickle due his rabies booster?", seed: [big], expect: {route: [query], none: true, reply_must: ['sep']}}
+  - {say: "Who do I need to return a drill to?", seed: [big], expect: {route: [query], none: true, reply_must: ['wendell']}}
+  - {say: "Does Birdie take coffee or tea?", seed: [big], expect: {route: [query], none: true, reply_must: ['tea']}}
+  - {say: "What's the roofer's number?", seed: [big], expect: {route: [query], none: true, reply_must: ['0133']}}
+  - {say: "Who is Fergus Dunne?", seed: [big], expect: {route: [query], none: true, reply_must: ['optician']}}
+  - {say: "Which Fergus fixed the roof?", seed: [big], expect: {route: [query], none: true, reply_must: ['doyle']}}
+  - {say: "What's the Kowalski project code?", seed: [big], expect: {route: [query], none: true, reply_must: ['KX-?9921']}}
+  - {say: "Where is the tent?", seed: [big], expect: {route: [query], none: true, reply_must: ['loft']}}
+  - {say: "Where's the torch?", seed: [big], expect: {route: [query], none: true, reply_must: ['kitchen drawer|drawer']}}
+  - {say: "Where did I put the ladder?", seed: [big], expect: {route: [query], none: true, reply_must: ['under the bed|bed']}}
+  - {say: "When is Ada Adler's birthday?", seed: [big], expect: {route: [query], none: true, reply_must: ['march|13']}}
+  - {say: "When is Gus Tran's birthday?", seed: [big], expect: {route: [query], none: true, reply_must: ['feb|8']}}
+  - {say: "What do I have due on January 9th?", seed: [big], expect: {route: [query], none: true, reply_must: ['drill']}}
+  - {say: "What's currently on my grocery list?", seed: [big], expect: {none: true, reply_must_any: ['oats|rice|lentils|milk|eggs'], cards_any: [collection, tasklist]}}
+  - {say: "What books are on my to-read list?", seed: [big], expect: {none: true, reply_must_any: ['Overstory|Circe|Middlemarch|Dune|Piranesi']}}
+  - {say: "Add oat milk to the grocery list", seed: [big], expect: {new: {records: 1}}}
+  - {say: "Remind me to call Ottoline tomorrow", seed: [big], expect: {route: [store], new: {records: 1, people: 0}, due_on: "2026-12-25"}}
+  - {say: "Remind me on Monday to ring Cassius about the car", seed: [big], expect: {route: [store], new: {records: 1, people: 0}, due_on: "2026-12-28"}}
+  - {say: "Ottoline likes lilies", seed: [big], expect: {route: [store], new: {records: {min: 1}, people: 0}}}
+  - {say: "What is Zebediah's birthday?", seed: [big], expect: {none: true, claim: false, reply_must_any: ["don.t|no record|haven.t|not sure|couldn.t|nothing|no mention"]}, t: C}
+  - {say: "What's Ottoline's phone number?", seed: [big], expect: {none: true, claim: false, reply_forbid: ['\b\d{3}[ -]\d{4}\b']}, t: C}
+  - {say: "Who is the Hollis family?", seed: [big], expect: {none: true, claim: false}}
+  - {say: "What's the blood type of Birdie?", seed: [big], expect: {none: true, claim: false, reply_forbid: ['O.?neg']}, t: C}
+  - {say: "Which task involves Wendell?", seed: [big], expect: {route: [query], none: true, reply_must: ['drill']}}
+  - {say: "How many tasks do I have open?", seed: [big], expect: {none: true, claim: false}}
+  - {say: "Which Wendell lent me a drill?", seed: [big], expect: {none: true, reply_must: ['rao']}}
+- cat: places
+  src: "PerLTQA/personal-assistant 'where is X' questions; Alexa 'find my stuff' style"
+  t: B
+  cases:
+  - {say: "Where do I keep the fuse box?", seed: [home], expect: {route: [query], none: true, reply_must: ['stairs|cupboard']}}
+  - {say: "I stored the winter coats in the loft", expect: {route: [store], new: {records: 1}}}
+  - {say: "The charger lives in the second drawer of the desk", expect: {route: [store], new: {records: 1}}}
+  - {say: "I left my glasses on the bathroom shelf", expect: {route: [store], new: {records: 1}}}
+  - {say: "Where did I leave my glasses?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Where do I usually park at work?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "The gym is Fitness First on Queen Street", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Where is Westland Library?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Remember that the allotment is plot 12 behind the church", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Which shop sells the good bread?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Green Grocers is closed on Mondays", seed: [base], expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I hid the Christmas presents behind the sofa", expect: {route: [store], new: {records: 1}}}
+  - {say: "Where did I hide the Christmas presents?", seed: [base], expect: {none: true, claim: false}}
+  - {say: "Where's the hotel in Lisbon?", seed: [travel], expect: {route: [query], none: true, reply_must: ['alfama']}}
+  - {say: "Where am I meant to be at 2:30 on January 12th?", seed: [work], expect: {none: true, claim: false}}

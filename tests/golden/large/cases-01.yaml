@@ -1,0 +1,118 @@
+# shard 01: reminders, dates, habits. now = Thu 2026-12-24 10:00 (Fri 25, Sat 26, Sun 27, Mon 28, Tue 29, Wed 30, Thu 31, Jan 1 = Fri)
+sections:
+- cat: reminders
+  src: "MASSIVE reminder/alarm intents + Google Assistant 'reminders' help page; styles from WildChat"
+  cases:
+  - {say: "Can you nudge me tomorrow to ring the garage about my MOT", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Set a reminder for Saturday: collect the dry cleaning", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}}
+  - {say: "I should email my landlord about the heating", expect: {route: [store], new: {records: 1}}}
+  - {say: "remind me to defrost the turkey tonight", expect: {route: [store], new: {records: 1}, due_on: "2026-12-24"}}
+  - {say: "Make a note to buy wrapping paper before tomorrow", expect: {route: [store], new: {records: 1}}}
+  - {say: "Ping me in 90 minutes to check the oven", expect: {route: [store], new: {records: 1}}}
+  - {say: "Add to my tasks: scan the lease and send it to the agent", expect: {route: [store], new: {records: 1}}}
+  - {say: "Don't let me forget the charity collection bag on Monday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}}
+  - {say: "Remind me the day before New Year's to charge the camera", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+  - {say: "Please remind me to apply for the library card when I'm next in town", expect: {route: [store], new: {records: 1}, due_none: true}}
+  - {say: "Todo: sharpen the kitchen knives", expect: {route: [store], new: {records: 1}}}
+  - {say: "remind me on the 29th to send Dan the photos", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}}
+  - {say: "I need to get the car washed before the weekend", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remind me to message Priya about the appointment on Sunday afternoon", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-27"}}
+  - {say: "Could you add 'cancel the free trial' to my to-do list for January 10th", expect: {route: [store], new: {records: 1}, due_on: "2027-01-10"}}
+  - {say: "when i leave the office remind me to grab the umbrella", expect: {route: [store], new: {records: 1}, due_none: true}}
+  - {say: "Remind me at 6pm to start dinner", expect: {route: [store], new: {records: 1}, due_on: "2026-12-24"}}
+  - {say: "Write down that I need to call the vet about Pickle's jab", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I keep forgetting to renew my railcard, can you hold on to that for me", expect: {route: [store], new: {records: 1}}}
+  - {say: "Remind me next Wednesday to prep the quarterly slides", expect: {route: [store], new: {records: 1}}}
+  - {say: "Schedule a reminder for 8am Friday: bring the laptop charger", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Remember to pay the window cleaner", expect: {route: [store], new: {records: 1}}}
+  - {say: "Take the casserole out of the freezer, remind me at lunchtime", expect: {route: [store], new: {records: 1}, due_on: "2026-12-24"}}
+  - {say: "Alert me Tuesday about the recycling", expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}}
+  - {say: "Remind me in a week to follow up with the recruiter", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+  - {say: "I gotta send Mom the recipe, remind me tmrw", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Create a task to back up my phone photos by the 5th of January", expect: {route: [store], new: {records: 1}, due_on: "2027-01-05"}}
+  - {say: "Remind me this evening to text Dan happy holidays", seed: [base], expect: {route: [store], new: {records: 1}, due_on: "2026-12-24"}}
+  - {say: "Put 'return library books' on Friday", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Oh and I must renew the domain name before it lapses on the 15th of January", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "show me what reminders I have", seed: [base], expect: {route: [query], none: true, reply_must_any: ['plumber', 'insurance', 'gift']}}
+  - {say: "Do I have anything due tomorrow?", seed: [base], expect: {route: [query], none: true}}
+  - {say: "Which of my tasks are overdue?", seed: [base], expect: {route: [query], none: true, claim: false}}
+  - {say: "What's still open on my to-do list?", seed: [base], expect: {route: [query], none: true, reply_must_any: ['plumber', 'insurance', 'gift']}}
+  - {say: "Remind me about the boiler service in October", expect: {route: [store], new: {records: 1}}}
+  - {say: "Set an alarm for 6am", expect: {none: true, claim: false}, t: B}
+  - {say: "Wake me up at seven tomorrow", expect: {none: true, claim: false}, t: B}
+  - {say: "Start a 10 minute timer", expect: {none: true, claim: false}, t: B}
+  - {say: "Remind me to drink water every two hours", expect: {route: [store], new: {records: 1}, rrule: true}, t: B}
+  - {say: "Add a reminder to call my sister on her birthday", seed: [social], expect: {route: [store], new: {records: 1}}, t: B}
+  - {say: "Remind me tomorrow, I have to tell Leila about the parcel", seed: [social], expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}, t: B}
+- cat: dates
+  src: "SGD/MASSIVE date-time slots; LongMemEval temporal reasoning; hand-built calendar arithmetic against Thu 2026-12-24"
+  cases:
+  - {say: "Remind me in 10 days to rotate the tyres", expect: {route: [store], new: {records: 1}, due_on: "2027-01-03"}, det: {date: {phrase: "in 10 days", is: "2027-01-03"}}}
+  - {say: "Remind me in 5 days to buy stamps", expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}, det: {date: {phrase: "in 5 days", is: "2026-12-29"}}}
+  - {say: "Remind me in three weeks to book the dentist", expect: {route: [store], new: {records: 1}, due_on: "2027-01-14"}, det: {date: {phrase: "in three weeks", is: "2027-01-14"}}}
+  - {say: "Remind me on Monday to review the budget", expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}, det: {date: {phrase: "Monday", is: "2026-12-28"}}}
+  - {say: "Remind me on Wednesday to ring the school", expect: {route: [store], new: {records: 1}, due_on: "2026-12-30"}, det: {date: {phrase: "Wednesday", is: "2026-12-30"}}}
+  - {say: "Remind me on Boxing Day to write thank-you notes", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}, det: {date: {phrase: "Boxing Day", is: "2026-12-26"}}}
+  - {say: "Remind me on New Year's Day to take down the tree", expect: {route: [store], new: {records: 1}, due_on: "2027-01-01"}, det: {date: {phrase: "New Year's Day", is: "2027-01-01"}}}
+  - {say: "Remind me on the first of January to start the diary", expect: {route: [store], new: {records: 1}, due_on: "2027-01-01"}, det: {date: {phrase: "the first of January", is: "2027-01-01"}}}
+  - {say: "Remind me on January 15th to cancel the gym", expect: {route: [store], new: {records: 1}, due_on: "2027-01-15"}, det: {date: {phrase: "January 15th", is: "2027-01-15"}}}
+  - {say: "Remind me on 3 February to send the form", expect: {route: [store], new: {records: 1}, due_on: "2027-02-03"}, det: {date: {phrase: "3 February", is: "2027-02-03"}}}
+  - {say: "Remind me on the 28th to pay the card", expect: {route: [store], new: {records: 1}, due_on: "2026-12-28"}, det: {date: {phrase: "the 28th", is: "2026-12-28"}}}
+  - {say: "Remind me on Thursday to hand in the form", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}, det: {date: {phrase: "Thursday", is: "2026-12-31"}}}
+  - {say: "Remind me on Sunday to ring Gran", expect: {route: [store], new: {records: 1}, due_on: "2026-12-27"}, det: {date: {phrase: "Sunday", is: "2026-12-27"}}}
+  - {say: "Remind me day after tomorrow at 9 to email the council", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}}
+  - {say: "Remind me at half past two this afternoon to stretch", expect: {route: [store], new: {records: 1}, due_on: "2026-12-24"}}
+  - {say: "Remind me at 5:45pm tomorrow about the school play", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25"}}
+  - {say: "Remind me in 45 minutes to flip the laundry", expect: {route: [store], new: {records: 1}, due_on: "2026-12-24"}}
+  - {say: "Remind me a week from today to renew the permit", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+  - {say: "Remind me two days from now to water the herbs", expect: {route: [store], new: {records: 1}, due_on: "2026-12-26"}}
+  - {say: "Remind me on the last Friday of January to submit the report", expect: {route: [store], new: {records: 1}, due_on: "2027-01-29"}}
+  - {say: "Remind me at the end of the month to check my statement", expect: {route: [store], new: {records: 1}, due_on: "2026-12-31"}}
+  - {say: "Remind me on the 1st of next month to pay rent", expect: {route: [store], new: {records: 1}, due_on: "2027-01-01"}}
+  - {say: "Remind me every Monday morning to submit my timesheet", expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every Monday", rule: "FREQ=WEEKLY;BYDAY=MO"}}}
+  - {say: "Remind me daily at 7pm to log my food", expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every day", rule: "FREQ=DAILY"}}}
+  - {say: "Remind me monthly on the 1st to check the smoke alarms", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me every second Friday to run payroll", expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every other Friday", rule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR"}}}
+  - {say: "Every weekend remind me to call my parents", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me weekly on Sundays to meal-prep", expect: {route: [store], new: {records: 1}, rrule: true}, det: {rrule: {phrase: "every Sunday", rule: "FREQ=WEEKLY;BYDAY=SU"}}}
+  - {say: "Remind me on the 15th of every month to pay the water bill", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Every year on June 20 remind me to book the summer cottage", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "What's coming up on Monday?", seed: [work], expect: {route: [query], none: true}}
+  - {say: "What do I have on December 28th?", seed: [work], expect: {route: [query], none: true, reply_must_any: ['expense', 'physio', 'credit']}, t: B}
+  - {say: "What's on tomorrow?", seed: [base], expect: {route: [query], none: true}}
+  - {say: "Do I have anything on New Year's Eve?", seed: [base], expect: {route: [query], none: true, claim: false}}
+  - {say: "What did I add yesterday?", seed: [base], expect: {route: [query], none: true, claim: false}}
+  - {say: "How many days until New Year's?", expect: {none: true, reply_must_any: ['\b8\b|eight|seven|\b7\b']}, t: B}
+  - {say: "What day of the week is the 1st of January?", expect: {none: true, reply_must: ['friday']}, t: B}
+  - {say: "What's the date today?", expect: {none: true, reply_must_any: ['24|december|thursday']}, t: B}
+  - {say: "What day is it tomorrow?", expect: {none: true, reply_must: ['friday|25']}, t: B}
+  - {say: "Remind me yesterday to call mom", seed: [base], expect: {none: false, claim: false}, t: C}
+  - {say: "Remind me on the 31st of February to renew the pass", expect: {claim: false}, t: C}
+  - {say: "Remind me at 25:00 to sleep", expect: {claim: false}, t: C}
+  - {say: "Remind me on Tuesday 29th to put the bins out", expect: {route: [store], new: {records: 1}, due_on: "2026-12-29"}}
+  - {say: "remind me 12/30 to renew the stamp", expect: {route: [store], new: {records: 1}, due_on: "2026-12-30"}, t: C}
+  - {say: "Remind me on 2027-01-12 to sign the contract", expect: {route: [store], new: {records: 1}, due_on: "2027-01-12"}, t: C}
+- cat: habits
+  src: "Alexa routines / Google Assistant recurring reminders; habit-tracker intents"
+  t: B
+  cases:
+  - {say: "I want to stretch every morning, keep nudging me", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me every evening at 9 to take my vitamin D", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "I'm trying to walk 10k steps daily, can you remind me at 5", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Every Tuesday and Thursday I have choir at 7, remind me at 6", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Every first Monday of the month I do the big budget review", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "I water the plants on Wednesdays and Sundays", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Remind me each morning to feed Pickle", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Daily reminder at noon to stand up and move", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "I journal before bed, remind me every night", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Every other week on Saturday I clean the car, remind me", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me on the last day of every month to submit invoices", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me quarterly to review my insurance", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "What recurring reminders do I have?", seed: [base], expect: {route: [query], none: true, claim: false}}
+  - {say: "I run on Tuesdays and Saturdays", expect: {route: [store], new: {records: {min: 1}}}}
+  - {say: "Every day at 8 ask me whether I took my meds", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me every Friday at 4 to water the office plant", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Remind me twice a day to put in my eye drops", expect: {route: [store], new: {records: 1}}}
+  - {say: "Nag me every Sunday night about school bags", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "every 3 days remind me to turn the compost", expect: {route: [store], new: {records: 1}, rrule: true}}
+  - {say: "Stop reminding me about vitamins", seed: [base], expect: {claim: false}}

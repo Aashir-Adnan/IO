@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 import tempfile
@@ -173,6 +174,15 @@ def main():
     ap.add_argument("--only", default="", help="comma list of case ids or categories")
     ap.add_argument("--out", default=str(HERE / "results" / "latest.json"))
     ap.add_argument("--min-mem-gb", type=float, default=1.5, help="stop if MemAvailable drops below this")
+    ap.add_argument("--set", dest="which", choices=["small", "large"], default="small",
+                    help="small = prompts.yaml (170), large = large/cases-*.yaml (held-out)")
+    ap.add_argument("--shard", default="", help="i/n: run the i-th of n contiguous slices (1-based)")
+    ap.add_argument("--resume", action="store_true", help="skip case ids already in this shard's result file")
+    ap.add_argument("--out-dir", default="", help="per-shard result files go here (large set: results/large)")
+    ap.add_argument("--ids-file", default="", help="file with one case id per line (e.g. failed ids to re-run)")
+    ap.add_argument("--tag", default="", help="result-file prefix, e.g. 'rerun'")
+    if len(sys.argv) > 1 and sys.argv[1] == "merge":
+        return merge_main(sys.argv[2:])
     a = ap.parse_args()
     if "golden" not in a.db_url.rsplit("/", 1)[1]:
         sys.exit("refusing: the database name must contain 'golden' (never the user's io DB)")
@@ -192,7 +202,7 @@ def main():
     from io_assistant.widgets.gmail import GmailConnector
     from io_assistant.drive.connector import DriveConnector
 
-    spec = checks.load()
+    spec = checks.load_large() if a.which == "large" else checks.load()
     now = datetime.fromisoformat(spec["now"]).replace(tzinfo=local_tz())
     sandbox = Path(tempfile.mkdtemp(prefix="io-golden-"))
     for d in ("Documents", "Downloads", "Desktop", "Pictures"):
@@ -213,6 +223,22 @@ def main():
 
     sel = {s for s in a.only.split(",") if s}
     cases = [c for c in spec["cases"] if not sel or c["id"] in sel or c["cat"] in sel]
+    if a.ids_file:
+        want = {x.strip() for x in open(a.ids_file) if x.strip()}
+        cases = [c for c in cases if c["id"] in want]
+    shard_name = "all"
+    if a.shard:
+        i, n = (int(x) for x in a.shard.split("/"))
+        k = -(-len(cases) // n)
+        cases = cases[(i - 1) * k: i * k]
+        shard_name = f"{i:02d}of{n:02d}"
+    out_file = Path(a.out_dir or HERE / "results") / f"{a.tag + '-' if a.tag else ''}shard-{shard_name}.json" if (a.out_dir or a.shard) else Path(a.out)
+    results: list = []
+    if a.resume and out_file.exists():
+        results = json.load(open(out_file))["results"]
+        done = {r["id"] for r in results}
+        cases = [c for c in cases if c["id"] not in done]
+        print(f"resume: {len(done)} already done", flush=True)
     print(f"{len(cases)} cases, db={a.db_url.rsplit('/',1)[1]}, models={cfg.backend.instruct_model}, "
           f"sandbox={sandbox}", flush=True)
     try:
@@ -220,13 +246,22 @@ def main():
     except Exception as e:  # noqa: BLE001
         print("warm failed:", e)
 
-    results = []
-    for c in cases:
-        if mem_available_gb() < a.min_mem_gb:
-            print(f"STOP: MemAvailable {mem_available_gb():.1f} GB < {a.min_mem_gb}", flush=True)
+    t_start, min_mem, stopped = time.time(), 99.0, False
+    for idx, c in enumerate(cases):
+        mem = mem_available_gb()
+        min_mem = min(min_mem, mem)
+        if mem < a.min_mem_gb:
+            print(f"STOP: MemAvailable {mem:.1f} GB < {a.min_mem_gb}", flush=True)
+            stopped = True
             break
         sp = conn.begin_nested()
-        rec = {"id": c["id"], "cat": c["cat"], "turns": [], "failures": [], "latency_s": 0.0}
+        rec = {"id": c["id"], "cat": c["cat"], "tier": c.get("tier"), "turns": [], "failures": [], "latency_s": 0.0,
+               "mem_avail_gb": round(mem, 2), "load1": round(os.getloadavg()[0], 2)}
+        made = []
+        for rel, text in (c.get("files") or {}).items():
+            f = sandbox / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text); made.append(f)
         try:
             seeds = {}
             for name in c.get("seed", []):
@@ -266,22 +301,89 @@ def main():
                 prev = res
         finally:
             sp.rollback()
+            for f in made:
+                f.unlink(missing_ok=True)
         rec["pass"] = not rec["failures"]
         rec["latency_s"] = round(rec["latency_s"], 2)
         results.append(rec)
-        print(f"{'PASS' if rec['pass'] else 'FAIL'} {c['id']:9} {rec['latency_s']:6.1f}s  "
-              f"{(rec['turns'][-1]['say'] if rec['turns'] else '')[:60]}", flush=True)
+        el = time.time() - t_start
+        eta = el / (idx + 1) * (len(cases) - idx - 1)
+        print(f"{'PASS' if rec['pass'] else 'FAIL'} {c['id']:20} {rec['latency_s']:6.1f}s  "
+              f"[{idx + 1}/{len(cases)} el {el/60:.1f}m eta {eta/60:.1f}m mem {mem:.1f}G]  "
+              f"{(rec['turns'][-1]['say'] if rec['turns'] else '')[:50]!r}", flush=True)
+        _dump(out_file, cfg, spec, results, min_mem, stopped=False)
     outer.rollback(); conn.close()
     try:
         orch._backend.release()
     except Exception:  # noqa: BLE001
         pass
 
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    json.dump({"models": cfg.backend.instruct_model, "profile": cfg.backend.profile, "now": spec["now"],
-               "results": results}, open(a.out, "w"), indent=1, default=str)
+    _dump(out_file, cfg, spec, results, min_mem, stopped=stopped, wall_s=time.time() - t_start)
     report(results, spec)
-    print(f"\nresults: {a.out}\nNow run: ollama stop {cfg.backend.instruct_model}")
+    print(f"\nresults: {out_file}\nNow run: ollama stop {cfg.backend.instruct_model}")
+    if stopped:
+        sys.exit(3)
+
+
+def _dump(path, cfg, spec, results, min_mem, stopped, wall_s=None):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    json.dump({"models": cfg.backend.instruct_model, "profile": cfg.backend.profile, "now": spec["now"],
+               "min_mem_avail_gb": round(min_mem, 2), "stopped_by_memory_guard": stopped, "wall_s": wall_s,
+               "results": results}, open(tmp, "w"), indent=1, default=str)
+    tmp.replace(path)
+
+
+def merge_main(argv):
+    """merge <out-dir>: combine shard-*.json (+ rerun-shard-*.json) into scorecard.json / scorecard.md."""
+    d = Path(argv[0] if argv else HERE / "results" / "large")
+    spec = checks.load_large()
+    first, rerun, meta = {}, {}, {"wall_s": 0.0, "min_mem": 99.0, "guard": False}
+    for f in sorted(d.glob("shard-*.json")) + sorted(d.glob("rerun-shard-*.json")):
+        j = json.load(open(f))
+        tgt = rerun if f.name.startswith("rerun") else first
+        for r in j["results"]:
+            tgt[r["id"]] = r
+        if tgt is first:
+            meta["wall_s"] += j.get("wall_s") or 0
+            meta["min_mem"] = min(meta["min_mem"], j.get("min_mem_avail_gb", 99))
+            meta["guard"] |= bool(j.get("stopped_by_memory_guard"))
+    by_id = {c["id"]: c for c in spec["cases"]}
+    rows = []
+    for i, r in first.items():
+        r = dict(r, tier=by_id.get(i, {}).get("tier"), shard=by_id.get(i, {}).get("shard"))
+        r["status"] = "pass"
+        if not r["pass"]:
+            rr = rerun.get(i)
+            r["status"] = "fail-unverified" if rr is None else ("flaky" if rr["pass"] else "consistent-fail")
+        rows.append(r)
+    pct = lambda xs, p: sorted(xs)[min(len(xs) - 1, int(p * len(xs)))] if xs else 0  # noqa: E731
+
+    def table(key, order):
+        out = [f"| {key} | n | pass | rate | flaky | consistent | p50 s | p95 s |", "|---|---|---|---|---|---|---|---|"]
+        for k in order:
+            rs = [r for r in rows if r.get(key if key != "category" else "cat") == k]
+            if rs:
+                lat = [r["latency_s"] for r in rs]
+                ok = sum(r["pass"] for r in rs)
+                fl = sum(r["status"] == "flaky" for r in rs)
+                cf = sum(r["status"] == "consistent-fail" for r in rs)
+                out.append(f"| {k} | {len(rs)} | {ok} | {100*ok/len(rs):.0f}% | {fl} | {cf} | {statistics.median(lat):.1f} | {pct(lat, .95):.1f} |")
+        return "\n".join(out)
+
+    allok = sum(r["pass"] for r in rows)
+    lat = [r["latency_s"] for r in rows]
+    # "adjusted" counts flaky failures as passes-on-retry
+    adj = allok + sum(r["status"] == "flaky" for r in rows)
+    md = [f"# Large held-out scorecard\n", f"cases run: {len(rows)} of {len(spec['cases'])}; first-run pass {allok} ({100*allok/max(1,len(rows)):.1f}%); "
+          f"pass if flaky failures are retried once {adj} ({100*adj/max(1,len(rows)):.1f}%)",
+          f"latency p50 {statistics.median(lat) if lat else 0:.1f}s p95 {pct(lat, .95):.1f}s; wall {meta['wall_s']/3600:.2f} h; "
+          f"min MemAvailable {meta['min_mem']:.1f} GB; memory guard tripped: {meta['guard']}\n",
+          "## by tier\n", table("tier", ["A", "B", "C"]), "\n## by category\n", table("category", list(spec["categories"]))]
+    (d / "scorecard.md").write_text("\n".join(md))
+    json.dump(rows, open(d / "scorecard.json", "w"), indent=1, default=str)
+    print("\n".join(md))
 
 
 def report(results, spec):

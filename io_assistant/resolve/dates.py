@@ -157,7 +157,8 @@ _RRULE_WEEKDAY_CODE = {
 
 
 def _normalize(phrase: str) -> str:
-    text = phrase.strip().lower()
+    from io_assistant.resolve.typos import fix_typos
+    text = fix_typos(phrase).strip().lower()
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\ba\.m\.?", "am", text)
     text = re.sub(r"\bp\.m\.?", "pm", text)
