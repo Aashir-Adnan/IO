@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["is_store_statement"]
+__all__ = ["is_store_statement", "strip_tag"]
 
 _POSSESSOR = r"(?:my|our|the|[A-Z][\w'-]*'s|my\s+\w+'s|our\s+\w+'s)"
 _SUBJECT = rf"^\s*{_POSSESSOR}\s+(?:[\w'-]+\s+){{0,3}}?(?:is|are|'s)\s+(?:still\s+|now\s+|usually\s+|always\s+)?"
@@ -92,14 +92,58 @@ _FAVOURITE = re.compile(
 _LABELLED = re.compile(r"^\s*(?!(?:hey|hi|ok|okay|io|so|and|but|q|question)\b)[A-Za-z][\w'’ -]{2,40}:\s+[^/\s]\S*", re.I)
 
 
+# a trailing tag question asks for agreement, not information: "..., okay?"
+_TAG = re.compile(
+    r"[\s,;-]+(?:ok(?:ay)?|right|yeah|yes|alright|all\s+right|you\s+know|ya\s+know|"
+    r"sounds?\s+good|cool|fine|good)\s*[?!.]*\s*$"
+    r"|(?<=[.!])\s+(?:ok(?:ay)?|right|yeah|alright|all\s+right|sounds?\s+good|cool)\s*[?!.]*\s*$", re.I)
+
+
+def strip_tag(text: str) -> str:
+    """The statement without a trailing tag question; a real question (or a
+    message that is only the tag) comes back unchanged."""
+    t = (text or "").strip()
+    rest = _TAG.sub("", t).rstrip()
+    if rest == t or len(rest.split()) < 2 or _QUESTION.match(rest):
+        return t
+    return rest
+
+
+# a first-person plan / event: "I'm heading to Dan's for dinner", "we'll be in
+# Paris from the 3rd", "off to the dentist", "I have the board meeting at 9"
+_LEAD = r"^\W*(?:(?:so|ok(?:ay)?|well|just|hey|io|right|anyway)[\s,]+)*"
+_NOT_PLAN = (r"(?!(?:thinking|wondering|looking|searching|trying|hoping|feeling|asking|saying|telling|"
+             r"kidding|joking|struggling|having\s+(?:trouble|issues?|problems?|a\s+(?:bad|rough|hard|tough|good|great)|"
+             r"second\s+thoughts)|not\s+sure|curious|worried|scared|afraid)\b)")
+_MOVE = (r"(?:off\s+(?:to|out|for)|out\s+(?:with|at|for)|away\s+(?:in|at|until|till|from)|"
+         r"\w+ing\b(?:\s+(?:over|round|around|up|down|back|out|off|across|along|in))?)")
+_PLAN = re.compile(
+    _LEAD + r"(?:"
+    # I'm / we're + -ing verb (or off to / out with ...)
+    r"(?:i'?m|i\s+am|im|we'?re|we\s+are)\s+(?:just\s+|now\s+|about\s+to\s+be\s+|also\s+)?" + _NOT_PLAN + _MOVE
+    # I'll / we'll / I'm going to + verb + at least two more words
+    + r"|(?:i'?ll|i\s+will|we'?ll|we\s+will|(?:i'?m|im|we'?re)\s+(?:going\s+to|gonna))\s+"
+      r"(?!(?:know|ask|tell|let|think|wonder|see\s*$|check\s*$|try|need|remember|find\s+out)\b)\w+\s+\S+\s+\S"
+    # voice: no subject, a leading movement / errand verb
+    + r"|(?:off\s+to|heading|headed|running\s+(?:over|round|out|to)|popping|going\s+to|driving|flying|meeting|"
+      r"seeing|visiting|picking\s+up|dropping\s+off|grabbing|catching|having\s+(?:lunch|dinner|breakfast|drinks|coffee))\b"
+    # I have / we've got + an event + a time or place
+    + r"|(?:i|we)(?:'ve\s+got|\s+have\s+got|\s+have|\s+got)\s+(?!(?:a|an)\s+(?:question|idea|problem|feeling|issue)\b)"
+      r"(?:(?:a|an|the|my|our)\s+)?(?:[\w'-]+\s+){0,3}?(?:at|on|this|tomorrow|tonight|next|in|with)\b"
+    r")\s*\S", re.I)
+
+
 def is_store_statement(text: str) -> bool:
     t = (text or "").strip()
     if not t or len(t.split()) > 25:
         return False
     if (_SAVE_CUE.match(t) or _ADD_TO_LIST.match(t)) and not _FILESY.search(t):
         return True
+    t = strip_tag(t)
     if _QUESTION.search(t) or _FILESY.search(t):
         return False
+    if len(t.split()) >= 3 and _PLAN.match(t):
+        return True
     if len(t.split()) <= 20 and (_LOCATION.search(t) or _DATE_STATEMENT.search(t)):
         return True
     return bool(_PREF.match(t) or _FAVOURITE.match(t) or _LABELLED.match(t))

@@ -2,13 +2,40 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import re
 
 from io_assistant.backend.interface import Backend
 from io_assistant.resolve.dates import local_now, to_local
 
-__all__ = ["Responder", "fit_rows", "rows_to_json", "section_for"]
+__all__ = ["Responder", "fit_rows", "rows_to_json", "section_for", "trim_non_answer"]
 
 _EMPTY = "I don't have anything on that yet."
+
+# "I don't have ..." / "There's no ..." opening a reply: the rows didn't answer it
+_NOTHING = re.compile(
+    r"^(?:sorry,?\s+)?(?:i\s+(?:don'?t|do\s+not)\s+(?:have|see|know|find)"
+    r"|i\s+(?:couldn'?t|could\s+not|can'?t|cannot)\s+(?:find|see)"
+    r"|there(?:'s|\s+is|\s+are)\s+no(?:thing)?\b"
+    r"|(?:no|nothing)\s+(?:information|info|records?|data|rows|mention|details?|about|on)\b"
+    r"|the\s+rows\s+(?:don'?t|do\s+not))", re.I)
+_HAS_MORE = re.compile(r",\s*but\b|\bhowever\b|\bthough\b|\bexcept\b", re.I)
+# advice the model adds to a non-answer: never IO's to give from memory
+_ADVICE = re.compile(
+    r"^(?:make\s+sure|be\s+sure|check|try|consider|contact|call|ask|please|feel\s+free|let\s+me\s+know|"
+    r"have\s+fun|enjoy|you\s+(?:may|might|could|can|should|will|'ll)|you'?ll|you\s+need)\b", re.I)
+
+
+def trim_non_answer(text: str) -> str:
+    """Python-side check of a phrased recall answer: one that opens with "I don't
+    have ..." loses the advice after it; "" when nothing but the non-answer is
+    left (the caller then says _EMPTY and counts no memory as used)."""
+    t = (text or "").strip()
+    parts = re.split(r"(?<=[.!?])\s+", t)
+    nothing = lambda p: bool(_NOTHING.match(p)) and not _HAS_MORE.search(p)
+    if not parts or not nothing(parts[0]):
+        return t
+    kept = [p for p in parts if not _ADVICE.match(p)]
+    return "" if all(nothing(p) for p in kept) else " ".join(kept)
 
 
 def _iso(v):

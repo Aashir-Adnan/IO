@@ -194,11 +194,28 @@ def _about_person(session, name: str) -> str:
 def _is_question_turn(text: str) -> bool:
     """The message asks something (its last sentence is a question) and is
     not a polite request to write ("can you add milk to the list?")."""
-    t = (text or "").strip()
+    from io_assistant.route.store_precheck import strip_tag
+    t = strip_tag(text or "")       # "..., okay?" asks for agreement, not information
     if not t or _ASKS_TO_WRITE.search(t):
         return False
     last = re.split(r"(?<=[.!])\s+", t)[-1]
     return t.endswith("?") or bool(_Q_START.match(last))
+
+
+# a first-person statement ("I'm off to ...", "we have ..."): something to keep, not to look up
+_FIRST_PERSON = re.compile(r"^\W*(?:(?:so|ok(?:ay)?|well|just)[\s,]+)*(?:i|i'?m|im|i'?ve|i'?ll|i'?d|we|we'?re|we'?ve|we'?ll|my|our)\b", re.I)
+# a query step that asks for something even without a question mark
+_ASKS_FOR = re.compile(r"^\W*(?:tell|show|list|give|read|find|search|look|count|summari[sz]e|get|check|remind|what|"
+                       r"who|when|where|which|how|why)\b", re.I)
+
+
+def _statement_offer(text: str) -> str | None:
+    """A first-person statement memory had nothing for: the save to offer."""
+    from io_assistant.route.store_precheck import strip_tag
+    t = strip_tag(text or "")
+    if _is_question_turn(t) or not _FIRST_PERSON.match(t) or len(t.split()) < 3:
+        return None
+    return f"Remember that {t}"
 
 
 def _howto_question(text: str) -> bool:
@@ -970,6 +987,11 @@ class Orchestrator:
             # a question is never filed as a note ("I've been dizzy, what could cause
             # that?"); only an explicit save cue (handled by store_first) writes
             steps = [s for s in steps if s.kind != "store"] or [Step(kind="query", question=text)]
+        if not confirmed and not _is_question_turn(text) and any(s.kind == "store" for s in steps):
+            # a statement's clause is not a lookup ("I watched Past Lives, loved it")
+            steps = [s for s in steps if not (s.kind == "query" and s.question
+                                              and not _is_question_turn(s.question)
+                                              and not _ASKS_FOR.match(s.question))]
         reuse_at = next((i for i, st in enumerate(steps) if st.kind == "store"), None)
         if reuse_uid is not None and reuse_at is None \
                 and reuse_uid != _COMPOUND_UTT.get():
@@ -1419,6 +1441,12 @@ class Orchestrator:
             self._log_utterance(session, text=text, source=source, captured_at=captured_at,
                                     resolved_intent="query")
             _emit("Answer ready", f"{answer.n_rows} record(s) used")
+            offer = None if (answer.n_rows or confirmed) else _statement_offer(text)
+            if offer is not None:
+                q = f"{answer.text} Want me to save it?"
+                return HandleResult("query", None, q, intent_kind="answer", ask=PendingQuestion(
+                    handler="offer_reminder", original=text, question=q, yes_no=True,
+                    args={"text": offer}))
             return HandleResult(
                 "query", None, answer.text,
                 cards=query_cards(session, answer),
