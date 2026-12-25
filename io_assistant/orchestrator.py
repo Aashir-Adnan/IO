@@ -26,7 +26,7 @@ from io_assistant.resolve.dates import local_now, to_local
 from io_assistant.smalltalk import smalltalk_reply
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
-           "PendingConfirmDone", "PendingContextDone", "PendingQueue", "PendingStore"]
+           "PendingAliasGuess", "PendingConfirmDone", "PendingContextDone", "PendingQueue", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -507,6 +507,17 @@ class PendingContextDone:
 
 
 @dataclass
+class PendingAliasGuess:
+    """"Is Meijer where you get groceries?": yes remembers it as an alias of that
+    context and shows what's waiting; no changes nothing."""
+
+    alias: str
+    key: str
+    label: str
+    ids: list[int]
+
+
+@dataclass
 class PendingConfirmDone:
     """The speculative check thinks this store turn reports a task done, and
     asked "Did you finish X?". Yes closes it; anything else stores the
@@ -753,6 +764,18 @@ class Orchestrator:
             approve = bool(_YES.match(text or ""))
             _emit("Google Drive", "approved" if approve else "declined")
             return self._drive_result(self._drive_t().resolve(pending, approve))
+        if isinstance(pending, PendingAliasGuess):
+            if _YES.match(text or ""):
+                from io_assistant.route import context as cx
+                said = cx._remember_alias(session, pending.alias, pending.key, pending.label, captured_at)
+                rows = [r for r in (session.get(m.Record, i) for i in pending.ids)
+                        if r is not None and r.status == "open"]
+                return self._say(session, text, said + "\n\n" + "\n".join(f"• {r.title}" for r in rows),
+                                 marker="context_alias", source=source, captured_at=captured_at)
+            if _CONFIRM_NO.match(text or ""):
+                return self._say(session, text, "Okay, I won't count it.", marker="context_alias",
+                                 source=source, captured_at=captured_at)
+            pending = None
         if isinstance(pending, PendingContextDone):
             if _YES.match(text or ""):
                 from io_assistant.tasks.complete import set_record_status
@@ -1020,6 +1043,11 @@ class Orchestrator:
         ("heading to the pharmacy, anything to pick up?"), and offer to tick them
         off when the user is back. Deterministic: no model call."""
         from io_assistant.route import context as cx
+        if cx.is_teaching(session, text):
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="unknown", marker="context_alias")
+            return HandleResult("unknown", None, cx.teach_alias(session, text, now),
+                                intent_kind="answer")
         back = cx.back_from(session, text)
         if back is not None:
             ctx, rows = back
@@ -1032,7 +1060,14 @@ class Orchestrator:
             return res
         got = cx.context_answer(session, text, now)
         if got is None:
-            return None
+            guess = cx.guess_question(session, text)
+            if guess is None:
+                return None
+            res = self._say(session, text, guess[0], marker="context_guess", source=source,
+                            captured_at=captured_at)
+            res.intent_kind = "gate"
+            res.pending = PendingAliasGuess(guess[1], guess[2], guess[3], guess[4])
+            return res
         _emit("Checking what's waiting")
         return self._say(session, text, got[0], marker="context", source=source,
                          captured_at=captured_at)

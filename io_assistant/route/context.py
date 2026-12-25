@@ -35,15 +35,21 @@ _PLACES: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
                   ("groceries", "grocery", "grocery store", "grocery shop", "grocery shopping",
                    "grocery list", "supermarket", "food shop", "food shopping", "weekly shop",
                    "big shop", "shopping", "shopping list", "the shops", "shops", "shop", "store",
-                   "market", "grocer", "grocers", "shopping run", "shop run")),
+                   "market", "grocer", "grocers", "shopping run", "shop run", "grocery run", "grocery trip",
+                   # chains (small seed table; the user teaches others: "Costco is where I get groceries")
+                   "kroger", "walmart", "costco", "trader joe's", "trader joes", "tesco", "aldi", "lidl",
+                   "safeway", "sainsbury's", "sainsburys", "asda", "morrisons", "waitrose", "whole foods",
+                   "publix", "wegmans", "meijer", "carrefour", "coles", "woolworths", "co-op", "iga")),
     "pharmacy": ("Pharmacy", "place", "at the pharmacy",
-                 ("pharmacy", "chemist", "chemists", "drugstore", "drug store", "pharmacist")),
+                 ("pharmacy", "chemist", "chemists", "drugstore", "drug store", "pharmacist", "cvs", "walgreens",
+                  "boots", "rite aid", "superdrug", "duane reade", "shoppers drug mart")),
     "hardware store": ("Hardware store", "place", "at the hardware store",
-                       ("hardware store", "hardware shop", "hardware", "diy store", "diy shop", "diy")),
+                       ("hardware store", "hardware shop", "hardware", "diy store", "diy shop", "diy", "home depot",
+                        "lowe's", "lowes", "b&q", "homebase", "screwfix", "ace hardware", "menards", "bunnings")),
     "post office": ("Post office", "place", "at the post office", ("post office", "post-office")),
     "bank": ("Bank", "place", "at the bank", ("bank",)),
     "library": ("Library", "place", "at the library", ("library",)),
-    "airport": ("Airport", "place", "at the airport", ("airport",)),
+    "airport": ("Airport", "place", "at the airport", ("airport", "terminal", "departures")),
     "office": ("Office", "place", "at the office", ("office", "work", "the office")),
     "home": ("Home", "place", "at home", ("home", "house")),
     "gym": ("Gym", "place", "at the gym", ("gym",)),
@@ -288,15 +294,45 @@ def _open_rows(session):
         .order_by(m.Record.id)).scalars().all()
 
 
-def _mentions(text: str, name: str) -> bool:
-    return bool(re.search(rf"(?<![\w]){re.escape(name.lower())}(?:'s)?(?![\w])", text.lower()))
+def _mentions(text: str, name: str, fuzzy: bool = False) -> bool:
+    if re.search(rf"(?<![\w]){re.escape(name.lower())}(?:'s)?(?![\w])", text.lower()):
+        return True
+    if fuzzy and len(name) >= 6 and " " not in name:      # a typo: "Walgrens", "Costko"
+        from rapidfuzz import fuzz
+        return any(len(w) >= 5 and fuzz.ratio(w, name.lower()) >= 86 for w in re.findall(r"[\w']+", text.lower()))
+    return False
 
 
-def _names_for(session, ctx: dict) -> set[str]:
+def taught_aliases(session) -> dict[str, set[str]]:
+    """{context key: {alias}} the user taught ("Costco is where I get groceries")."""
+    out: dict[str, set[str]] = {}
+    for r in session.execute(select(m.Record).where(
+            m.Record.kind == "context_alias", m.Record.status.is_(None))).scalars():
+        a = r.attributes or {}
+        out.setdefault(a.get("context_key", ""), set()).add(a.get("alias", ""))
+    return out
+
+
+def _entity_keys(session, text: str) -> set[str]:
+    """Context keys of known places the text names, by the place's own type or
+    aliases ("Kroger", type "supermarket" -> list:groceries)."""
+    keys = set()
+    for e in _known(session, text):
+        if e.kind != "place":
+            continue
+        row = session.get(m.Place, e.id)
+        for w in (row.type, *(row.aliases or [])):
+            if w and (k := _place_key(w)):
+                keys.add(f"{_PLACES[k][1]}:{k}")
+    return keys
+
+
+def _names_for(session, ctx: dict, taught=None) -> set[str]:
     key = ctx["key"].split(":", 1)[1]
     names = {ctx["label"].lower()}
     if key in _PLACES:
         names |= set(_PLACES[key][3]) | {key}
+    names |= (taught if taught is not None else taught_aliases(session)).get(ctx["key"], set())
     if ctx["type"] == "person":
         p = _person_row(session, ctx["label"])
         if p:
@@ -308,12 +344,16 @@ def waiting_for(session, text: str) -> list[tuple[dict, list]]:
     """[(context, [records])] for every context ``text`` mentions that has open
     waiting rows. A list context also reports the list's other open items."""
     rows = _open_rows(session)
+    if not rows:
+        return []
+    taught, ent = taught_aliases(session), _entity_keys(session, text)
     seen: dict[str, tuple[dict, list]] = {}
     for r in rows:
         ctx = r.attributes["context"]
         if ctx["key"] in seen:
             seen[ctx["key"]][1].append(r)
-        elif any(_mentions(text, n) for n in _names_for(session, ctx)):
+        elif ctx["key"] in ent or any(_mentions(text, n, fuzzy=True)
+                                      for n in _names_for(session, ctx, taught)):
             seen[ctx["key"]] = (ctx, [r])
     for key, (ctx, rs) in seen.items():
         kind = ctx.get("list_kind")
@@ -342,7 +382,7 @@ def _is_ask(text: str) -> bool:
     if _CMD.search(t) or parse_trigger(t) is not None:
         return False
     return bool(_ASK.search(t)) and (("?" in t) or bool(_GOING.search(t))
-                                      or bool(re.match(r"^\W*(?:what|anything|is\s+there|do\s+i)\b", t, re.I)))
+                                      or bool(re.match(r"^\W*(?:what|anything|is\s+there|do\s+i|at\s+\w+)\b", t, re.I)))
 
 
 def _bullets(rows) -> str:
@@ -406,3 +446,96 @@ def plate_block(session) -> str:
     for c, rows in groups.values():
         out.append(f"When you're {c.get('at') or 'there'}:\n{_bullets(rows)}")
     return "\n\n".join(out)
+
+
+# ----------------------------------------------------------------- aliases
+_CTX_WORD = r"(?P<c>[\w' -]{3,30}?)"
+_TEACH = [re.compile(p, re.I) for p in (
+    r"^\W*(?P<a>[\w'&. -]{2,30}?)\s+is\s+(?:where|the\s+place\s+where)\s+i\s+(?:get|buy|do|go\s+for|pick\s+up)\s+(?:my\s+)?" + _CTX_WORD + r"\W*$",
+    r"^\W*i\s+(?:usually\s+|always\s+)?(?:shop|do\s+my\s+(?:grocery\s+)?shopping)\s+(?:at|in)\s+(?P<a>[\w'&. -]{2,30}?)\W*$",
+    r"^\W*i\s+(?:usually\s+|always\s+)?(?:get|buy)\s+(?:my\s+)?" + _CTX_WORD + r"\s+(?:at|from|in)\s+(?P<a>[\w'&. -]{2,30}?)\W*$",
+    r"^\W*(?P<a>[\w'&. -]{2,30}?)\s+(?:=|counts\s+as|means)\s+(?:the\s+)?" + _CTX_WORD + r"\W*$",
+)]
+
+
+_PLAIN = {"lunch", "dinner", "breakfast", "night", "time", "work", "home", "the weekend", "weekends", "sunday",
+          "saturday", "monday", "friday", "morning", "evening", "night", "online", "it", "there", "here"}
+
+
+def is_teaching(session, text: str) -> bool:
+    return _parse_teach(session, text) is not None
+
+
+def teach_alias(session, text: str, now):
+    """"Costco is where I get groceries" / "I shop at Costco" / "Costco = groceries":
+    remember Costco as an alias of that context. Returns the reply, or None."""
+    got = _parse_teach(session, text)
+    return _remember_alias(session, got[0], got[1], _PLACES[got[1].split(":", 1)[1]][0], now) if got else None
+
+
+def _parse_teach(session, text: str):
+    for pat in _TEACH:
+        mt = pat.match(text or "")
+        if not mt:
+            continue
+        a = re.sub(r"^(?:the|my)\s+", "", mt.group("a").strip(), flags=re.I)
+        noun = mt.groupdict().get("c") or "groceries"
+        key = _place_key(noun)
+        # a proper name ("Costco"); all-lowercase voice text is allowed unless it is a plain word
+        if not key or len(a.split()) > 3 or not (a[:1].isupper() or (text == text.lower() and a.lower() not in _PLAIN)) or any(e.kind == "person" for e in _known(session, a)):
+            continue
+        return a, f"{_PLACES[key][1]}:{key}"
+    return None
+
+
+def _remember_alias(session, alias: str, key: str, label: str, now) -> str:
+    low = alias.lower()
+    if low in taught_aliases(session).get(key, set()):
+        return f"Yes, I already count {alias} as {label.lower()}."
+    place = next((e for e in _known(session, alias) if e.kind == "place"), None)
+    row = session.get(m.Place, place.id) if place else None
+    if row is None:
+        row = m.Place(name=alias, type=key.split(":", 1)[1])      # the place entity carries the link too
+        session.add(row)
+        session.flush()
+    utt = session.scalar(select(m.Utterance).order_by(m.Utterance.id.desc()).limit(1))
+    if utt is None:
+        utt = m.Utterance(text=f"{alias} counts as {label.lower()}", source="text", captured_at=now)
+        session.add(utt)
+        session.flush()
+    rec = m.Record(kind="context_alias", source_utterance_id=utt.id, title=f"{alias} counts as {label.lower()}", status=None,
+                   attributes={"alias": low, "context_key": key}, occurred_at=now)
+    session.add(rec)
+    session.flush()
+    session.add(m.RecordPlace(record_id=rec.id, place_id=row.id, role="context_alias"))
+    session.flush()
+    return f"Got it: {alias} counts as {label.lower()}, so I'll show what's waiting for {label.lower()} when you're there."
+
+
+_AT_NAME = re.compile(r"\b(?:at|to|in|into|outside|by|from)\s+(?P<x>[A-Z][\w'&.-]*(?:\s+[A-Z][\w'&.-]*){0,2})")
+_NOT_NAMES = {"I", "I'm", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+              "January", "February", "March", "April", "May", "June", "July", "August", "September",
+              "October", "November", "December", "Christmas", "Today", "Tomorrow", "Home", "Work"}
+
+
+def guess_question(session, text: str):
+    """"I'm at Meijer, what do I need?" with a name nothing knows: one concrete
+    question, never a guess. Returns (question, alias, key, ids) or None."""
+    if not _is_ask(text) or waiting_for(session, text):
+        return None
+    mt = _AT_NAME.search(text or "")
+    if not mt or mt.group("x").split()[0] in _NOT_NAMES:
+        return None
+    x = mt.group("x").strip()
+    if any(e.kind == "person" for e in _known(session, x)):
+        return None
+    rows = [r for r in _open_rows(session) if r.attributes["context"]["type"] in ("list", "place")]
+    if not rows:
+        return None
+    ctx = next((r.attributes["context"] for r in rows if r.attributes["context"]["type"] == "list"),
+               rows[0].attributes["context"])
+    mine = [r for r in rows if r.attributes["context"]["key"] == ctx["key"]]
+    what = ctx["label"].lower() if ctx["type"] == "list" else f"the {ctx['label'].lower()}"
+    items = ", ".join(r.title for r in mine[:2])
+    return (f"Is {x} where you get {what}? I have {items} waiting for that. Reply yes or no.",
+            x, ctx["key"], ctx["label"], [r.id for r in mine])

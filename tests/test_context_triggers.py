@@ -273,3 +273,101 @@ def test_golden_triggers_file_is_well_formed():
     ids = [c["id"] for c in spec["cases"]]
     assert 20 <= len(ids) == len(set(ids))
     assert all(c["cat"] in spec["categories"] and ("say" in c) != ("turns" in c) for c in spec["cases"])
+
+
+# ---------------------------------------------------------------- aliases
+def _store_toothpaste(o):
+    o.handle("remind me to get toothpaste next time I go on a grocery run", captured_at=NOW)
+
+
+@requires_db
+@pytest.mark.parametrize("ask", [
+    "I'm at Kroger, what do I need to get?", "just got to Costco anything to pick up?",
+    "heading to Trader Joe's, what do I need?", "at Tesco what did I need", "going to Aldi anything to get?",
+    "I'm at Costko, what do I need to get?",          # typo
+])
+def test_alias_via_seed_table(config, fake_backend, db, ask):
+    o = _orch(config, fake_backend, db)
+    _store_toothpaste(o)
+    assert "toothpaste" in o.handle(ask, captured_at=WEEK).message
+
+
+@requires_db
+@pytest.mark.parametrize("teach", [
+    "Fairway is where I get groceries", "I shop at Fairway", "Fairway = groceries",
+    "I usually get my groceries from Fairway", "Fairway counts as groceries",
+])
+def test_alias_taught_in_a_prior_turn(config, fake_backend, db, teach):
+    o = _orch(config, fake_backend, db)
+    _store_toothpaste(o)
+    ack = o.handle(teach, captured_at=NOW).message
+    assert "Fairway counts as groceries" in ack
+    assert "toothpaste" in o.handle("I'm at Fairway, what do I need to get?", captured_at=WEEK).message
+    assert "already count" in o.handle(teach, captured_at=WEEK).message
+
+
+@requires_db
+def test_alias_via_place_entity_attributes(config, fake_backend, db):
+    db.add(m.Place(name="Quik Mart", type="supermarket"))
+    db.add(m.Place(name="Dunmore Rx", type="chemist", aliases=["the pharmacy on Dunmore"]))
+    db.flush()
+    o = _orch(config, fake_backend, db)
+    _store_toothpaste(o)
+    o.handle("next time I go to the pharmacy remind me to get vitamins", captured_at=NOW)
+    assert "toothpaste" in o.handle("I'm at Quik Mart, what do I need?", captured_at=WEEK).message
+    assert "vitamins" in o.handle("I'm at Dunmore Rx, what do I need?", captured_at=WEEK).message
+
+
+@requires_db
+def test_unknown_chain_asks_one_question_then_remembers(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    _store_toothpaste(o)
+    res = o.handle("I'm at Fairway, what do I need to get?", captured_at=WEEK)
+    assert res.intent_kind == "gate" and "Is Fairway where you get groceries?" in res.message
+    assert "toothpaste" in res.message and res.message.count("?") == 1
+    assert fake_backend.calls == [] or "plan" not in fake_backend.calls
+    yes = o.handle("yes", captured_at=WEEK, pending=res.pending)
+    assert "Fairway counts as groceries" in yes.message and "toothpaste" in yes.message
+    assert "toothpaste" in o.handle("at Fairway again, what do I need?", captured_at=WEEK).message
+
+
+@requires_db
+def test_unknown_chain_no_remembers_nothing(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    _store_toothpaste(o)
+    res = o.handle("I'm at Fairway, what do I need to get?", captured_at=WEEK)
+    assert "won't" in o.handle("no", captured_at=WEEK, pending=res.pending).message
+    assert db.execute(select(m.Record).where(m.Record.kind == "context_alias")).first() is None
+
+
+@requires_db
+def test_two_contexts_match_one_place(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    _store_toothpaste(o)
+    o.handle("next time I go to the pharmacy remind me to get vitamins", captured_at=NOW)
+    o.handle("Walmart is where I get my pharmacy", captured_at=NOW)        # taught on top of the seed
+    msg = o.handle("I'm at Walmart, what do I need?", captured_at=WEEK).message
+    assert "toothpaste" in msg and "vitamins" in msg
+
+
+@requires_db
+def test_no_false_trigger_without_waiting_items(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    for t in ("I'm at Kroger, what do I need to get?", "I'm at Fairway, what do I need?"):
+        res = o.handle(t, captured_at=WEEK)
+        assert res.intent_kind != "gate" and "waiting" not in res.message
+    _store_toothpaste(o)
+    res = o.handle("I'm at the library, anything to pick up?", captured_at=WEEK)   # waiting, but elsewhere
+    assert "toothpaste" not in res.message
+    db.add(m.Person(canonical_name="Dan Okafor"))
+    db.flush()
+    res = o.handle("I'm at Dan's, anything to bring up?", captured_at=WEEK)        # a person, not a place
+    assert res.intent_kind != "gate"
+
+
+@requires_db
+def test_teaching_does_not_catch_ordinary_statements(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    for t in ("Dan is a doctor", "I shop at lunch", "my sister is where I get inspiration"):
+        o.handle(t, captured_at=NOW)
+    assert db.execute(select(m.Record).where(m.Record.kind == "context_alias")).first() is None

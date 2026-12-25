@@ -49,3 +49,15 @@ cases:
 - {id: T-23, cat: trigger_not, say: "What do I need from the grocery store?", expect: {none: true, reply_forbid: ["no date"]}}
 - {id: T-24, cat: trigger_not, say: "I'm out of toothpaste", expect: {reply_forbid: ["no date", "I.ll keep"]}}
 - {id: T-25, cat: trigger_not, say: "Did I get toothpaste on my last grocery run?", expect: {none: true, reply_forbid: ["no date"]}}
+- {id: T-26, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste next time I go on a grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "I'm at Kroger, what do I need to get?", expect: {none: true, reply_must: ["toothpaste"]}}]}
+- {id: T-27, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste next time I go on a grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "Fairway is where I get groceries", expect: {reply_must: ["Fairway counts as groceries"]}},
+    {say: "I'm at Fairway, what do I need?", expect: {none: true, reply_must: ["toothpaste"]}}]}
+- {id: T-28, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste next time I go on a grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "I'm at Fairway, what do I need to get?", expect: {asks: true, reply_must: ["Is Fairway where you get groceries"]}},
+    {say: "yes", expect: {reply_must: ["toothpaste"]}}]}
+- {id: T-29, cat: trigger_not, say: "I'm at Kroger, what do I need to get?", expect: {reply_forbid: ["waiting for that", "counts as"]}}
