@@ -1135,12 +1135,14 @@ def to_rrule(phrase: str | None) -> str | None:
         return "FREQ=YEARLY"
 
     # "every other Tuesday" / "every second week" / "every 3 days" / "every two weeks"
-    m = re.fullmatch(r"every (?:(other|second)|" + _QTY + r") ?([a-z]+?)s?", text)
+    # (_numwords has already made "second"/"third" into "2nd"/"3rd")
+    m = re.fullmatch(r"every (?:(other|second)|(\d+)(?:st|nd|rd|th)|" + _QTY + r") ?([a-z]+?)s?", text)
     if m:
-        n = 2 if m.group(1) else _qty(m.group(2))
-        unit = m.group(3)
-        if unit in _WEEKDAYS and m.group(1):
-            return f"FREQ=WEEKLY;INTERVAL=2;BYDAY={_RRULE_WEEKDAY_CODE[_WEEKDAYS[unit]]}"
+        nth = 2 if m.group(1) else (int(m.group(2)) if m.group(2) else None)
+        n = nth or _qty(m.group(3))
+        unit = m.group(4)
+        if unit in _WEEKDAYS and 2 <= n <= 8:
+            return f"FREQ=WEEKLY;INTERVAL={n};BYDAY={_RRULE_WEEKDAY_CODE[_WEEKDAYS[unit]]}"
         elif unit in ("day", "week", "month", "year"):
             freq = unit.upper().replace("DAY", "DAILY").replace("WEEK", "WEEKLY") \
                 .replace("MONTH", "MONTHLY").replace("YEAR", "YEARLY")

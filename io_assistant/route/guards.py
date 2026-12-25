@@ -383,11 +383,19 @@ def fragment(text: str, *, has_history: bool) -> str | None:
     return None
 
 
+_LIGHT_VERB = {"do", "remind", "note", "remember", "make", "get", "set", "add", "save", "put", "keep",
+               "write", "go", "have", "start", "create"}
+
+
 def is_stub_title(title: str) -> bool:
     """A record title with no content word ("remind me", "call", "that", "Noted")."""
+    if not re.search(r"\w", title or ""):
+        return True
     words, content = _classes(title)
-    # two action words are a task ("check email", "call back"), not a stub
-    return not words or (not content and sum(w in _VERB_W for w in words) <= 1)
+    if not words:
+        return False                  # a title in another script ("엄마한테 전화")
+    # a real verb with its object is a task ("check email", "check it"), not a stub
+    return not content and (len(words) <= 1 or all(w in _LIGHT_VERB for w in words if w in _VERB_W))
 
 
 # ---------------------------------------------- a message that cancels itself

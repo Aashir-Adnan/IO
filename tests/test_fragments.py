@@ -34,13 +34,15 @@ def test_real_requests_pass(t):
     assert fragment(t, has_history=False) is None
 
 
-@pytest.mark.parametrize("title", ["remind me", "Remind me", "call", "that", "Noted", "it", "do it tomorrow", "ok"])
+@pytest.mark.parametrize("title", ["remind me", "Remind me", "call", "that", "Noted", "it", "do it tomorrow", "ok",
+                                   "", "...", "make it", "remember that", "set it for 5", "note it"])
 def test_stub_titles(title):
     assert is_stub_title(title)
 
 
 @pytest.mark.parametrize("title", ["call mom", "send Mom the recipe", "buy milk", "dentist", "Call the plumber",
-                                   "check email", "Check email every weekday", "read email", "email the landlord"])
+                                   "check email", "Check email every weekday", "read email", "email the landlord",
+                                   "check it tonight", "엄마한테 전화하기", "позвонить маме", "pay it"])
 def test_real_titles(title):
     assert not is_stub_title(title)
 

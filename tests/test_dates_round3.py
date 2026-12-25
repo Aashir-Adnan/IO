@@ -148,3 +148,30 @@ def test_recover_offsets_and_weekday_typos(utt, want):
 def test_no_false_weekday_typos(utt):
     from io_assistant.resolve.dates import _clusters
     assert not _clusters(utt)
+
+
+@pytest.mark.parametrize("phrase,rule", [
+    ("every second Friday", "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR"),
+    ("every 2nd Friday", "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR"),
+    ("every other Friday", "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR"),
+    ("every second tuesday", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU"),
+    ("every third Monday", "FREQ=WEEKLY;INTERVAL=3;BYDAY=MO"),
+    ("every two Fridays", "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR"),
+    ("every second week", "FREQ=WEEKLY;INTERVAL=2"),
+    ("every 3rd day", "FREQ=DAILY;INTERVAL=3"),
+    ("every Friday", "FREQ=WEEKLY;BYDAY=FR"),
+    ("every 1st Monday", None),
+])
+def test_every_nth_weekday(phrase, rule):
+    from io_assistant.resolve.dates import to_rrule
+    assert to_rrule(phrase) == rule
+
+
+@pytest.mark.parametrize("text,cue", [
+    ("Remind me every second Friday to run payroll", "every second Friday"),
+    ("water the ferns every third Sunday", "every third Sunday"),
+    ("every 2nd Thursday is bin day", "every 2nd Thursday"),
+])
+def test_every_nth_weekday_recovered(text, cue):
+    from io_assistant.resolve.dates import recover_recurrence
+    assert recover_recurrence(text) == cue

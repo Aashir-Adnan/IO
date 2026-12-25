@@ -135,9 +135,10 @@ _TYPED_FILE = re.compile(
     r"json|log|md|py|sh|html?)\s+files?\b|\S+\.\w{2,4}\s+files?\b)", re.I)
 
 
+from io_assistant.route.store_precheck import POLITE_ASK as _POLITE_ASK  # noqa: E402
+
 _ASKS_TO_WRITE = re.compile(
-    r"^\W*(?:(?:can|could|would|will)\s+you\s+(?:(?:please|possibly|kindly|just|maybe|perhaps)\s+)*|please\s+|"
-    r"any\s+chance\s+you\s+could\s+)"
+    rf"^\W*(?:{_POLITE_ASK}|please\s+)"
     r"(?:add|put|pop|set|create|make|note|save|remember|remind|log|track|schedule|book|write|jot|store|keep|list|"
     r"mark|tick|move|change|delete|remove)\b"
     r"(?!\s+(?:me\s+)?(?:what|when|where|who|whose|which|how|why|whether|if)\b)", re.I)
@@ -1064,7 +1065,11 @@ class Orchestrator:
         c = g.clarify(text, has_history=bool(history), has_person=person is not None)
         if c is not None:
             _emit("Asking what you mean")
-            return self._say(session, text, c.question, marker="clarify", **kw)
+            # "Add a task" -> "What should I remind you about?" -> the answer fills it in
+            fill = (PendingQuestion(handler="fill", original=text.strip().rstrip(".!?"), question=c.question)
+                    if re.search(r"\b(?:task|reminder|to-?do|todo)\b", text, re.I)
+                    and not re.search(r"\b(?:it|that|this|them|him|her)\b", text, re.I) else None)
+            return self._say(session, text, c.question, marker="clarify", ask=fill, **kw)
 
 
         if g.retracted(text):
@@ -2629,7 +2634,9 @@ class Orchestrator:
             # "Add a birthday" / "Whose birthday is it, and when?" / "Ilse, May 30"
             from io_assistant.route.guards import _VERB_W
             first = (re.findall(r"[a-z']+", text.lower()) or [""])[0]
-            if _is_question_turn(text) or first in _VERB_W or len(text.split()) > 12:
+            tasky = re.search(r"\b(?:task|reminder|to-?do|todo)\b", ask.original, re.I)
+            # a task's answer is a verb phrase ("renew the gym membership")
+            if _is_question_turn(text) or (first in _VERB_W and not tasky) or len(text.split()) > 12:
                 return None
             return self._handle_fresh(session, f"{ask.original}: {text.strip()}", source=source,
                                       captured_at=captured_at or local_now(), now=captured_at or local_now(),

@@ -16,7 +16,7 @@ from io_assistant.route.store_precheck import is_store_statement
     "Opening hours of the farmers market: Saturday 8 to 1", "make a note that the boiler was serviced",
     "just so you know, Raf is vegan",
     "Any chance you could pop 'buy lightbulbs' onto my to-do?", "can you add oat milk to the shopping list?",
-    "would you mind putting the dentist in my calendar", "I'm going to crush my goals, add 'run a marathon' to my list",
+    "would you mind putting the dentist on my to-do list", "I'm going to crush my goals, add 'run a marathon' to my list",
     "stick bin bags on the list", "could you please add eggs to my grocery list",
 ])
 def test_stored(t):

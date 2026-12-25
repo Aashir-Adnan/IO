@@ -56,13 +56,20 @@ _FILESY = re.compile(
 )
 
 
+# a polite lead before a request to IO: "could you possibly", "might I trouble you to", ...
+POLITE_ASK = (r"(?:(?:can|could|would|will)\s+you\s+(?:(?:please|possibly|kindly|just|maybe|perhaps)\s+)*"
+              r"|(?:might|may|could|can)\s+i\s+(?:trouble|ask|get|bother)\s+you\s+to\s+"
+              r"|would\s+you\s+be\s+(?:able|willing|so\s+kind\s+as)\s+to\s+"
+              r"|would\s+it\s+be\s+possible\s+(?:for\s+you\s+)?to\s+|do\s+you\s+think\s+you\s+(?:could|can)\s+"
+              r"|i\s+was\s+wondering\s+if\s+you\s+(?:could|would|can)\s+|any\s+chance\s+you\s+(?:could|can)\s+)")
+
 # an explicit ask to keep something: "remember that ...", "write down that ...",
 # "be a dear and note ...", "FYI ..." (never "remember to" = a reminder, never
 # "remember what/when ..." = a question)
 _SAVE_CUE = re.compile(
     r"^\W*(?:(?:ok(?:ay)?|so|please|pls|hey(?:\s+io)?|io)[\s,]+)*"
     r"(?:(?:be\s+a\s+(?:dear|star|love|pal)|do\s+me\s+a\s+favou?r)[\s,]+(?:and\s+)?)?"
-    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:please\s+)?(?:just\s+)?"
+    rf"(?:{POLITE_ASK})?(?:please\s+)?(?:just\s+)?"
     r"(?:remember|note(?:\s+down)?|make\s+a\s+note(?:\s+of)?|take\s+a\s+note(?:\s+of)?|write\s+(?:it\s+)?down|"
     r"jot\s+(?:it\s+)?down|keep\s+in\s+mind|log|save|store)\b"
     r"(?!\s+(?:to|me|what|when|where|who|whom|why|how|if|whether|which)\b)"
@@ -73,7 +80,7 @@ _ADD_TO_LIST = re.compile(
     r"^\W*(?:[^,?]{3,60},\s*)?(?:(?:hey|ok(?:ay)?|so|please|pls|io)[\s,]+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|"
     r"any\s+chance\s+you\s+(?:could|can)\s+|(?:would|do)\s+you\s+mind\s+|please\s+|i'?d\s+like\s+you\s+to\s+)?"
     r"(?:just\s+)?(?:add|put|pop|stick|throw|chuck|jot|write)(?:ing|ting|ping)?\s+.{1,60}?\s+(?:on|onto|to|in|into)\s+(?:my|the|our)\s+"
-    r"(?:[\w'-]+\s+){0,3}?(?:to-?do(?:\s+list)?|list|todo|todos|shopping|groceries|basket|notes|calendar|diary|planner)\b", re.I)
+    r"(?:[\w'-]+\s+){0,3}?(?:to-?do(?:\s+list)?|list|todo|todos|shopping|groceries|basket|notes)\b", re.I)
 # a first-person preference / habit / identity statement
 _ADV = (r"(?:really|do|don'?t|do\s+not|no\s+longer|never|always|usually|normally|generally|kind\s+of|sort\s+of|"
         r"quite|absolutely|totally|definitely|not|still|also|actually|mostly|only|now)\s+")
@@ -89,7 +96,10 @@ _PREF = re.compile(
 _FAVOURITE = re.compile(
     r"^\W*(?:my\s+)?(?:favou?rite|fave|preferred|least\s+favou?rite)\s+[\w' -]{1,30}?\s+(?:is|are|=)\s+\S", re.I)
 # "Opening hours of the farmers market: Saturday 8 to 1" — a labelled fact
-_LABELLED = re.compile(r"^\s*(?!(?:hey|hi|ok|okay|io|so|and|but|q|question)\b)[A-Za-z][\w'’ -]{2,40}:\s+[^/\s]\S*", re.I)
+_LABELLED = re.compile(
+    r"^\s*(?!(?:hey|hi|ok|okay|io|so|and|but|q|question|fix|translate|summari[sz]e|rewrite|correct|proofread|"
+    r"reword|improve|edit|format|convert|explain|check|spell-?check|paraphrase|shorten|expand|polish|tidy)\b)"
+    r"[A-Za-z][\w'’ -]{2,40}:\s+(?![\"'“‘])[^/\s]\S*", re.I)
 
 
 # a trailing tag question asks for agreement, not information: "..., okay?"
