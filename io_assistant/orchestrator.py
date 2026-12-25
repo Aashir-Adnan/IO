@@ -24,6 +24,7 @@ from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now, to_local
 from io_assistant.smalltalk import smalltalk_reply
+from io_assistant.warmth import Warmth, eligible as _warm_ok, owner_first_name
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
            "PendingConfirmDone", "PendingQueue", "PendingStore"]
@@ -560,6 +561,7 @@ def _closing_on_stop(session):
 class Orchestrator:
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
+        self._warmth = Warmth(lambda: owner_first_name(self._config))
         self._session_factory = session_factory
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
@@ -624,6 +626,8 @@ class Orchestrator:
                     history=history,
                     ask=ask,
                 )
+                if self._config.ui.warmth and _warm_ok(result):
+                    result.message = self._warmth.warm(text, result.message)
                 session.commit()
                 return result
             except cancel.TurnCancelled:
