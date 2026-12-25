@@ -26,7 +26,7 @@ from io_assistant.resolve.dates import local_now, to_local
 from io_assistant.smalltalk import smalltalk_reply
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
-           "PendingConfirmDone", "PendingQueue", "PendingStore"]
+           "PendingAliasGuess", "PendingConfirmDone", "PendingContextDone", "PendingQueue", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -524,6 +524,26 @@ class PendingComplete:
 
 
 @dataclass
+class PendingContextDone:
+    """"Back from groceries": offered to tick off what was waiting on that
+    context. Yes closes them all; anything else leaves them open."""
+
+    candidate_ids: list[int]
+    label: str
+
+
+@dataclass
+class PendingAliasGuess:
+    """"Is Meijer where you get groceries?": yes remembers it as an alias of that
+    context and shows what's waiting; no changes nothing."""
+
+    alias: str
+    key: str
+    label: str
+    ids: list[int]
+
+
+@dataclass
 class PendingConfirmDone:
     """The speculative check thinks this store turn reports a task done, and
     asked "Did you finish X?". Yes closes it; anything else stores the
@@ -770,6 +790,33 @@ class Orchestrator:
             approve = bool(_YES.match(text or ""))
             _emit("Google Drive", "approved" if approve else "declined")
             return self._drive_result(self._drive_t().resolve(pending, approve))
+        if isinstance(pending, PendingAliasGuess):
+            if _YES.match(text or ""):
+                from io_assistant.route import context as cx
+                said = cx._remember_alias(session, pending.alias, pending.key, pending.label, captured_at)
+                rows = [r for r in (session.get(m.Record, i) for i in pending.ids)
+                        if r is not None and r.status == "open"]
+                return self._say(session, text, said + "\n\n" + "\n".join(f"• {r.title}" for r in rows),
+                                 marker="context_alias", source=source, captured_at=captured_at)
+            if _CONFIRM_NO.match(text or ""):
+                return self._say(session, text, "Okay, I won't count it.", marker="context_alias",
+                                 source=source, captured_at=captured_at)
+            pending = None
+        if isinstance(pending, PendingContextDone):
+            if _YES.match(text or ""):
+                from io_assistant.tasks.complete import set_record_status
+                rows = [r for r in (session.get(m.Record, i) for i in pending.candidate_ids)
+                        if r is not None and r.status == "open"]
+                for r in rows:
+                    set_record_status(session, r, "done", session_now(session))
+                session.flush()
+                return self._say(session, text, f"Ticked off {len(rows)}: "
+                                 + ", ".join(r.title for r in rows) + ".",
+                                 marker="context_done", source=source, captured_at=captured_at)
+            if _CONFIRM_NO.match(text or ""):
+                return self._say(session, text, "Okay, I'll leave them open.",
+                                 marker="context_done", source=source, captured_at=captured_at)
+            pending = None                      # a new request: the offer lapses
         if isinstance(pending, (PendingComplete, PendingConfirmDone)) and self._leaves_gate(
                 session, pending, text):
             # "what's left on my list?" instead of an answer: the gate is dropped
@@ -799,9 +846,16 @@ class Orchestrator:
         if not confirmed:
             from io_assistant.wake.phrases import strip_wake
             text = strip_wake(text) or text      # "Hey IO, ..." by voice or typed
-        return self._handle_fresh(session, text, source=source,
-                                  captured_at=captured_at, now=captured_at,
-                                  confirmed=confirmed, history=history)
+        res = self._handle_fresh(session, text, source=source,
+                                 captured_at=captured_at, now=captured_at,
+                                 confirmed=confirmed, history=history)
+        from io_assistant.route.context import is_plate_query, plate_block
+        if res.intent in ("query", "unknown") and res.intent_kind != "gate" \
+                and not confirmed and is_plate_query(text):
+            if block := plate_block(session):        # "When you're at X: ..." (SQL, template)
+                res.message = (block if res.message.startswith("I don't have anything")
+                               else f"{res.message}\n\n{block}")
+        return res
 
     def _handle_fresh(self, session, text: str, *, source, captured_at, now,
                       confirmed: bool, history, split: bool = True) -> HandleResult:
@@ -842,6 +896,9 @@ class Orchestrator:
             if (reply := exact_answer(text, now)) is not None:   # arithmetic/units/dates in Python
                 return self._say(session, text, reply, marker="answer",
                                  source=source, captured_at=captured_at)
+            ctx = self._context_turn(session, text, now, source=source, captured_at=captured_at)
+            if ctx is not None:              # "heading to the shops, anything to get?" (SQL + template)
+                return ctx
         if not confirmed and split:
             guarded = self._guards(session, text, now, source=source,
                                    captured_at=captured_at, history=history)
@@ -1012,6 +1069,40 @@ class Orchestrator:
         return self._merge_results(results)
 
     # --- deterministic guards (route/guards.py): no model call -----------------
+    def _context_turn(self, session, text, now, *, source, captured_at):
+        """Waiting-for-a-context tasks: surface them when the context comes up
+        ("heading to the pharmacy, anything to pick up?"), and offer to tick them
+        off when the user is back. Deterministic: no model call."""
+        from io_assistant.route import context as cx
+        if cx.is_teaching(session, text):
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="unknown", marker="context_alias")
+            return HandleResult("unknown", None, cx.teach_alias(session, text, now),
+                                intent_kind="answer")
+        back = cx.back_from(session, text)
+        if back is not None:
+            ctx, rows = back
+            q = (f"Want me to tick off {len(rows)} for {ctx['label'].lower()}: "
+                 + ", ".join(r.title for r in rows) + "? Reply yes or no.")
+            res = self._say(session, text, q, marker="context_back", source=source,
+                            captured_at=captured_at)
+            res.intent_kind = "gate"
+            res.pending = PendingContextDone([r.id for r in rows], ctx["label"])
+            return res
+        got = cx.context_answer(session, text, now)
+        if got is None:
+            guess = cx.guess_question(session, text)
+            if guess is None:
+                return None
+            res = self._say(session, text, guess[0], marker="context_guess", source=source,
+                            captured_at=captured_at)
+            res.intent_kind = "gate"
+            res.pending = PendingAliasGuess(guess[1], guess[2], guess[3], guess[4])
+            return res
+        _emit("Checking what's waiting")
+        return self._say(session, text, got[0], marker="context", source=source,
+                         captured_at=captured_at)
+
     def _say(self, session, text, reply, *, source, captured_at, marker,
              ask: PendingQuestion | None = None, cards=None) -> HandleResult:
         self._log_utterance(session, text=text, source=source, captured_at=captured_at,

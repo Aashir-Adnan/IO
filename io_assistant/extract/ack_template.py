@@ -49,6 +49,9 @@ def _names(session, link, link_eid, ent_id, ent_name, rid) -> list[str]:
 def _record_clause(session, rec, now: datetime) -> str:
     today = now.date()
     title = rec.title.strip().rstrip(".")
+    from io_assistant.route.context import waiting_clause
+    if (waiting := waiting_clause(rec)) is not None:
+        return waiting
     if rec.status == "open" and rec.due_at is not None:
         return f"Got it: {title}, due {day_label(_local_date(rec.due_at, now), today)}."
     if rec.status == "open" and rec.kind == "task":

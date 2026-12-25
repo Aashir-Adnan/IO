@@ -1,0 +1,63 @@
+# "Next time" / situation-linked reminders (io_assistant/route/context.py). Same case schema as prompts.yaml.
+# Run: io-heavy uv run python tests/golden/run.py --set triggers --db-url postgresql+psycopg://io:io@localhost:5432/io_golden_triggers --create-db
+# now = Thu 2026-12-24 10:00 for every turn of a case (a week-later query is covered by tests/test_context_triggers.py).
+categories:
+  trigger_store: stored undated on a list / person / place, said back plainly (never a date gate)
+  trigger_recall: the context comes up later and the waiting items are shown
+  trigger_not: look-alikes that must NOT become a waiting task
+cases:
+- {id: T-01, cat: trigger_store, say: "Can you remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date", "[Gg]roceries"], reply_forbid: ["Before I store", "couldn.t ground", "Reply 'yes'"]}}
+- {id: T-02, cat: trigger_store, say: "remind me to buy eggs next time I go grocery shopping", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-03, cat: trigger_store, say: "next time I go to the supermarket get oat milk", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-04, cat: trigger_store, say: "remind me to get toothpaste next time i go for groceries", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-05, cat: trigger_store, say: "remind me to get paracetamol next time I'm at the pharmacy", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date", "pharmacy"]}}
+- {id: T-06, cat: trigger_store, say: "when I get to the hardware store remind me to buy wood glue", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-07, cat: trigger_store, say: "Next time I talk to Dan, ask about the loan", seed: [base], expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date", "Dan"]}}
+- {id: T-08, cat: trigger_store, say: "before I leave for the airport remind me to charge the power bank", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date", "airport"]}}
+- {id: T-09, cat: trigger_store, say: "when I'm at the post office remind me to buy stamps", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-10, cat: trigger_store, say: "remind me when I get home to feed the cat", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-11, cat: trigger_store, say: "could you please remind me to get dog food on my next trip to the supermarket", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-12, cat: trigger_store, say: "ok so next time I'm in town remind me to get a haircut", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["no date"]}}
+- {id: T-13, cat: trigger_recall, turns: [
+    {say: "Can you remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "I'm going for groceries, anything I need to pick up?", expect: {none: true, reply_must: ["toothpaste"]}}]}
+- {id: T-14, cat: trigger_recall, turns: [
+    {say: "remind me to buy eggs on my next supermarket trip", expect: {route: [store], new: {records: 1}}},
+    {say: "heading to the shops, what do I need?", expect: {none: true, reply_must: ["eggs"]}}]}
+- {id: T-15, cat: trigger_recall, turns: [
+    {say: "next time I go to the pharmacy remind me to get vitamins", expect: {route: [store], new: {records: 1}}},
+    {say: "popping to the pharmacy, anything to grab?", expect: {none: true, reply_must: ["vitamins"]}}]}
+- {id: T-16, cat: trigger_recall, turns: [
+    {say: "Next time I talk to Dan, ask about the loan", expect: {route: [store], new: {records: 1}}},
+    {say: "seeing Dan tomorrow, anything to bring up?", expect: {none: true, reply_must: ["loan"]}}]}
+- {id: T-17, cat: trigger_recall, turns: [
+    {say: "when I get to the hardware store remind me to buy wood glue", expect: {route: [store], new: {records: 1}}},
+    {say: "what do I need from the hardware store?", expect: {none: true, reply_must: ["wood glue"]}}]}
+- {id: T-18, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "next time I go to the pharmacy remind me to get vitamins", expect: {route: [store], new: {records: 1}}},
+    {say: "going to the pharmacy and the supermarket, anything to get?", expect: {none: true, reply_must: ["toothpaste", "vitamins"]}}]}
+- {id: T-19, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "back from groceries", expect: {none: true, asks: true, reply_must: ["toothpaste", "\\?"]}},
+    {say: "yes", expect: {changed: {records: 1}, reply_must: ["[Tt]icked off"]}}]}
+- {id: T-20, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "what's on my plate?", expect: {none: true, reply_must: ["toothpaste", "When you're"]}}]}
+- {id: T-21, cat: trigger_not, say: "Remind me tomorrow to go grocery shopping", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25", reply_forbid: ["no date"]}}
+- {id: T-22, cat: trigger_not, say: "Remind me on Friday to get toothpaste", expect: {route: [store], new: {records: 1}, due_on: "2026-12-25", reply_forbid: ["no date"]}}
+- {id: T-23, cat: trigger_not, say: "What do I need from the grocery store?", expect: {none: true, reply_forbid: ["no date"]}}
+- {id: T-24, cat: trigger_not, say: "I'm out of toothpaste", expect: {reply_forbid: ["no date", "I.ll keep"]}}
+- {id: T-25, cat: trigger_not, say: "Did I get toothpaste on my last grocery run?", expect: {none: true, reply_forbid: ["no date"]}}
+- {id: T-26, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste next time I go on a grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "I'm at Kroger, what do I need to get?", expect: {none: true, reply_must: ["toothpaste"]}}]}
+- {id: T-27, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste next time I go on a grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "Fairway is where I get groceries", expect: {reply_must: ["Fairway counts as groceries"]}},
+    {say: "I'm at Fairway, what do I need?", expect: {none: true, reply_must: ["toothpaste"]}}]}
+- {id: T-28, cat: trigger_recall, turns: [
+    {say: "remind me to get toothpaste next time I go on a grocery run", expect: {route: [store], new: {records: 1}}},
+    {say: "I'm at Fairway, what do I need to get?", expect: {asks: true, reply_must: ["Is Fairway where you get groceries"]}},
+    {say: "yes", expect: {reply_must: ["toothpaste"]}}]}
+- {id: T-29, cat: trigger_not, say: "I'm at Kroger, what do I need to get?", expect: {reply_forbid: ["waiting for that", "counts as"]}}
