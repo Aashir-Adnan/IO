@@ -169,6 +169,8 @@ def enforce_task_cues(
         kind = normalize_kind(rec.kind)
         if rec.collection is not None or kind in list_kinds:
             continue
+        if (rec.attributes or {}).get("context"):    # a waiting-for-a-context task (route/context.py)
+            continue
         tasky = kind in _TASK_KINDS
         if cue and (tasky or rec.status is not None):
             continue

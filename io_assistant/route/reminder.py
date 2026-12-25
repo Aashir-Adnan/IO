@@ -44,8 +44,9 @@ _SHOPPING = re.compile(r"\b(?:groceries|grocery|supermarket|shopping|shops?|stor
 
 
 def is_reminder_request(text: str) -> bool:
+    from io_assistant.route.context import has_trigger
     t = fix_typos(text or "").strip()
-    return bool(t) and bool(_REMIND.match(t) or _TRIGGER_LEAD.match(t))
+    return bool(t) and bool(_REMIND.match(t) or _TRIGGER_LEAD.match(t) or has_trigger(t))
 
 
 def _trigger(text: str) -> str | None:
@@ -69,7 +70,10 @@ def shape_reminder(session, extraction, text: str):
     when the model returned nothing."""
     from io_assistant.collections.registry import resolve_collection
     from io_assistant.models_domain import ExtractionResult
+    from io_assistant.route.context import parse_trigger, shape_trigger
 
+    if parse_trigger(fix_typos(text)) is not None:     # a list / person / place context
+        return shape_trigger(session, extraction, text)
     if extraction is None:
         extraction = ExtractionResult()
     text = fix_typos(text)
