@@ -17,7 +17,8 @@ def _pick_device() -> tuple[str, str]:
 
 
 class WhisperTranscriber:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, bias=None):
+        self._bias = bias        # callable -> initial prompt of the user's known names
         self._size = whisper_model_for(config.backend.profile)
         self._model = None
 
@@ -36,7 +37,9 @@ class WhisperTranscriber:
     def transcribe(self, wav_path: str) -> Transcript:
         model = self._load()
         try:
-            segments, _info = model.transcribe(wav_path, vad_filter=True)
+            segments, _info = model.transcribe(
+                wav_path, vad_filter=True,
+                initial_prompt=(self._bias() if self._bias else "") or None)
             segs = []
             for s in segments:        # lazy: a Stop ends it between segments
                 cancel.check()

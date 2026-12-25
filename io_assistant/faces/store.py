@@ -441,3 +441,9 @@ def delete_folder_data(session, root_key: str, crops_dir) -> int:
     for cid in touched:
         _recompute(session, cid)
     return len(fids)
+
+
+def person_has_cluster(session, person_id: int) -> bool:
+    """A face cluster is named after this person (name repair must not merge it away)."""
+    return session.scalar(select(func.count()).select_from(m.FaceCluster).where(
+        m.FaceCluster.person_id == person_id)) > 0

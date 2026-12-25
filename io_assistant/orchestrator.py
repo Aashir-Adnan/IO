@@ -23,6 +23,10 @@ from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now, to_local
+from io_assistant.faces.store import person_has_cluster as _person_has_cluster
+from io_assistant.namefix import NameFixMixin
+from io_assistant.resolve import names as _names
+from io_assistant.resolve.spelling import parse_spelling
 from io_assistant.smalltalk import smalltalk_reply
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
@@ -661,7 +665,10 @@ def _closing_on_stop(session):
         raise
 
 
-class Orchestrator:
+_names.person_has_faces = _person_has_cluster
+
+
+class Orchestrator(NameFixMixin):
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
         self._session_factory = session_factory
@@ -843,9 +850,18 @@ class Orchestrator:
                 history=history,
             )
 
+        inline: list = []
         if not confirmed:
             from io_assistant.wake.phrases import strip_wake
             text = strip_wake(text) or text      # "Hey IO, ..." by voice or typed
+            from io_assistant.namefix import inline_corrections
+            if parse_spelling(text) is None:     # "at a neice (al ameer)": the user fixed it inline
+                text, inline = inline_corrections(text)
+            if source == "voice":                # speech-to-text mangled a known name?
+                text = self._repair_names(session, text, source=source,
+                                          captured_at=captured_at, history=history)
+                if not isinstance(text, str):
+                    return text                  # "Did you mean X?"
         res = self._handle_fresh(session, text, source=source,
                                  captured_at=captured_at, now=captured_at,
                                  confirmed=confirmed, history=history)
@@ -855,7 +871,7 @@ class Orchestrator:
             if block := plate_block(session):        # "When you're at X: ..." (SQL, template)
                 res.message = (block if res.message.startswith("I don't have anything")
                                else f"{res.message}\n\n{block}")
-        return res
+        return self._remember_inline(session, inline, res) if inline else res
 
     def _handle_fresh(self, session, text: str, *, source, captured_at, now,
                       confirmed: bool, history, split: bool = True) -> HandleResult:
@@ -1183,6 +1199,10 @@ class Orchestrator:
             return self._say(session, text, q, marker="offer", ask=PendingQuestion(
                 handler="offer_reminder", original=text, question=q, yes_no=True,
                 args={"text": f"Remind me {cadence} to {task}"}), **kw)
+
+        fixed = self._name_fix(session, text, now, **kw)
+        if fixed is not None:
+            return fixed
 
         edited = self._edit_last(session, text, now, **kw)
         if edited is not None:
@@ -2732,6 +2752,9 @@ class Orchestrator:
             return self._handle_fresh(session, f"{ask.original}: {text.strip()}", source=source,
                                       captured_at=captured_at or local_now(), now=captured_at or local_now(),
                                       confirmed=False, history=history, split=False)
+        if ask.handler in ("name_undo", "name_fix", "name_pick", "name_merge"):
+            return self.cont_name(session, ask, text, history=history, source=source,
+                                  captured_at=captured_at)
         ans = match_answer(ask, text)
         if ans is None:
             return None
