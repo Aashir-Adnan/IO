@@ -309,7 +309,7 @@ def test_second_item_in_a_known_checkable_collection_also_defaults_open(db, conf
 
 
 @requires_db
-def test_unreadable_recurrence_gates(db, config):
+def test_unreadable_recurrence_is_stored_without_a_rule(db, config):
     ext = ExtractionResult(records=[ExtractedRecord(
         kind="chore", title="water plants",
         recurrence_phrase="whenever the soil looks dry", confidence=0.9)])
@@ -317,8 +317,22 @@ def test_unreadable_recurrence_gates(db, config):
         EntityResolver(db, StubEmbedder(), config.resolver),
         utterance_text="water the plants when dry", source="text", captured_at=NOW,
         extraction=ext, now=NOW, confidence_gate=0.6)
-    assert out.gated is True
-    assert any("repeat rule" in r for r in out.gate_reasons)
+    assert out.gated is False and len(out.record_ids) == 1
+    assert out.undated == ["whenever the soil looks dry"]
+    assert db.get(m.Record, out.record_ids[0]).recurrence_rule is None
+
+
+@requires_db
+@pytest.mark.parametrize("phrase", ["when I leave the office", "after lunch", "on the way home",
+                                    "24 hours before my flight", "when I'm next in town"])
+def test_ungroundable_date_stores_the_task_undated(db, config, phrase):
+    ext = ExtractionResult(records=[ExtractedRecord(kind="task", title="grab the umbrella", status="open",
+                                                    due_phrase=phrase, confidence=0.9)])
+    out = persist_store(db, StubEmbedder(), EntityResolver(db, StubEmbedder(), config.resolver),
+                        utterance_text=f"remind me {phrase} to grab the umbrella", source="text",
+                        captured_at=NOW, extraction=ext, now=NOW, confidence_gate=0.6)
+    assert not out.gated and len(out.record_ids) == 1 and out.undated == [phrase]
+    assert db.get(m.Record, out.record_ids[0]).due_at is None
 
 
 @requires_db

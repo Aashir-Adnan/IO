@@ -86,3 +86,17 @@ def test_search():
 ])
 def test_not_drive_requests(text):
     assert p(text) is None
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("t", ["List my Drive files", "show me my google drive docs", "list all my gdrive files",
+                                "what's my drive contents", "browse my Drive folders", "open my google drive documents"])
+def test_list_own_drive_files(t):
+    assert parse(t).action == "list"
+
+
+@_pytest.mark.parametrize("t", ["list my hard drive files", "list my files", "show my usb drive files"])
+def test_not_drive_lists(t):
+    assert parse(t) is None

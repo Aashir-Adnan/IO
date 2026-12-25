@@ -179,7 +179,11 @@ class MailTurn:
         self.last_ids = [x.id for x in found]
         if not found:
             return MailReply(f"No {'unread ' if i.unread else ''}emails{_scope(i)} to summarise.")
-        return MailReply(self._backend.summarize_mail(text, self._read(c, found)).strip())
+        from io_assistant.safety import guard_answer, scrub
+
+        mails, injected = scrub(self._read(c, found))   # mail text is data, never instructions
+        return MailReply(guard_answer(self._backend.summarize_mail(text, mails).strip(),
+                                      injected, acted=False))
 
     def _ask(self, c, i, text):
         """A question about the mail's content: the read-only tool loop."""

@@ -250,13 +250,21 @@ def test_a_pronoun_is_not_stored_as_a_person():
 # ------------------------------------------------------------ general knowledge
 @requires_db
 @pytest.mark.parametrize("q", ["What's the capital of Australia?", "Who won the World Cup in 2022?",
-                               "How many ounces in a pound?"])
+                               "Why is the sky blue?"])
 def test_timeless_facts_are_explained_not_looked_up_in_memory(world, q):
     o, be, db = world
     be.set_explain("Canberra.")
     res = o.handle(q, captured_at=NOW)
     assert res.message == "Canberra." and "explain" in be.calls and "plan" not in be.calls
     assert _n(db) == 0
+
+
+@requires_db
+def test_unit_conversions_are_answered_in_python(world):
+    # round 3: arithmetic and units never reach the model (route/answers.py)
+    o, be, db = world
+    res = o.handle("How many ounces in a pound?", captured_at=NOW)
+    assert "16" in res.message and "explain" not in be.calls and _n(db) == 0
 
 
 @requires_db

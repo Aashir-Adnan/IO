@@ -215,7 +215,10 @@ class FileSearcher:
                             "summary": n.summary or "", "excerpts": excerpts})
             hits.append(FileHit(path=n.path, title=n.title,
                                 why=c.why or "match", media_kind=n.media_kind))
-        answer = self._backend.answer_from_files(question, payload, "text",
-                                                 context=context)
+        from io_assistant.safety import guard_answer, scrub
+
+        payload, injected = scrub(payload)            # file text is data, never instructions
+        answer = guard_answer(self._backend.answer_from_files(question, payload, "text",
+                                                              context=context), injected, acted=False)
         text = strip_path_citations(answer.strip(), [h.path for h in hits])
         return FileAnswer(text, "text", hits, searched)

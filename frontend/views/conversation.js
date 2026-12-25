@@ -266,7 +266,8 @@ function renderAssistant(thread, frame, ctx, after) {
     // the header shows THIS conversation's title (its first message)
     conversationTitle: titleAfter(ctx.store.get(), frame),
   });
-  if (frame.intent === "query") session.recalls++;
+  // a recall is a turn that used memory (a sources card), not every query-routed turn
+  if ((frame.cards || []).some((c) => c.type === "sources" && c.count > 0)) session.recalls++;
   if (frame.kind === "ack") session.writes++;
 
   const steps = takeProgressSteps(thread);

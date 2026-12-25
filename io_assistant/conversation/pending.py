@@ -101,7 +101,8 @@ _STOP = {"the", "one", "in", "on", "under", "inside", "within", "folder", "direc
          "dir", "file", "open", "show", "use", "pick", "choose", "take", "go", "with",
          "i", "mean", "meant", "it", "is", "that", "this", "called", "named", "my", "a",
          "an", "please", "from", "of", "to", "at", "and", "then", "want", "its", "it's",
-         "would", "like", "for", "me", "now", "which", "ones", "thanks", "thank", "you"}
+         "would", "like", "for", "me", "now", "which", "ones", "thanks", "thank", "you",
+         "who", "guy", "person", "bloke", "lady", "works", "lives"}
 
 
 def _norm(text: str) -> str:

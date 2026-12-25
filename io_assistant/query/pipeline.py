@@ -14,7 +14,7 @@ from io_assistant.query.planner import Planner
 from io_assistant.query.rank import rank
 from io_assistant.query.repair import bind_list, relaxations
 from io_assistant.query.recur import expand_recurrences
-from io_assistant.query.respond import Responder, fit_rows
+from io_assistant.query.respond import _EMPTY, Responder, fit_rows, trim_non_answer
 from io_assistant.query.retrieve import pop_count, retrieve_subquery
 from io_assistant.progress import emit as _emit
 from io_assistant.resolve.resolver import EntityResolver
@@ -160,6 +160,11 @@ class QueryPipeline:
             text = Responder(self._backend).run(
                 question, data_rows, plan.answer_shape, now=now, context=context
             )
+            if data_rows and not trim_non_answer(text):
+                # the rows didn't answer it: say so, and no memory was used
+                return QueryAnswer(text=_EMPTY, shape="text", n_rows=0, total_rows=0,
+                                   source_record_ids=[], list_records=[], count=None)
+            text = trim_non_answer(text) or text
         if len(data_rows) < total:
             text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
                      "the most relevant first.)")

@@ -18,11 +18,16 @@ from io_assistant.resolve.typos import fix_typos
 __all__ = ["is_reminder_request", "shape_reminder"]
 
 _POLITE = (r"(?:(?:hey\s+|ok(?:ay)?\s+)?io[,:\s]+)?(?:so\s+|and\s+|also\s+)?"
-           r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|please\s+"
+           r"(?:(?:can|could|would|will)\s+you\s+(?:(?:please|possibly|kindly|just|maybe|perhaps)\s+)*|please\s+"
            r"|i(?:'d|\s+would)\s+like\s+you\s+to\s+|i\s+want\s+you\s+to\s+)?(?:please\s+)?")
 _TRIGGER = (r"(?:(?:the\s+)?next\s+time\s+(?:i|we)\b"
             r"|(?:when|whenever|once|as\s+soon\s+as)\s+(?:i|we)\b)")
-_VERB = r"(?:remind\s+me|don'?t\s+let\s+me\s+forget|do\s+not\s+let\s+me\s+forget|remember\s+to)"
+_VERB = (r"(?:remind\s+me|don'?t\s+let\s+me\s+forget|do\s+not\s+let\s+me\s+forget|remember\s+to"
+         # verb + "me" + reminder sense: alert/ping/nudge/notify/prompt me
+         r"|(?:alert|ping|nudge|notify|prompt|buzz)\s+me"
+         # (set|get|create|make|add|give me|can I get) a reminder [for|on|to]
+         r"|(?:(?:set|get|create|make|add|schedule|put\s+in|give\s+me)|(?:can|could|may)\s+i\s+(?:get|have))"
+         r"\s+(?:me\s+)?(?:a\s+|another\s+)?reminder(?:\s+(?:for|on|at|to|that))?)")
 _REMIND = re.compile(
     rf"^\s*{_POLITE}(?:{_VERB}(?!\s+(?:about|who|what|where|when(?!\s+(?:i|we)\b)|which|how|why|whom|whose)\b)"
     r"|don'?t\s+forget\b|do\s+not\s+forget\b)", re.I)
