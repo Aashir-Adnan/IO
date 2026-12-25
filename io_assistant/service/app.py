@@ -146,6 +146,9 @@ def create_app(
     app.state.orchestrator = orchestrator
     app.state.conversations = store
     app.state.voice = voice or VoiceModels(config)
+    from io_assistant.resolve.names import NamesBias
+    if hasattr(app.state.voice, "names_bias"):       # Whisper hears the user's own names
+        app.state.voice.names_bias = NamesBias(factory).prompt
     app.state.pending: dict[str, PendingStore | PendingComplete] = {}
     app.state.recall_ms = 0
     from io_assistant.cancel import TurnRegistry

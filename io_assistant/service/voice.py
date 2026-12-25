@@ -26,6 +26,7 @@ class VoiceModels:
 
     def __init__(self, config: Config):
         self._config = config
+        self.names_bias = None           # callable -> "Names: ..." prompt; set by the app
         self._transcriber = None
         self._speaker = None
         self._streamer = None
@@ -38,7 +39,7 @@ class VoiceModels:
             try:
                 from io_assistant.transcribe.whisper import WhisperTranscriber
 
-                self._transcriber = WhisperTranscriber(self._config)
+                self._transcriber = WhisperTranscriber(self._config, bias=lambda: self.names_bias() if self.names_bias else "")
             except Exception as e:  # noqa: BLE001
                 raise VoiceUnavailable(f"speech-to-text unavailable: {e}") from e
         return self._transcriber
@@ -49,7 +50,7 @@ class VoiceModels:
             try:
                 from io_assistant.transcribe.streaming import StreamingWhisper
 
-                self._streamer = StreamingWhisper(self._config)
+                self._streamer = StreamingWhisper(self._config, bias=lambda: self.names_bias() if self.names_bias else "")
             except Exception as e:  # noqa: BLE001
                 raise VoiceUnavailable(f"streaming speech-to-text unavailable: {e}") from e
         return self._streamer
