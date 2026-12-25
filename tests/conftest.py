@@ -38,7 +38,7 @@ def config() -> Config:
         service=ServiceConfig(),
         voice=VoiceConfig(),
         capture=CaptureConfig(),
-        ui=UiConfig(),
+        ui=UiConfig(warmth=False),   # exact-string tests; tests/test_warmth.py turns it on
         files=FilesConfig(),
     )
 

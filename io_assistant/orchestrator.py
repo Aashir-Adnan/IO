@@ -28,6 +28,7 @@ from io_assistant.namefix import NameFixMixin
 from io_assistant.resolve import names as _names
 from io_assistant.resolve.spelling import parse_spelling
 from io_assistant.smalltalk import smalltalk_reply
+from io_assistant.warmth import Warmth, eligible as _warm_ok, owner_first_name
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
            "PendingAliasGuess", "PendingConfirmDone", "PendingContextDone", "PendingQueue", "PendingStore"]
@@ -671,6 +672,7 @@ _names.person_has_faces = _person_has_cluster
 class Orchestrator(NameFixMixin):
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
+        self._warmth = Warmth(lambda: owner_first_name(self._config))
         self._session_factory = session_factory
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
@@ -735,6 +737,8 @@ class Orchestrator(NameFixMixin):
                     history=history,
                     ask=ask,
                 )
+                if self._config.ui.warmth and _warm_ok(result):
+                    result.message = self._warmth.warm(text, result.message)
                 session.commit()
                 return result
             except cancel.TurnCancelled:
