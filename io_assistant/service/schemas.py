@@ -59,6 +59,7 @@ class TurnResponse(BaseModel):
     conversation_title: str | None = None
     message_id: int
     audio_b64: str | None = None
+    cached: bool = False            # answered from the cache (instant, no model call)
 
 
 class VoiceOut(TurnResponse):

@@ -20,6 +20,7 @@ from io_assistant.models_domain import ExtractionResult, Intent, Plan, Step
 from io_assistant.orchestrator_cards import query_cards, store_cards
 from io_assistant.persist.writer import PersistError, PersistResult, persist_store
 from io_assistant.progress import emit as _emit
+from io_assistant.cache import Caches
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now, to_local
@@ -613,6 +614,8 @@ class HandleResult:
     ask: PendingQuestion | None = None
     # what a continued request just decided ("opened /x") -> the chat summary
     decision: str | None = None
+    # answered from the cache: no model was called (the UI may show it as instant)
+    cached: bool = False
 
 
 # the agent's tool steps, as chat progress (drives Nexus: reading = researching)
@@ -676,9 +679,12 @@ class Orchestrator(NameFixMixin):
         self._session_factory = session_factory
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
-        self._planner = DecidePlanner(self._backend, config)
+        self.cache = Caches(config.cache)
+        if hasattr(self._embedder, "use_cache"):
+            self._embedder.use_cache(self.cache.embed if self.cache.embed.size else None)
+        self._planner = DecidePlanner(self._backend, config, self.cache.route)
         self._query = QueryPipeline(self._backend, self._embedder, config.resolver,
-                                    config.query, config.agent.num_ctx)
+                                    config.query, config.agent.num_ctx, cache=self.cache)
         from io_assistant.galaxy.themes import ThemeStore
         self._galaxy_themes = ThemeStore(config.ui.galaxy_themes)
 
@@ -724,7 +730,15 @@ class Orchestrator(NameFixMixin):
         breadcrumbs (see io_assistant.progress)."""
         from io_assistant.progress import progress_to
 
-        with progress_to(on_progress):
+        hit: list = []
+
+        def tap(stage, detail=""):          # "Answer from cache" -> result.cached
+            if stage == "Answer from cache":
+                hit.append(1)
+            if on_progress is not None:
+                on_progress(stage, detail)
+
+        with progress_to(tap):
             session = self._session_factory()
             try:
                 result = self._handle_in_session(
@@ -737,6 +751,7 @@ class Orchestrator(NameFixMixin):
                     history=history,
                     ask=ask,
                 )
+                result.cached = bool(hit) and result.intent == "query"
                 if self._config.ui.warmth and _warm_ok(result):
                     result.message = self._warmth.warm(text, result.message)
                 session.commit()

@@ -37,6 +37,28 @@ class Embedder:
         self._clock = clock
         self._ollama_down_until = 0.0
         self._builtin_down_until = 0.0
+        self._cache = None
+
+    def use_cache(self, lru) -> None:
+        """Keep recent vectors (cache.py): the model is deterministic, so the
+        key is (source, model, exact text) and nothing ever needs invalidating."""
+        self._cache = lru
+
+    def _cached(self, source: str, texts: list[str], compute) -> list[list[float]]:
+        c = self._cache
+        if c is None:
+            return compute(texts)
+        keys = [(source, self._model, t) for t in texts]
+        got = [c.get(k) for k in keys]
+        missing = [t for t, g in zip(texts, got) if g is None]
+        fresh = iter(compute(missing) if missing else [])
+        out = []
+        for k, g in zip(keys, got):
+            if g is None:
+                g = next(fresh)
+                c.put(k, g)
+            out.append(list(g))
+        return out
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if self._mode == "ollama":
@@ -53,6 +75,9 @@ class Embedder:
         return self.embed([text])[0]
 
     def _embed_ollama(self, texts: list[str]) -> list[list[float]]:
+        return self._cached("ollama", texts, self._embed_ollama_raw)
+
+    def _embed_ollama_raw(self, texts: list[str]) -> list[list[float]]:
         cancel.check()
         try:
             with httpx.Client(timeout=60) as client, cancel.on_cancel(lambda: cancel.abort_httpx(client)):
@@ -72,6 +97,9 @@ class Embedder:
         return self._check(data.get("embeddings") or [], texts)
 
     def _embed_builtin(self, texts: list[str]) -> list[list[float]]:
+        return self._cached("builtin", texts, self._embed_builtin_raw)
+
+    def _embed_builtin_raw(self, texts: list[str]) -> list[list[float]]:
         if self._clock() < self._builtin_down_until:
             raise EmbedError("built-in embedder unavailable (retrying shortly)")
         if self._builtin is None:

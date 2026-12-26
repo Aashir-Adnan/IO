@@ -36,7 +36,18 @@ def test_answers(q, want):
     assert a is not None and re.search(want, a, re.I), (q, a)
 
 
-@pytest.mark.parametrize("q", ["What time is it?", "what time is the dentist", "Remind me at 3pm to call Dan",
+@pytest.mark.parametrize("q,want", [
+    ("What time is it?", "It's 10 am."),
+    ("what's the time", "It's 10 am."),
+    ("what time is it right now?", "It's 10 am."),
+    ("Hey IO, what time is it", "It's 10 am."),
+    ("current time", "It's 10 am."),
+])
+def test_local_time(q, want):
+    assert tz_answer(q, NOW) == want
+
+
+@pytest.mark.parametrize("q", ["what time is the dentist", "Remind me at 3pm to call Dan",
                                "What time is the meeting in London?", "convert 20 C to F",
                                "time to go home", "what time is it in Narnia", "When is my flight to Tokyo?"])
 def test_not_tz_questions(q):

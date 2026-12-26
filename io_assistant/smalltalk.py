@@ -20,8 +20,11 @@ _TEMPLATES: list[tuple[re.Pattern, str]] = [
     (re.compile(rf"^\s*good\s*morning{_TAIL}", re.I), "Morning. What do you need?"),
     (re.compile(rf"^\s*good\s*(?:afternoon|evening){_TAIL}", re.I), "Hi. What do you need?"),
     (re.compile(rf"^\s*good\s*night{_TAIL}|^\s*night\s*night{_TAIL}", re.I), "Good night."),
-    (re.compile(rf"^\s*(?:hi+|hello+|hey+|hiya|yo|howdy|salaam|salam|assalam[uo]? ?alaikum)"
-                rf"{_TAIL}", re.I), "Hi. What do you need?"),
+    # an instruction to greet ("say hello") is answered with the greeting itself
+    (re.compile(rf"^\s*(?:please\s+)?(?:say\s+(?:hi+|hello+|hey+)(?:\s+to\s+me)?|greet\s+me)"
+                rf"{_TAIL}", re.I), "Hello."),
+    (re.compile(rf"^\s*(?:hi+|hello+|hullo|hey+|heya|hiya|yo|howdy|greetings|good\s*day|"
+                rf"salaam|salam|assalam[uo]? ?alaikum){_TAIL}", re.I), "Hi. What do you need?"),
     (re.compile(rf"^\s*(?:thanks|thank\s+you|thx|ty|cheers|much appreciated|"
                 rf"appreciate it|shukriya){_TAIL}", re.I), "You're welcome."),
     (re.compile(rf"^\s*(?:how\s+are\s+you(?:\s+doing)?|how'?s\s+it\s+going|"
