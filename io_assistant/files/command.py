@@ -7,7 +7,7 @@ from typing import Literal
 
 from io_assistant.config import FilesConfig
 from io_assistant.files.aliases import (
-    after_verb_re, open_verb_re, rearrange_requested, verb_in, REARRANGE_WORDS)
+    after_verb_re, join_split_open, open_verb_re, rearrange_requested, verb_in, REARRANGE_WORDS)
 from io_assistant.files.folders import FolderResult, find_folders
 from io_assistant.files.paths import AccessGate
 
@@ -59,9 +59,10 @@ def _classify_file_command(text: str) -> FileCommand:
                                   phrase, maxsplit=1, flags=re.I)[0].strip()
         return FileCommand("register", path=path, phrase=phrase, verb=verb,
                            rearrange=rearrange_requested(t))
-    om = _OPEN_RE.search(t)
+    om = _OPEN_RE.search(join_split_open(t))
     if om and _FOLDERISH_RE.search(t):
         rest = om.group(2).strip().rstrip(".?!")
+        rest = re.sub(r"\s*,?\s*\b(?:for me|please|now|for a sec)\s*$", "", rest, flags=re.I)
         rest = re.sub(r"^(the|my)\s+", "", rest, flags=re.I)
         return FileCommand("open", path=path, phrase=rest)
     return FileCommand("search", path=path)

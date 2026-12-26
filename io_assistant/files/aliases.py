@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["OPEN_ALIASES", "open_verb_re", "REGISTER_ALIASES", "register_verb_re", "after_verb_re",
+__all__ = ["OPEN_ALIASES", "open_verb_re", "join_split_open", "REGISTER_ALIASES", "register_verb_re", "after_verb_re",
            "rearrange_requested", "ORGANISE_VERBS", "REARRANGE_WORDS", "verb_in"]
 
 # alias -> needs a folder/directory word or a path in the sentence. Bare verbs
@@ -25,9 +25,15 @@ REGISTER_ALIASES: dict[str, bool] = {
 # Spoken or typed ways to ask IO to open a folder in its own file explorer.
 # ADD A SYNONYM HERE (one line). Matched case-insensitively, longest first.
 OPEN_ALIASES: tuple[str, ...] = (
-    "open", "pull up", "show me", "show", "bring up", "go to", "take me to",
-    "browse", "launch", "display", "let me see",
+    "open", "open up", "pull up", "pull off", "show me", "show", "bring up", "go to",
+    "take me to", "browse", "launch", "display", "let me see",
 )
+# "pull my work folder up" -> "pull up my work folder" ("pull off" is a common STT slip)
+_SPLIT_UP = re.compile(r"\b(pull|bring)\s+((?:the|my|that|this)\s+[\w' -]*?\b(?:folders?|director(?:y|ies)))\s+up\b", re.I)
+
+
+def join_split_open(text: str) -> str:
+    return _SPLIT_UP.sub(lambda m_: f"{m_.group(1)} up {m_.group(2)}", text)
 
 # the aliases whose reply carries the "I index and tag, never move" note
 ORGANISE_VERBS = {"organise", "organize"}
