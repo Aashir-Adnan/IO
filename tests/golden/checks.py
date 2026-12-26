@@ -26,6 +26,14 @@ def load() -> dict:
 LARGE = Path(__file__).with_name("large")
 
 
+def load_triggers() -> dict:
+    """The small "next time" trigger-reminder set (triggers.yaml): prompts.yaml's seeds + its own cases."""
+    base = load()
+    spec = yaml.safe_load((Path(__file__).with_name("triggers.yaml")).read_text())
+    return {"version": 1, "now": base["now"], "categories": {**base["categories"], **spec["categories"]},
+            "seeds": base["seeds"], "cases": spec["cases"]}
+
+
 def load_large() -> dict:
     """The large held-out set: prompts.yaml's seeds + large/*.yaml. Cases come from large/cases-*.yaml
     `sections` (cat, src, cases); id is `L-<cat>-<nn>` by position unless given; `t` is the tier."""

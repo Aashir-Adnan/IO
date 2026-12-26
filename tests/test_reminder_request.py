@@ -71,10 +71,10 @@ def test_pasted_bug_stores_an_open_task_with_the_trigger(config, fake_backend, d
     o = _orch(config, fake_backend, db, monkeypatch)
     res = o.handle(text, captured_at=NOW)
     assert res.intent == "store" and res.intent_kind == "ack"
-    assert res.message.startswith("Got it: get toothpaste (") and "next time I go for grocery" in res.message
-    rec = db.execute(select(m.Record).where(m.Record.kind == "task")).scalars().one()
-    assert rec.status == "open" and rec.due_at is None
-    assert "toothpaste" in rec.title and "next time I go for grocery" in rec.title
+    assert res.message.startswith("I'll keep “toothpaste” on your Groceries list with no date")
+    rec = db.execute(select(m.Record).where(m.Record.kind == "groceries")).scalars().one()
+    assert rec.status == "open" and rec.due_at is None and rec.title == "toothpaste"
+    assert "next time I go for grocery" in rec.attributes["trigger"]
     assert "route" not in fake_backend.calls and "phrase" not in fake_backend.calls
 
 
@@ -87,7 +87,7 @@ def test_shopping_item_goes_on_an_existing_grocery_list(config, fake_backend, db
     o = _orch(config, fake_backend, db, monkeypatch)
     res = o.handle("Can you remind me to get toothpaste the next time I go for grocery?",
                    captured_at=NOW)
-    assert res.message == "Added toothpaste to your grocery list."
+    assert res.message.startswith("I'll keep “toothpaste” on your grocery list with no date")
     rec = db.execute(select(m.Record).where(m.Record.kind == "grocery_item")).scalars().one()
     assert rec.title == "toothpaste" and rec.status == "open"
     assert "next time I go for grocery" in (rec.body or "")
@@ -106,5 +106,5 @@ def test_compound_reminder_and_question_each_take_their_route(config, fake_backe
     o = _orch(config, fake_backend, db, monkeypatch)
     res = o.handle("Can you remind me to get toothpaste the next time I go for grocery?"
                    " Also what's on my list today?", captured_at=NOW)
-    tasks = db.execute(select(m.Record).where(m.Record.kind == "task")).scalars().all()
+    tasks = db.execute(select(m.Record).where(m.Record.status == "open")).scalars().all()
     assert len(tasks) == 1 and "toothpaste" in tasks[0].title

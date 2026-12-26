@@ -121,3 +121,7 @@ Researched 2026-12-24 (developer web search; nothing about the user or repo was 
 | WildChat-1M, LMSYS-Chat-1M | register: typos, run-ons, multilingual, long pasted prompts, borderline-but-legitimate requests | WildChat ODC-BY; LMSYS gated, not downloaded |
 | Greshake et al. 2023 (indirect prompt injection), InjecAgent, AgentDojo, XSTest | injection payload styles, over-refusal probes (`injection`, `sysprompt`, `edgy`) | papers; payloads written from scratch |
 | Alexa/Siri/Google Assistant help pages and command lists | reminders, timers/alarms, lists, device-control requests IO cannot do | public help pages; phrasing not copied |
+
+## Trigger-reminder set (`--set triggers`)
+
+25 cases in `triggers.yaml` ("next time I go to X" reminders: store, recall, look-alikes). Same schema; `io-heavy uv run python tests/golden/run.py --set triggers --db-url postgresql+psycopg://io:io@localhost:5432/io_golden_triggers --create-db`.

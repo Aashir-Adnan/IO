@@ -133,6 +133,7 @@ class CaptureConfig(BaseModel):
 
 class UiConfig(BaseModel):
     name: str = ""            # greeting name; "" -> the OS user at read time
+    warmth: bool = True       # short warm closer after saved/done replies (warmth.py)
     fullscreen: bool = True
     auto_speak: Literal["voice", "always", "never"] = "voice"
     typing_cps: int = 45

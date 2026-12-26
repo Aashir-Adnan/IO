@@ -166,3 +166,20 @@ def test_plain_send_and_compose_still_work_unchanged():
     assert _p("email Sana saying I'll be late").action == "send"
     assert _p("send an email to sana@example.com saying hi").action == "send"
     assert _p("send me the notes") is None
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("t", ["How do I tell if an email is phishing?", "how do I write a polite email to my landlord?",
+                                "how to forward an email in Outlook", "what's a good subject line for a job email",
+                                "is it rude to reply to an email late?", "why do emails go to spam?",
+                                "should I open an email from someone I don't know?", "tips for writing a cover email"])
+def test_howto_about_email_is_not_a_mail_request(t):
+    assert parse(t, TODAY, PEOPLE) is None
+
+
+@_pytest.mark.parametrize("t", ["Any messages from Helen in my inbox?", "check my mail", "how many unread emails do I have in my inbox?",
+                                "what's in my inbox"])
+def test_mailbox_requests_still_parse(t):
+    assert parse(t, TODAY, PEOPLE) is not None

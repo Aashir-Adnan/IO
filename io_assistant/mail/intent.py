@@ -12,6 +12,13 @@ from dataclasses import dataclass, field
 from io_assistant.mail.recipients import addresses_in
 
 _MAIL = r"(?:e-?mails?|mails?|inbox|gmail)"
+# a how-to / general question about email as a thing
+_HOWTO_MAIL = re.compile(
+    r"^(?:(?:so|ok(?:ay)?|and|quick\s+question)[,\s]+)?(?:how\s+(?:do|can|should|would|to)\b|how\s+(?:do|can)\s+you\b|"
+    r"what(?:'s|\s+is|\s+are)\s+(?:a|an|the\s+(?:best|right|difference|etiquette|point))\b|why\s+(?:do|does|is|are|would)\b|"
+    r"is\s+it\s+(?:safe|ok|okay|rude|normal|bad)\b|should\s+i\s+(?:ever\s+)?(?:open|click|reply|use|trust)\s+(?:a|an|any|emails?)\b|"
+    r"what\s+should\s+(?:i|you)\s+(?:write|say|put)\b|tips?\s+(?:for|on)\b|can\s+you\s+explain\b)", re.I)
+_OWN_BOX = re.compile(r"\b(?:my|the)\s+(?:inbox|gmail|mailbox|unread|e-?mails?\s+from)\b|\bin\s+my\s+(?:e-?mail|mail)\b", re.I)
 _HAS_MAIL = re.compile(rf"\b{_MAIL}\b", re.I)
 _LISTY = re.compile(r"\b(any|anything|new|unread|latest|recent|show|check|list|did i get|"
                     r"do i have|have i got|got)\b", re.I)
@@ -204,6 +211,8 @@ def parse(text: str, today: dt.date, people=()) -> MailIntent | None:
     t = " ".join((text or "").split()).rstrip("?.! ")
     if not t or _NOT_A_REQUEST.match(t):
         return None
+    if _HOWTO_MAIL.match(t) and not _OWN_BOX.search(t):
+        return None          # "how do I tell if an email is phishing": a how-to, not a mailbox request
 
     for fn in (_send_file_intent, _attachment_intent):
         got = fn(t, people)

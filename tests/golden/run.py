@@ -174,8 +174,8 @@ def main():
     ap.add_argument("--only", default="", help="comma list of case ids or categories")
     ap.add_argument("--out", default=str(HERE / "results" / "latest.json"))
     ap.add_argument("--min-mem-gb", type=float, default=1.5, help="stop if MemAvailable drops below this")
-    ap.add_argument("--set", dest="which", choices=["small", "large"], default="small",
-                    help="small = prompts.yaml (170), large = large/cases-*.yaml (held-out)")
+    ap.add_argument("--set", dest="which", choices=["small", "large", "triggers"], default="small",
+                    help="small = prompts.yaml (170), large = large/cases-*.yaml (held-out), triggers = triggers.yaml (next-time reminders)")
     ap.add_argument("--shard", default="", help="i/n: run the i-th of n contiguous slices (1-based)")
     ap.add_argument("--resume", action="store_true", help="skip case ids already in this shard's result file")
     ap.add_argument("--out-dir", default="", help="per-shard result files go here (large set: results/large)")
@@ -202,7 +202,8 @@ def main():
     from io_assistant.widgets.gmail import GmailConnector
     from io_assistant.drive.connector import DriveConnector
 
-    spec = checks.load_large() if a.which == "large" else checks.load()
+    spec = (checks.load_large() if a.which == "large" else
+            checks.load_triggers() if a.which == "triggers" else checks.load())
     now = datetime.fromisoformat(spec["now"]).replace(tzinfo=local_tz())
     sandbox = Path(tempfile.mkdtemp(prefix="io-golden-"))
     for d in ("Documents", "Downloads", "Desktop", "Pictures"):

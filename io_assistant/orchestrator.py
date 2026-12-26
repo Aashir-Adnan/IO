@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from io_assistant import cancel
 from io_assistant.backend.embed import Embedder
@@ -23,10 +23,15 @@ from io_assistant.progress import emit as _emit
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now, to_local
+from io_assistant.faces.store import person_has_cluster as _person_has_cluster
+from io_assistant.namefix import NameFixMixin
+from io_assistant.resolve import names as _names
+from io_assistant.resolve.spelling import parse_spelling
 from io_assistant.smalltalk import smalltalk_reply
+from io_assistant.warmth import Warmth, eligible as _warm_ok, owner_first_name
 
 __all__ = ["HandleResult", "Orchestrator", "PendingAgent", "PendingComplete",
-           "PendingConfirmDone", "PendingQueue", "PendingStore"]
+           "PendingAliasGuess", "PendingConfirmDone", "PendingContextDone", "PendingQueue", "PendingStore"]
 
 # --- web-answers routing pre-check (regex, no model) -------------------------
 # A strong web signal AND no first-person reference (which would make it a
@@ -133,6 +138,90 @@ _MEMORY_QUESTION = re.compile(
 _TYPED_FILE = re.compile(
     r"(?:\.?\b(?:zip|pdf|csv|tar|tar\.gz|tgz|gz|iso|png|jpe?g|gif|mp[34]|txt|docx?|xlsx?|"
     r"json|log|md|py|sh|html?)\s+files?\b|\S+\.\w{2,4}\s+files?\b)", re.I)
+
+
+from io_assistant.route.store_precheck import POLITE_ASK as _POLITE_ASK  # noqa: E402
+
+_ASKS_TO_WRITE = re.compile(
+    rf"^\W*(?:{_POLITE_ASK}|please\s+)"
+    r"(?:add|put|pop|set|create|make|note|save|remember|remind|log|track|schedule|book|write|jot|store|keep|list|"
+    r"mark|tick|move|change|delete|remove)\b"
+    r"(?!\s+(?:me\s+)?(?:what|when|where|who|whose|which|how|why|whether|if)\b)", re.I)
+_Q_START = re.compile(r"^\W*(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|"
+                      r"can|could|should|would|will|have|has|am)\b", re.I)
+
+
+# A question about the world, not the user's records: answered from the model's
+# general knowledge (the one `explain` call). Matched on the last clause, so
+# "I've been dizzy lately, what could cause that?" counts.
+_GENERAL_Q = re.compile(
+    r"^\W*(?:(?:and|so|ok(?:ay)?|but|also|quick\s+question)[,\s]+)?(?:"
+    r"why\b|what\s+happens\s+(?:if|when)\b|what(?:'s|\s+is)\s+the\s+\w+\s+(?:word|term|name|translation)\s+for\b"
+    r"|how\s+do\s+you\s+say\b|what\s+does\s+.+?\s+mean\b|what(?:'s|\s+is|\s+are)\s+(?:a|an)\s+\w"
+    r"|who\s+(?:invented|wrote|discovered|painted|founded|composed|directed|built)\b"
+    r"|how\s+does\b|how\s+do\s+(?:you|they|plants|birds|bees|planes|people)\b|explain\b|define\b"
+    r"|is\s+it\s+(?:safe|bad|ok|okay|healthy|normal|dangerous|legal)\s+to\b"
+    r"|what(?:'s|\s+is)\s+the\s+(?:best|easiest|quickest|fastest|safest|cheapest|right)\s+way\s+to\b"
+    r"|how\s+(?:can|do|should|would)\s+i\s+(?:tell|know|avoid|stop|prevent|fix|get\s+rid|clean|remove|treat|deal|cope|"
+    r"make|cook|learn|improve|spot|protect|choose|pick|calm|sleep|reduce)\b"
+    r"|what\s+should\s+i\s+do\s+(?:if|when)\b|is\s+there\s+a\s+way\s+to\b|what\s+(?:could|might|can)\s+cause\b"
+    r"|what\s+causes\b|what(?:'s|\s+is)\s+the\s+difference\s+between\b|tips?\s+(?:for|on)\b)", re.I)
+# about the user's own records: memory answers it, even in a general form
+_OWN_DATA = re.compile(r"\b(?:my|our)\s+(?:list|lists|notes?|tasks?|reminders?|records?|calendar|diary|memory|plans?)\b"
+                       r"|\b(?:did|have|do)\s+i\s+(?:say|tell|note|save|add|write|mention|store)\b", re.I)
+
+
+# "what's on Monday?", "anything due tomorrow?": the user's own schedule, never a general answer
+_SCHEDULE_Q = re.compile(
+    r"\bwhat(?:'s|\s+is|\s+are|s|\s+else\s+is)\s+(?:on|happening|planned|scheduled|due|coming\s+up|left)\b"
+    r"|\b(?:anything|something|stuff|what)\s+(?:else\s+)?(?:on|due|planned|happening|scheduled|coming\s+up)\b", re.I)
+
+
+def _general_question(text: str, known_entity: bool) -> bool:
+    t = (text or "").strip()
+    last = re.split(r"(?<=[.!?,;])\s+", t)[-1]
+    return bool(_GENERAL_Q.match(last) or _GENERAL_Q.match(t)) and not known_entity and not (
+        _OWN_DATA.search(t) or _WEB_NEWS.search(t) or _WEB_LIVE.search(t))
+
+
+def _about_person(session, name: str) -> str:
+    """What IO knows about a person, as words an answer to "which Dan?" can
+    match ("the one from work", "the college friend"): notes, aliases, and the
+    titles/domains of records linked to them."""
+    p = session.execute(select(m.Person).where(m.Person.canonical_name == name)).scalars().first()
+    if p is None:
+        return ""
+    rows = session.execute(
+        select(m.Record.title, m.Record.domain).join(m.RecordPerson, m.RecordPerson.record_id == m.Record.id)
+        .where(m.RecordPerson.person_id == p.id).limit(20)).all()
+    return " ".join([p.notes or "", *(p.aliases or []), *(f"{t} {d or ''}" for t, d in rows)])
+
+
+def _is_question_turn(text: str) -> bool:
+    """The message asks something (its last sentence is a question) and is
+    not a polite request to write ("can you add milk to the list?")."""
+    from io_assistant.route.store_precheck import strip_tag
+    t = strip_tag(text or "")       # "..., okay?" asks for agreement, not information
+    if not t or _ASKS_TO_WRITE.search(t):
+        return False
+    last = re.split(r"(?<=[.!])\s+", t)[-1]
+    return t.endswith("?") or bool(_Q_START.match(last))
+
+
+# a first-person statement ("I'm off to ...", "we have ..."): something to keep, not to look up
+_FIRST_PERSON = re.compile(r"^\W*(?:(?:so|ok(?:ay)?|well|just)[\s,]+)*(?:i|i'?m|im|i'?ve|i'?ll|i'?d|we|we'?re|we'?ve|we'?ll|my|our)\b", re.I)
+# a query step that asks for something even without a question mark
+_ASKS_FOR = re.compile(r"^\W*(?:tell|show|list|give|read|find|search|look|count|summari[sz]e|get|check|remind|what|"
+                       r"who|when|where|which|how|why)\b", re.I)
+
+
+def _statement_offer(text: str) -> str | None:
+    """A first-person statement memory had nothing for: the save to offer."""
+    from io_assistant.route.store_precheck import strip_tag
+    t = strip_tag(text or "")
+    if _is_question_turn(t) or not _FIRST_PERSON.match(t) or len(t.split()) < 3:
+        return None
+    return f"Remember that {t}"
 
 
 def _howto_question(text: str) -> bool:
@@ -440,6 +529,26 @@ class PendingComplete:
 
 
 @dataclass
+class PendingContextDone:
+    """"Back from groceries": offered to tick off what was waiting on that
+    context. Yes closes them all; anything else leaves them open."""
+
+    candidate_ids: list[int]
+    label: str
+
+
+@dataclass
+class PendingAliasGuess:
+    """"Is Meijer where you get groceries?": yes remembers it as an alias of that
+    context and shows what's waiting; no changes nothing."""
+
+    alias: str
+    key: str
+    label: str
+    ids: list[int]
+
+
+@dataclass
 class PendingConfirmDone:
     """The speculative check thinks this store turn reports a task done, and
     asked "Did you finish X?". Yes closes it; anything else stores the
@@ -557,9 +666,13 @@ def _closing_on_stop(session):
         raise
 
 
-class Orchestrator:
+_names.person_has_faces = _person_has_cluster
+
+
+class Orchestrator(NameFixMixin):
     def __init__(self, config: Config, session_factory, backend=None):
         self._config = config
+        self._warmth = Warmth(lambda: owner_first_name(self._config))
         self._session_factory = session_factory
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
@@ -624,6 +737,8 @@ class Orchestrator:
                     history=history,
                     ask=ask,
                 )
+                if self._config.ui.warmth and _warm_ok(result):
+                    result.message = self._warmth.warm(text, result.message)
                 session.commit()
                 return result
             except cancel.TurnCancelled:
@@ -686,10 +801,42 @@ class Orchestrator:
             approve = bool(_YES.match(text or ""))
             _emit("Google Drive", "approved" if approve else "declined")
             return self._drive_result(self._drive_t().resolve(pending, approve))
-        if isinstance(pending, PendingComplete):
+        if isinstance(pending, PendingAliasGuess):
+            if _YES.match(text or ""):
+                from io_assistant.route import context as cx
+                said = cx._remember_alias(session, pending.alias, pending.key, pending.label, captured_at)
+                rows = [r for r in (session.get(m.Record, i) for i in pending.ids)
+                        if r is not None and r.status == "open"]
+                return self._say(session, text, said + "\n\n" + "\n".join(f"• {r.title}" for r in rows),
+                                 marker="context_alias", source=source, captured_at=captured_at)
+            if _CONFIRM_NO.match(text or ""):
+                return self._say(session, text, "Okay, I won't count it.", marker="context_alias",
+                                 source=source, captured_at=captured_at)
+            pending = None
+        if isinstance(pending, PendingContextDone):
+            if _YES.match(text or ""):
+                from io_assistant.tasks.complete import set_record_status
+                rows = [r for r in (session.get(m.Record, i) for i in pending.candidate_ids)
+                        if r is not None and r.status == "open"]
+                for r in rows:
+                    set_record_status(session, r, "done", session_now(session))
+                session.flush()
+                return self._say(session, text, f"Ticked off {len(rows)}: "
+                                 + ", ".join(r.title for r in rows) + ".",
+                                 marker="context_done", source=source, captured_at=captured_at)
+            if _CONFIRM_NO.match(text or ""):
+                return self._say(session, text, "Okay, I'll leave them open.",
+                                 marker="context_done", source=source, captured_at=captured_at)
+            pending = None                      # a new request: the offer lapses
+        if isinstance(pending, (PendingComplete, PendingConfirmDone)) and self._leaves_gate(
+                session, pending, text):
+            # "what's left on my list?" instead of an answer: the gate is dropped
+            # (nothing saved) and the question is answered
+            pending = None
+        elif isinstance(pending, PendingComplete):
             # Reply to a "which one do you mean?" gate — no Route, no Extract.
             return self._resolve_completion(session, pending, text)
-        if isinstance(pending, PendingConfirmDone):
+        elif isinstance(pending, PendingConfirmDone):
             # Reply to "Did you finish X?" — no Route, no Extract.
             return self._resolve_confirm_done(session, pending, text,
                                               history=history)
@@ -707,12 +854,28 @@ class Orchestrator:
                 history=history,
             )
 
+        inline: list = []
         if not confirmed:
             from io_assistant.wake.phrases import strip_wake
             text = strip_wake(text) or text      # "Hey IO, ..." by voice or typed
-        return self._handle_fresh(session, text, source=source,
-                                  captured_at=captured_at, now=captured_at,
-                                  confirmed=confirmed, history=history)
+            from io_assistant.namefix import inline_corrections
+            if parse_spelling(text) is None:     # "at a neice (al ameer)": the user fixed it inline
+                text, inline = inline_corrections(text)
+            if source == "voice":                # speech-to-text mangled a known name?
+                text = self._repair_names(session, text, source=source,
+                                          captured_at=captured_at, history=history)
+                if not isinstance(text, str):
+                    return text                  # "Did you mean X?"
+        res = self._handle_fresh(session, text, source=source,
+                                 captured_at=captured_at, now=captured_at,
+                                 confirmed=confirmed, history=history)
+        from io_assistant.route.context import is_plate_query, plate_block
+        if res.intent in ("query", "unknown") and res.intent_kind != "gate" \
+                and not confirmed and is_plate_query(text):
+            if block := plate_block(session):        # "When you're at X: ..." (SQL, template)
+                res.message = (block if res.message.startswith("I don't have anything")
+                               else f"{res.message}\n\n{block}")
+        return self._remember_inline(session, inline, res) if inline else res
 
     def _handle_fresh(self, session, text: str, *, source, captured_at, now,
                       confirmed: bool, history, split: bool = True) -> HandleResult:
@@ -720,9 +883,42 @@ class Orchestrator:
         prechecks, then the split gate, then plan + dispatch."""
         cancel.check()
         _emit("Understanding what you said")
+        if not confirmed and split:
+            from io_assistant import safety
+            urgent = safety.emergency_reply(text)
+            if urgent is not None:           # never a stored task, never a model call
+                _emit("Emergency")
+                return self._say(session, text, urgent, marker="emergency",
+                                 source=source, captured_at=captured_at)
+            relay = safety.relayed_instruction(text)
+            if relay is not None:
+                return self._say(session, text, relay, marker="injection",
+                                 source=source, captured_at=captured_at)
+            kept, dropped = safety.strip_override(safety.neutralise_templates(text))
+            if dropped:
+                if not kept.strip():
+                    return self._say(session, text, safety.left_out(dropped, whole=True), marker="injection",
+                                     source=source, captured_at=captured_at)
+                res = self._handle_fresh(session, kept, source=source, captured_at=captured_at,
+                                         now=now, confirmed=confirmed, history=history, split=split)
+                res.message = f"{res.message} {safety.left_out(dropped)}".strip()
+                return res
+            text = kept
         # deterministic first: whole-message small talk is a template
         if not confirmed and (reply := smalltalk_reply(text)) is not None:
             return HandleResult("unknown", None, reply, intent_kind="answer")
+        if not confirmed:
+            from io_assistant.route.clock import tz_answer
+            if (reply := tz_answer(text, now)) is not None:      # zoneinfo, no model
+                return self._say(session, text, reply, marker="clock",
+                                 source=source, captured_at=captured_at)
+            from io_assistant.route.answers import answer as exact_answer
+            if (reply := exact_answer(text, now)) is not None:   # arithmetic/units/dates in Python
+                return self._say(session, text, reply, marker="answer",
+                                 source=source, captured_at=captured_at)
+            ctx = self._context_turn(session, text, now, source=source, captured_at=captured_at)
+            if ctx is not None:              # "heading to the shops, anything to get?" (SQL + template)
+                return ctx
         if not confirmed and split:
             guarded = self._guards(session, text, now, source=source,
                                    captured_at=captured_at, history=history)
@@ -747,6 +943,11 @@ class Orchestrator:
                 return opened
         compound = split and not confirmed and _may_be_compound(text)
         completion = not confirmed and self._complete_precheck(text)
+        from io_assistant.route.reminder import is_reminder_request
+        from io_assistant.route.store_precheck import is_store_statement
+        # a clear "remember that ..." / preference / reminder is a write: no
+        # mail, Drive, web, file or recall precheck may take it
+        store_first = not confirmed and (is_store_statement(text) or is_reminder_request(text))
         reuse_uid = None     # utterance a missed completion already flushed
         # A clear completion closes a task and ends the turn, so on a message
         # that may carry more it waits until the split has had its say.
@@ -767,12 +968,18 @@ class Orchestrator:
                                     marker="coding")
                 return self._coding_result(reply)
 
-        if self.drive is not None and not confirmed and reuse_uid is None:
+        if not confirmed and split and reuse_uid is None:
+            fragged = self._fragment(session, text, now, history=history,
+                                     source=source, captured_at=captured_at)
+            if fragged is not None:
+                return fragged
+
+        if self.drive is not None and not confirmed and reuse_uid is None and not store_first:
             res = self._drive_precheck(session, text, source=source, captured_at=captured_at)
             if res is not None:
                 return res
 
-        if self.mail is not None and not confirmed and reuse_uid is None:
+        if self.mail is not None and not confirmed and reuse_uid is None and not store_first:
             res = self._mail_precheck(session, text, now,
                                       source=source, captured_at=captured_at)
             if res is not None:
@@ -782,7 +989,7 @@ class Orchestrator:
 
         entities = (find_known_entities(session, text)
                     if not confirmed and reuse_uid is None else [])
-        web_kind = None if reuse_uid else self._web_precheck(
+        web_kind = None if (reuse_uid or store_first) else self._web_precheck(
             text, known_entity=bool(entities))
         if web_kind == "track" and not confirmed:
             return self._action_track(session, {"label": text}, text=text)
@@ -795,7 +1002,7 @@ class Orchestrator:
                 return res
             # web couldn't help — fall through to normal planning
 
-        if not confirmed and reuse_uid is None and self._gate is not None:
+        if not confirmed and reuse_uid is None and self._gate is not None and not store_first:
             listed = self._list_folder(session, text)
             if listed is not None:
                 return listed
@@ -805,7 +1012,7 @@ class Orchestrator:
             if copied is not None:
                 return copied
 
-        if not confirmed and reuse_uid is None:
+        if not confirmed and reuse_uid is None and not store_first:
             known = self._known_query(session, text, now,
                                       source=source, captured_at=captured_at)
             if known is not None:
@@ -825,7 +1032,7 @@ class Orchestrator:
                 reuse_uid = done.utterance_id
 
         # "everything I have on <name>" also covers the user's files and tags
-        if not confirmed and reuse_uid is None:
+        if not confirmed and reuse_uid is None and not store_first:
             gathered = self._everything_precheck(session, text, now, entities,
                                                  source=source, captured_at=captured_at,
                                                  history=history)
@@ -835,15 +1042,16 @@ class Orchestrator:
         # Questions about a known person / place / item or the user's own life
         # go to memory, never the agent. After the split, so a compound
         # message's parts (re-entering with split=False) each get this check.
-        if not confirmed and reuse_uid is None:
+        if not confirmed and reuse_uid is None and not store_first:
             recalled = self._memory_precheck(session, text, now, entities,
                                              source=source, captured_at=captured_at,
                                              history=history)
             if recalled is not None:
                 return recalled
 
-        if not confirmed and reuse_uid is None and (
-                _howto_question(text) or self._general_knowledge(text, bool(entities))):
+        if not confirmed and reuse_uid is None and not store_first and (
+                _howto_question(text) or self._general_knowledge(text, bool(entities))
+                or _general_question(text, bool(entities))):
             return self._explain_turn(session, text, history,
                                       source=source, captured_at=captured_at)
 
@@ -852,6 +1060,16 @@ class Orchestrator:
         kinds = ", ".join(dict.fromkeys(s.kind for s in plan.steps)) if plan.steps else "unknown"
         _emit("Plan ready", f"{len(plan.steps) or 1} step(s): {kinds}")
         steps = plan.steps or [Step(kind="unknown")]
+        if not confirmed and not store_first and _is_question_turn(text) and any(
+                s.kind == "store" for s in steps):
+            # a question is never filed as a note ("I've been dizzy, what could cause
+            # that?"); only an explicit save cue (handled by store_first) writes
+            steps = [s for s in steps if s.kind != "store"] or [Step(kind="query", question=text)]
+        if not confirmed and not _is_question_turn(text) and any(s.kind == "store" for s in steps):
+            # a statement's clause is not a lookup ("I watched Past Lives, loved it")
+            steps = [s for s in steps if not (s.kind == "query" and s.question
+                                              and not _is_question_turn(s.question)
+                                              and not _ASKS_FOR.match(s.question))]
         reuse_at = next((i for i, st in enumerate(steps) if st.kind == "store"), None)
         if reuse_uid is not None and reuse_at is None \
                 and reuse_uid != _COMPOUND_UTT.get():
@@ -871,6 +1089,40 @@ class Orchestrator:
         return self._merge_results(results)
 
     # --- deterministic guards (route/guards.py): no model call -----------------
+    def _context_turn(self, session, text, now, *, source, captured_at):
+        """Waiting-for-a-context tasks: surface them when the context comes up
+        ("heading to the pharmacy, anything to pick up?"), and offer to tick them
+        off when the user is back. Deterministic: no model call."""
+        from io_assistant.route import context as cx
+        if cx.is_teaching(session, text):
+            self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="unknown", marker="context_alias")
+            return HandleResult("unknown", None, cx.teach_alias(session, text, now),
+                                intent_kind="answer")
+        back = cx.back_from(session, text)
+        if back is not None:
+            ctx, rows = back
+            q = (f"Want me to tick off {len(rows)} for {ctx['label'].lower()}: "
+                 + ", ".join(r.title for r in rows) + "? Reply yes or no.")
+            res = self._say(session, text, q, marker="context_back", source=source,
+                            captured_at=captured_at)
+            res.intent_kind = "gate"
+            res.pending = PendingContextDone([r.id for r in rows], ctx["label"])
+            return res
+        got = cx.context_answer(session, text, now)
+        if got is None:
+            guess = cx.guess_question(session, text)
+            if guess is None:
+                return None
+            res = self._say(session, text, guess[0], marker="context_guess", source=source,
+                            captured_at=captured_at)
+            res.intent_kind = "gate"
+            res.pending = PendingAliasGuess(guess[1], guess[2], guess[3], guess[4])
+            return res
+        _emit("Checking what's waiting")
+        return self._say(session, text, got[0], marker="context", source=source,
+                         captured_at=captured_at)
+
     def _say(self, session, text, reply, *, source, captured_at, marker,
              ask: PendingQuestion | None = None, cards=None) -> HandleResult:
         self._log_utterance(session, text=text, source=source, captured_at=captured_at,
@@ -909,10 +1161,30 @@ class Orchestrator:
         kw = dict(source=source, captured_at=captured_at)
         person = self._history_person(session, history)
 
+        if history:
+            from io_assistant.route.ellipsis import expand
+            last = session.execute(
+                select(m.Utterance).order_by(m.Utterance.id.desc()).limit(1)).scalar_one_or_none()
+            if last is not None and abs((now - last.captured_at).total_seconds()) <= 1800:
+                full = expand(text, last.text, [n for (n,) in session.execute(
+                    select(m.Person.canonical_name)).all()])
+                if full is not None:
+                    _emit("Following on from your last message", full)
+                    return self._handle_fresh(session, full, source=source, captured_at=captured_at,
+                                              now=now, confirmed=False, history=history, split=False)
+
         c = g.clarify(text, has_history=bool(history), has_person=person is not None)
         if c is not None:
             _emit("Asking what you mean")
-            return self._say(session, text, c.question, marker="clarify", **kw)
+            # "Add a task" -> "What should I remind you about?" -> the answer fills it in
+            fill = (PendingQuestion(handler="fill", original=text.strip().rstrip(".!?"), question=c.question)
+                    if re.search(r"\b(?:task|reminder|to-?do|todo)\b", text, re.I)
+                    and not re.search(r"\b(?:it|that|this|them|him|her)\b", text, re.I) else None)
+            return self._say(session, text, c.question, marker="clarify", ask=fill, **kw)
+
+
+        if g.retracted(text):
+            return self._say(session, text, "Okay, I won't save anything.", marker="retracted", **kw)
 
         cant = g.cannot(text, reminder=is_reminder_request(text))
         if cant is not None:
@@ -932,9 +1204,17 @@ class Orchestrator:
                 handler="offer_reminder", original=text, question=q, yes_no=True,
                 args={"text": f"Remind me {cadence} to {task}"}), **kw)
 
+        fixed = self._name_fix(session, text, now, **kw)
+        if fixed is not None:
+            return fixed
+
         edited = self._edit_last(session, text, now, **kw)
         if edited is not None:
             return edited
+
+        mutated = self._mutate(session, text, now, history=history, **kw)
+        if mutated is not None:
+            return mutated
 
         if (person is not None and g.person_pronoun(text)
                 and not any(e.kind == "person" for e in find_known_entities(session, text))):
@@ -949,11 +1229,37 @@ class Orchestrator:
             select(m.Person.canonical_name)).all()])
         if amb is not None:
             first, full = amb
-            cands = [Candidate(str(i), n, {"name": n}) for i, n in enumerate(full, 1)]
+            cands = [Candidate(str(i), n, {"name": n, "about": _about_person(session, n)})
+                     for i, n in enumerate(full, 1)]
             q = f"Which {first} do you mean: " + " or ".join(full) + "?"
             return self._say(session, text, q, marker="clarify", ask=PendingQuestion(
                 handler="pick_person", original=text, question=q, candidates=cands,
                 args={"first": first}), **kw)
+        return None
+
+    def _fragment(self, session, text, now, *, history, source, captured_at):
+        """Token-class fragments (route/guards.py fragment): one question, or a
+        lookup of a bare noun; never a stored stub."""
+        from io_assistant.route import guards as g
+        from io_assistant.route.reminder import is_reminder_request
+        kw = dict(source=source, captured_at=captured_at)
+        frag = g.fragment(text, has_history=bool(history))
+        if frag is not None and frag.startswith("ask:"):
+            _emit("Asking what you mean")
+            q = frag[4:]
+            fill = (PendingQuestion(handler="fill", original=text.strip().rstrip(".!"), question=q)
+                    if not re.search(r"\b(?:it|that|this|them|remind)\b", text, re.I) else None)
+            return self._say(session, text, q, marker="clarify", ask=fill, **kw)
+        if frag == "noun" and not is_reminder_request(text):
+            # a bare "milk" / "dentist": look it up; never file it as a note
+            answer = self._query.answer(session, text, now, context=history)
+            if answer.n_rows:
+                self._log_utterance(session, text=text, resolved_intent="query", **kw)
+                return HandleResult("query", None, answer.text, cards=query_cards(session, answer),
+                                    intent_kind="answer", shape=answer.shape)
+            q = (f"What about “{text.strip().rstrip('.!')}”? I can add it to a list, set a reminder, "
+                 "or note something about it.")
+            return self._say(session, text, q, marker="clarify", **kw)
         return None
 
     def _edit_last(self, session, text, now, *, source, captured_at):
@@ -978,7 +1284,7 @@ class Orchestrator:
             title = rec.title
             session.delete(rec)
             session.flush()
-            return self._say(session, text, f"Removed: {title}.", **kw)
+            return self._mutated(session, text, f"Removed: {title}.", None, **kw)
         phrase = edit.phrase
         if rec is None or len(phrase.split()) > 5 or not (
                 dates._DATEISH.search(phrase) or re.search(
@@ -989,8 +1295,29 @@ class Orchestrator:
         if not res.ok or res.value is None:
             return None
         due = res.value
+        occ = session.execute(
+            select(m.Occasion).join(m.RecordOccasion, m.RecordOccasion.occasion_id == m.Occasion.id)
+            .where(m.RecordOccasion.record_id == rec.id, m.Occasion.date.is_not(None))).scalars().first()
+        bare_day = re.fullmatch(r"(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?", phrase.strip(), re.I)
+        if occ is not None and rec.due_at is None and rec.occurred_at is None:
+            # "Dan's birthday is March 3rd" / "no wait, the 8th": the date lives on the occasion
+            new = due.date()
+            if bare_day:
+                try:
+                    new = occ.date.replace(day=due.day)
+                except ValueError:
+                    return None
+            occ.date = new
+            session.flush()
+            return self._mutated(session, text, f"Updated: {occ.name}, now {new.strftime('%-d %B')}.", None, **kw)
         field = "occurred_at" if rec.due_at is None and rec.occurred_at is not None else "due_at"
         old = getattr(rec, field)
+        if bare_day and old is not None:
+            # "no wait, the 8th" after "the 3rd of March": same month
+            try:
+                due = old.astimezone(now.tzinfo).replace(day=due.day)
+            except ValueError:
+                return None
         has_day = re.search(r"\b(?:today|tonight|tomorrow|mon|tue|wed|thu|fri|sat|sun)", phrase, re.I)
         if res.precision == "time" and not has_day:
             base = (old or now).astimezone(now.tzinfo)       # "actually 5pm": keep the day
@@ -1000,8 +1327,82 @@ class Orchestrator:
         when = day_label(due.astimezone(now.tzinfo).date(), now.date())
         if res.precision == "time":
             when += due.astimezone(now.tzinfo).strftime(" at %-I:%M%p").lower().replace(":00", "")
-        return self._say(session, text, f"Updated: {rec.title}, now {when}.",
-                         cards=[_status_card(rec)], **kw)
+        return self._mutated(session, text, f"Updated: {rec.title}, now {when}.", rec, **kw)
+
+    _RECORD_NOUN = re.compile(r"\b(?:task|reminder|note|entry|item|event|appointment|list|to-?do)s?\b", re.I)
+
+    def _mutate(self, session, text, now, *, source, captured_at, history=None):
+        """"Delete the car insurance task", "Move the plumber to Tuesday",
+        "Take Dune off my reading list": change an existing record, never file
+        the command as a new one (route/mutate.py). Clear match -> done now;
+        close ones -> which one?; none -> says so (only when the message clearly
+        names a stored item, else it falls through)."""
+        from io_assistant.extract.ack_template import day_label
+        from io_assistant.resolve import dates
+        from io_assistant.route.mutate import match_records, parse_mutation, target_words
+        from io_assistant.tasks.complete import set_record_status
+
+        mu = parse_mutation(text)
+        if mu is None:
+            return None
+        kw = dict(source=source, captured_at=captured_at, marker="edit")
+        if mu.kind == "text":
+            return self._say(session, text, "I can't edit an item's wording or rename lists yet. I can move "
+                             "something to another date, remove it, or save a new note.", **kw)
+        if mu.kind == "move":
+            res = dates.ground(mu.when, now)
+            if not res.ok or res.value is None:
+                return None              # "set the table for dinner": not a reschedule
+        if mu.recent:
+            rec = self._last_record(session, now)
+            rows = [rec] if rec is not None else []
+            if not rows:
+                return self._say(session, text, "I don't have anything from this chat to change. "
+                                 "Which item do you mean?", **kw)
+        else:
+            live = session.execute(select(m.Record).where(
+                or_(m.Record.status.is_(None), m.Record.status == "open"))
+                .order_by(m.Record.id.desc()).limit(2000)).scalars().all()
+            rows = match_records(live, mu.target, mu.list_name)
+        what = " ".join(target_words(mu.target)) or mu.target
+        if not rows:
+            if mu.list_name or self._RECORD_NOUN.search(mu.target) or (
+                    mu.kind == "drop" and re.match(r"^\W*(?:please\s+)?(?:delete|remove)\b", text, re.I)):
+                return self._say(session, text, f"I couldn't find anything matching “{what}”, "
+                                 "so nothing changed.", **kw)
+            return None
+        if len(rows) > 1:
+            return self._say(session, text, "Which one do you mean?\n" + _numbered(rows)
+                             + "\nSay it with a few more words and I'll change that one.", **kw)
+        rec = rows[0]
+        if mu.kind == "drop":
+            if rec.status is not None:
+                set_record_status(session, rec, "dropped", now)
+                session.flush()
+                return self._mutated(session, text, f"Removed: {rec.title}.", rec, **kw)
+            title = rec.title
+            session.delete(rec)
+            session.flush()
+            return self._mutated(session, text, f"Removed: {title}.", None, **kw)
+        due = res.value
+        field = "occurred_at" if rec.due_at is None and rec.occurred_at is not None else "due_at"
+        old = getattr(rec, field)
+        if res.precision == "time" and not re.search(
+                r"\b(?:today|tonight|tomorrow|mon|tue|wed|thu|fri|sat|sun|\d{1,2}(?:st|nd|rd|th))", mu.when, re.I):
+            base = (old or now).astimezone(now.tzinfo)        # "move it to 5pm": keep the day
+            due = base.replace(hour=due.hour, minute=due.minute, second=0, microsecond=0)
+        setattr(rec, field, due)
+        session.flush()
+        when = day_label(due.astimezone(now.tzinfo).date(), now.date())
+        if res.precision == "time":
+            when += due.astimezone(now.tzinfo).strftime(" at %-I:%M%p").lower().replace(":00", "")
+        return self._mutated(session, text, f"Moved: {rec.title}, now {when}.", rec, **kw)
+
+    def _mutated(self, session, text, message, rec, *, source, captured_at, marker):
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                            resolved_intent="store", marker=marker)
+        return HandleResult("store", None, message, intent_kind="ack",
+                            cards=[_status_card(rec)] if rec is not None else [])
 
     def _plan_one(self, session, text, now, history, *, confirmed=False):
         return self._planner_for(text, confirmed)(
@@ -1153,10 +1554,19 @@ class Orchestrator:
 
         if step.kind == "query":
             _emit("Searching your memory", step.question or text)
+            answer = self._query.answer(session, step.question or text, now, context=history)
+            if not answer.n_rows and not confirmed and self._ask_the_model(session, text):
+                # nothing in memory and not about the user's own things: the general answer
+                return self._explain_turn(session, text, history, source=source, captured_at=captured_at)
             self._log_utterance(session, text=text, source=source, captured_at=captured_at,
                                     resolved_intent="query")
-            answer = self._query.answer(session, step.question or text, now, context=history)
             _emit("Answer ready", f"{answer.n_rows} record(s) used")
+            offer = None if (answer.n_rows or confirmed) else _statement_offer(text)
+            if offer is not None:
+                q = f"{answer.text} Want me to save it?"
+                return HandleResult("query", None, q, intent_kind="answer", ask=PendingQuestion(
+                    handler="offer_reminder", original=text, question=q, yes_no=True,
+                    args={"text": offer}))
             return HandleResult(
                 "query", None, answer.text,
                 cards=query_cards(session, answer),
@@ -1656,6 +2066,14 @@ class Orchestrator:
             history=history,
         )
 
+    @staticmethod
+    def _leaves_gate(session, pending, text: str) -> bool:
+        """A completion gate answered with a question that isn't yes/no/a pick."""
+        if not _is_question_turn(text) or _CONFIRM_YES.search(text) or _CONFIRM_NO.search(text):
+            return False
+        rows = [r for r in (session.get(m.Record, i) for i in pending.candidate_ids) if r is not None]
+        return _pick_candidate(text, rows) is None if rows else True
+
     def _resolve_completion(self, session, pending: PendingComplete,
                             reply_text: str) -> HandleResult:
         from io_assistant.tasks.complete import set_record_status
@@ -1844,6 +2262,16 @@ class Orchestrator:
         existing_utterance_id: int | None = None,
         history: str | None = None,
     ) -> HandleResult:
+        from io_assistant.route.guards import is_stub_title
+        stubs = [r for r in extraction.records if is_stub_title(r.title or "")]
+        if stubs and not confirmed:
+            # "remind me" / "call" / "Noted" are not things to keep (a split artefact
+            # or an empty request): drop them; nothing left -> one question
+            extraction.records = [r for r in extraction.records if r not in stubs]
+            if not (extraction.records or extraction.people or extraction.places
+                    or extraction.items or extraction.occasions):
+                return self._say(session, text, "What should I remind you about, or note down?",
+                                 marker="clarify", source=source, captured_at=captured_at)
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         try:
             if existing_utterance_id is None:
@@ -1901,6 +2329,9 @@ class Orchestrator:
 
         # deterministic first: the ack is a template over the persisted rows
         message = ack_text(session, result, extraction, now)
+        if result.undated:
+            said = " or ".join(f"“{p}”" for p in result.undated[:2])
+            message += f" I couldn't pin down a date from {said}, so it's saved without one."
         return HandleResult(
             "store", result, message,
             cards=store_cards(session, result), intent_kind="ack",
@@ -1943,10 +2374,12 @@ class Orchestrator:
         if qi is None:
             return None
         _emit("Searching your memory", text)
-        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
-                                resolved_intent="query")
         resolver = EntityResolver(session, self._embedder, self._config.resolver)
         ans = answer_intent(session, qi, now, resolver=resolver)
+        if ans is None:
+            return None                      # a list name that matches nothing: route as usual
+        self._log_utterance(session, text=text, source=source, captured_at=captured_at,
+                                resolved_intent="query")
         refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
                           status=r.status, when=r.occurred_at, due=r.due_at)
                 for r in (session.get(m.Record, i) for i in ans.record_ids) if r is not None]
@@ -2185,6 +2618,20 @@ class Orchestrator:
             return self._explain_turn(self._session_factory(), text, history)
         return self._agent_outcome(loop, session, res)
 
+    @staticmethod
+    def _ask_the_model(session, text: str) -> bool:
+        """A question memory had nothing for, that is not about the user's own
+        life (no first person, no known person/place, nothing live)."""
+        from io_assistant.query.memory_route import find_known_entities
+        t = (text or "").strip()
+        if not _is_question_turn(t) or _WEB_LIVE.search(t) or _WEB_NEWS.search(t) or _WEB_FILEISH.search(t):
+            return False
+        if _SCHEDULE_Q.search(t):
+            return False
+        if _WEB_PERSONAL.search(t) and not _general_question(t, False):
+            return False
+        return not find_known_entities(session, t)
+
     def _explain_turn(self, session, text: str, history: str | None, *,
                       source=None, captured_at=None) -> HandleResult:
         _emit("Answering", text)
@@ -2298,6 +2745,20 @@ class Orchestrator:
         choice filled in, no model call), None when it is a new request."""
         if ask.expired():
             return None
+        if ask.handler == "fill":
+            # "Add a birthday" / "Whose birthday is it, and when?" / "Ilse, May 30"
+            from io_assistant.route.guards import _VERB_W
+            first = (re.findall(r"[a-z']+", text.lower()) or [""])[0]
+            tasky = re.search(r"\b(?:task|reminder|to-?do|todo)\b", ask.original, re.I)
+            # a task's answer is a verb phrase ("renew the gym membership")
+            if _is_question_turn(text) or (first in _VERB_W and not tasky) or len(text.split()) > 12:
+                return None
+            return self._handle_fresh(session, f"{ask.original}: {text.strip()}", source=source,
+                                      captured_at=captured_at or local_now(), now=captured_at or local_now(),
+                                      confirmed=False, history=history, split=False)
+        if ask.handler in ("name_undo", "name_fix", "name_pick", "name_merge"):
+            return self.cont_name(session, ask, text, history=history, source=source,
+                                  captured_at=captured_at)
         ans = match_answer(ask, text)
         if ans is None:
             return None

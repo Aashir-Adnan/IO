@@ -35,7 +35,8 @@ def _pick_device() -> tuple[str, str]:
 
 
 class StreamingWhisper:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, bias=None):
+        self._bias = bias        # callable -> initial prompt of the user's known names
         self._model_name = config.voice.whisper_stream_model
         self._config = config
         # leave two cores for the rest of the app (rules/resource-budget.md)
@@ -72,6 +73,7 @@ class StreamingWhisper:
             segments, _info = model.transcribe(
                 audio, language="en", beam_size=1,
                 condition_on_previous_text=False, vad_filter=True,   # VAD: no hallucinated words on silence
+                initial_prompt=(self._bias() if self._bias else "") or None,
             )
             return [(s.start or 0.0, s.end or 0.0, s.text) for s in segments]
 
