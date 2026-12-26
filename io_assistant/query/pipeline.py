@@ -166,14 +166,14 @@ class QueryPipeline:
                 return QueryAnswer(text=_EMPTY, shape="text", n_rows=0, total_rows=0,
                                    source_record_ids=[], list_records=[], count=None)
             text = trim_non_answer(text) or text
-        if len(data_rows) < total:
-            text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
-                     "the most relevant first.)")
         shown_ids = {r.record_id for r in _project(session, data_rows)}
         record_refs = _project(session, expanded)
         if count is None:      # the card counts the rows the answer used, not the prompt's
             shown_ids &= set(cited_ids(text, [(r.record_id, r.title) for r in record_refs
                                               if r.record_id in shown_ids]))
+        if len(data_rows) < total and (shown_ids or count is not None):
+            text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
+                     "the most relevant first.)")
         return QueryAnswer(
             text=text,
             shape=plan.answer_shape,

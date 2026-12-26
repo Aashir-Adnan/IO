@@ -124,3 +124,12 @@ _ROWS = [(1, "Sara Malik is my fiancee"), (2, "gym note number 3"),
 ])
 def test_cited_rows(answer, ids):
     assert cited_ids(answer, _ROWS) == ids
+
+
+@requires_db
+def test_a_reply_that_uses_no_memory_has_no_truncation_note(world, config):
+    o, be, _ = world
+    o._query._max_chars = 2000          # the prompt holds only part of the 121 rows
+    be.set_answer("Hello.")
+    res = o.handle("Say hello", captured_at=NOW)
+    assert "Showing" not in res.message and _sources(res) == 0
