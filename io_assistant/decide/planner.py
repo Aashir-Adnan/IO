@@ -27,10 +27,10 @@ __all__ = ["DecidePlanner"]
 
 
 class DecidePlanner:
-    def __init__(self, backend, config=None):
+    def __init__(self, backend, config=None, route_cache=None):
         self._backend = backend
         self._config = config
-        self._router = Router(backend)
+        self._router = Router(backend, route_cache)
         self._extractor = Extractor(backend)
         self._mode = self._resolve_mode(config)
 

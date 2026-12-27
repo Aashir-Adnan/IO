@@ -227,6 +227,7 @@ def test_recall_keeps_all_relevant_rows_and_drops_unrelated(db, config, fake_bac
 def test_safety_ceiling_bounds_prompt_and_says_so(db, config, fake_backend):
     _seed_movies(db)
     _plan(fake_backend)
+    fake_backend.set_answer("You watched several movies.")   # an answer that uses the rows
     pipe = QueryPipeline(fake_backend, _QEmb(), config.resolver,
                          query_cfg=QueryConfig(), num_ctx=1500)   # ~2.2k chars of rows
     ans = pipe.answer(db, "which movies did I watch?", NOW)

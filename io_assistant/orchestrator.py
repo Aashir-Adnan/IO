@@ -20,6 +20,7 @@ from io_assistant.models_domain import ExtractionResult, Intent, Plan, Step
 from io_assistant.orchestrator_cards import query_cards, store_cards
 from io_assistant.persist.writer import PersistError, PersistResult, persist_store
 from io_assistant.progress import emit as _emit
+from io_assistant.cache import Caches
 from io_assistant.query.pipeline import QueryPipeline
 from io_assistant.resolve.resolver import EntityResolver
 from io_assistant.resolve.dates import local_now, to_local
@@ -613,6 +614,8 @@ class HandleResult:
     ask: PendingQuestion | None = None
     # what a continued request just decided ("opened /x") -> the chat summary
     decision: str | None = None
+    # answered from the cache: no model was called (the UI may show it as instant)
+    cached: bool = False
 
 
 # the agent's tool steps, as chat progress (drives Nexus: reading = researching)
@@ -629,7 +632,7 @@ def _tilde(s: str) -> str:
 
 
 def _folder_not_one(res, verb: str, *, handler: str = "", original: str = "",
-                    args: dict | None = None):
+                    args: dict | None = None, where: list[str] | None = None):
     """Reply when a spoken folder name didn't resolve to exactly one folder.
     Several: list them to pick from, and keep the request open as a pending
     question — "the second one" then opens it. None: closest names first; a
@@ -644,12 +647,27 @@ def _folder_not_one(res, verb: str, *, handler: str = "", original: str = "",
                                candidates=cands, args=dict(args or {}))
                if handler else None)
         return text, ask
+    looked = (f"in {_listing(where)} (three levels down)" if where
+              else "in the places I can look (three levels down)")
+    more = ("If it's somewhere else, give me its path, or say "
+            "“remember <path>” to add a folder I can look in.")
     if res.suggestions:
-        names = ", ".join(f"{p.name} ({p.parent})" for p in res.suggestions)
-        return (f"I couldn't find a folder with that name. Closest: {names}. "
-                "If it's somewhere else, give me its path."), None
-    return ("I couldn't find a folder with that name in the places I can look "
-            "(three levels down). If it's somewhere else, give me its path."), None
+        names = ", ".join(f"{p.name} ({_tilde(p.parent)})" for p in res.suggestions)
+        text = f"I couldn't find a folder with that name {looked}. Closest: {names}. {more}"
+        cands = [Candidate(str(i), f"{p.name} ({p.parent})", {"path": str(p)})
+                 for i, p in enumerate(res.suggestions, 1)]
+        ask = (PendingQuestion(handler=handler, original=original, question=text,
+                               candidates=cands, args=dict(args or {}))
+               if handler else None)
+        return text, ask
+    return f"I couldn't find a folder with that name {looked}. {more}", None
+
+
+_OPEN_IT = re.compile(r"\b(?:open|pull|bring|show)\b", re.I)
+
+
+def _listing(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 @contextlib.contextmanager
@@ -676,9 +694,12 @@ class Orchestrator(NameFixMixin):
         self._session_factory = session_factory
         self._backend = backend if backend is not None else build_backend(config)
         self._embedder = Embedder(config)
-        self._planner = DecidePlanner(self._backend, config)
+        self.cache = Caches(config.cache)
+        if hasattr(self._embedder, "use_cache"):
+            self._embedder.use_cache(self.cache.embed if self.cache.embed.size else None)
+        self._planner = DecidePlanner(self._backend, config, self.cache.route)
         self._query = QueryPipeline(self._backend, self._embedder, config.resolver,
-                                    config.query, config.agent.num_ctx)
+                                    config.query, config.agent.num_ctx, cache=self.cache)
         from io_assistant.galaxy.themes import ThemeStore
         self._galaxy_themes = ThemeStore(config.ui.galaxy_themes)
 
@@ -724,7 +745,15 @@ class Orchestrator(NameFixMixin):
         breadcrumbs (see io_assistant.progress)."""
         from io_assistant.progress import progress_to
 
-        with progress_to(on_progress):
+        hit: list = []
+
+        def tap(stage, detail=""):          # "Answer from cache" -> result.cached
+            if stage == "Answer from cache":
+                hit.append(1)
+            if on_progress is not None:
+                on_progress(stage, detail)
+
+        with progress_to(tap):
             session = self._session_factory()
             try:
                 result = self._handle_in_session(
@@ -737,6 +766,7 @@ class Orchestrator(NameFixMixin):
                     history=history,
                     ask=ask,
                 )
+                result.cached = bool(hit) and result.intent == "query"
                 if self._config.ui.warmth and _warm_ok(result):
                     result.message = self._warmth.warm(text, result.message)
                 session.commit()
@@ -1756,13 +1786,19 @@ class Orchestrator(NameFixMixin):
         """"Open / pull up / show my work folder": the verb table is
         files/aliases.py OPEN_ALIASES; resolves with files/folders.py and
         opens it in the file explorer. No model call at all."""
+        from io_assistant.conversation.pending import _norm as _norm_answer, points_at_it
         from io_assistant.files.command import open_precheck
 
         cmd = open_precheck(text)
+        if cmd is None and self._config.files.enabled and points_at_it(_norm_answer(text)) \
+                and _OPEN_IT.search(text):
+            # "pull it up" with nothing named (no folder in play): ask, never recall
+            return HandleResult("file", None, "Which folder should I open? Tell me its name.",
+                                intent_kind="unknown")
         if cmd is None or not self._config.files.enabled:
             return None
         res = self._file_open(session, cmd)
-        if res.miss:                  # nothing found: the normal route may hand it to the agent
+        if res.miss and cmd.path:     # a path IO can't see: the agent may still reach it
             return None
         _emit("Opening", cmd.phrase or cmd.path or "")
         self._log_utterance(session, text=text, source=source, captured_at=captured_at,
@@ -2435,13 +2471,25 @@ class Orchestrator(NameFixMixin):
         from io_assistant.query.pipeline import QueryAnswer, RecordRef
         from io_assistant.query.profile import profile_answer
 
-        route = classify_memory_question(text, entities)
-        if route is None:
-            return None
+        from io_assistant.query.relation import relation_answer
+        if (rel := relation_answer(session, text)) is not None:    # "what's my fiancé's name?"
+            route = None
+        else:
+            route = classify_memory_question(text, entities)
+            if route is None:
+                return None
         _emit("Searching your memory", text)
         session.add(m.Utterance(text=text, source=source, captured_at=captured_at,
                                 resolved_intent="query"))
         session.flush()
+        if rel is not None:
+            refs = [RecordRef(record_id=r.id, kind=r.kind, domain=r.domain, title=r.title,
+                              status=r.status, when=r.occurred_at, due=r.due_at)
+                    for r in (session.get(m.Record, i) for i in rel.record_ids) if r is not None]
+            qa = QueryAnswer(text=rel.text, shape="text", n_rows=len(refs),
+                             source_record_ids=[r.record_id for r in refs])
+            return HandleResult("query", None, rel.text, cards=query_cards(session, qa),
+                                intent_kind="answer", shape="text")
         if route.kind == "personal":
             answer = self._query.answer(session, text, now, context=history)
             _emit("Answer ready", f"{answer.n_rows} record(s) used")
@@ -2804,6 +2852,8 @@ class Orchestrator(NameFixMixin):
         from io_assistant.files.command import FileCommand
 
         if ans.kind in ("no",):
+            if ask.quiet:              # nothing was asked: "no ..." is a new request
+                return None
             return HandleResult("file", None, "Okay — I won't open anything.",
                                 intent_kind="ack")
         cand = ask.candidates[ans.index or 0]
@@ -2839,7 +2889,7 @@ class Orchestrator(NameFixMixin):
             else:
                 msg, ask = _folder_not_one(
                     res, "open", handler="open_folder",
-                    original=cmd.original or cmd.phrase or "")
+                    original=cmd.original or cmd.phrase or "", where=self._looked_in())
                 return HandleResult("file", None, msg, intent_kind="unknown",
                                     miss=res.kind == "none", ask=ask)
         try:
@@ -2849,10 +2899,19 @@ class Orchestrator(NameFixMixin):
         except AccessDenied as e:
             return HandleResult("file", None, f"I can't open that: {e.reason}.",
                                 intent_kind="error")
+        # "pull it up" / "that's the one" next turn opens this folder again (no model)
+        here = PendingQuestion(handler="open_folder", original=cmd.original or str(target),
+                               question="", quiet=True,
+                               candidates=[Candidate("1", f"{target.name} ({target.parent})",
+                                                     {"path": str(target)})])
         return HandleResult(
             "file", None,
             f"Opening {target.name} ({target}) — {card.count} item(s).",
-            cards=[gallery_card(card)], intent_kind="gallery", shape="text")
+            cards=[gallery_card(card)], intent_kind="gallery", shape="text", ask=here)
+
+    def _looked_in(self) -> list[str]:
+        """Where a folder search walks: the allowed roots, then registered folders."""
+        return [_tilde(str(r)) for r in self._gate.roots]
 
     def _file_register(self, session, cmd) -> HandleResult:
         from io_assistant.files.command import resolve_register_target

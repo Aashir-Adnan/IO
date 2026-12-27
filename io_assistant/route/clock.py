@@ -36,6 +36,10 @@ _DIFF = re.compile(
     + r")(?:\s+(?:of|from|than)\s+(?P<d>" + _PLACE + r"))?\s*\??\s*$", re.I)
 
 
+_HERE = re.compile(_Q + r"(?:what(?:'s|\s+is)\s+the\s+time|what\s+time\s+is\s+it|(?:the\s+)?(?:current\s+|local\s+)?time)"
+                   r"(?:\s+(?:right\s+)?now|\s+here)?\s*\??\s*$", re.I)
+
+
 def _zone(name: str | None, here):
     if name is None:
         return here
@@ -83,6 +87,8 @@ def tz_answer(text: str, now: datetime) -> str | None:
     if not t or not re.search(r"time|\d|noon|midnight|midday|ahead|behind", t, re.I):
         return None
     here = now.tzinfo
+    if _HERE.match(t):                 # "what time is it?" - the user's own clock
+        return f"It's {_clock(now)}."
 
     m = _DIFF.match(t)
     if m:

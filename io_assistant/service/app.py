@@ -309,11 +309,17 @@ def create_app(
             cards=[c.model_dump(mode="json") for c in result.cards],
             pending_token=token,
             gate_kind=result.gate_kind if token else None,
-            ask_open=result.ask is not None,
+            ask_open=result.ask is not None and not result.ask.quiet,
             conversation_id=conv_id,
             conversation_title=store.title(conv_id),
             message_id=msg_id,
+            cached=result.cached,
         )
+
+    @app.get("/cache")
+    def cache_stats():
+        """Hit / miss counts of the response caches (diagnostics)."""
+        return orchestrator.cache.stats()
 
     @app.get("/")
     def root():

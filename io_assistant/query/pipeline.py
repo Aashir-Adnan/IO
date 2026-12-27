@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -7,6 +8,7 @@ from sqlalchemy import select
 
 import re
 
+from io_assistant import cache as _cache
 from io_assistant.config import QueryConfig, ResolverConfig
 from io_assistant.db import models as m
 from io_assistant.query.entities import resolve_query_entities
@@ -14,6 +16,7 @@ from io_assistant.query.planner import Planner
 from io_assistant.query.rank import rank
 from io_assistant.query.repair import bind_list, relaxations
 from io_assistant.query.recur import expand_recurrences
+from io_assistant.query.cited import cited_ids
 from io_assistant.query.respond import _EMPTY, Responder, fit_rows, trim_non_answer
 from io_assistant.query.retrieve import pop_count, retrieve_subquery
 from io_assistant.progress import emit as _emit
@@ -22,7 +25,7 @@ from io_assistant.resolve.resolver import EntityResolver
 __all__ = ["QueryAnswer", "QueryPipeline", "RecordRef"]
 
 _CHARS_PER_TOKEN = 3       # conservative, same as agent/loop.py
-_HOW_MANY = re.compile(r"\bhow many\b|\bnumber of\b|\bcount\b", re.I)
+_HOW_MANY = re.compile(r"\bhow many\b|\bnumber of\b|\bcount\b(?!\s+(?:to|from|down|backwards?)\b)", re.I)  # "count to three" is no tally
 
 
 @dataclass
@@ -45,6 +48,8 @@ class QueryAnswer:
     source_record_ids: list[int] = field(default_factory=list)
     list_records: list[RecordRef] = field(default_factory=list)
     count: int | None = None
+    cached: bool = False        # served from the answer cache (no model call)
+    time_stable: bool = True    # False: worded by the clock, never cached
 
 
 def _project(session, rows) -> list[RecordRef]:
@@ -75,12 +80,15 @@ def _project(session, rows) -> list[RecordRef]:
 
 class QueryPipeline:
     def __init__(self, backend, embedder, resolver_cfg: ResolverConfig,
-                 query_cfg: QueryConfig | None = None, num_ctx: int = 16384):
+                 query_cfg: QueryConfig | None = None, num_ctx: int = 16384, cache=None):
         self._qcfg = query_cfg or QueryConfig()
         self._max_chars = int(num_ctx * _CHARS_PER_TOKEN * self._qcfg.ctx_fraction)
         self._backend = backend
         self._embedder = embedder
         self._cfg = resolver_cfg
+        self._cache = cache            # cache.Caches or None
+        self._salt = _cache.digest(getattr(backend, "_model", ""), num_ctx,
+                                   self._qcfg.min_score, self._qcfg.ctx_fraction)
 
     def _retrieve(self, session, embedder, sq, ids, now):
         rows = retrieve_subquery(session, embedder, sq, ids, now, self._qcfg.min_score)
@@ -92,6 +100,27 @@ class QueryPipeline:
         return rows
 
     def answer(
+        self, session, question: str, now: datetime, *, context: str | None = None
+    ) -> QueryAnswer:
+        """Read-only memory answer, served from the answer cache when the
+        question, the conversation, the date and ALL memory data are unchanged
+        (cache.py has the invalidation rules)."""
+        c = self._cache.answer if self._cache is not None else None
+        key = None
+        if c is not None and c.size:
+            key = _cache.answer_key(question, context, now, _cache.fingerprint(session), self._salt)
+            hit = c.get(key) if key is not None else None
+            if hit is not None:
+                _emit("Answer from cache", "instant")
+                out = copy.deepcopy(hit)
+                out.cached = True
+                return out
+        out = self._answer(session, question, now, context=context)
+        if key is not None and out.time_stable:
+            c.put(key, copy.deepcopy(out))
+        return out
+
+    def _answer(
         self, session, question: str, now: datetime, *, context: str | None = None
     ) -> QueryAnswer:
         from io_assistant.collections.registry import routing_preamble
@@ -107,6 +136,7 @@ class QueryPipeline:
         starts: list[datetime] = []
         ends: list[datetime] = []
         count: int | None = None
+        counted = False                 # a SQL count moves with the clock (roll-forward): not cached
         for sq in plan.subqueries:
             resolver = EntityResolver(session, embedder, self._cfg)
             _emit("Resolving people & places", ", ".join(sq.entities) or "—")
@@ -127,6 +157,7 @@ class QueryPipeline:
             c, rows = pop_count(rows)
             if c is not None:
                 count = c
+                counted = True
             groups.append(rows)
             if sq.time_window is not None:
                 if sq.time_window.start is not None:
@@ -141,6 +172,7 @@ class QueryPipeline:
         expanded = expand_recurrences(ranked, lo, hi, now=now)
         expanded.sort(key=lambda r: r.score, reverse=True)
         total = len(expanded)
+        stable = _cache.time_stable(expanded, now) and not counted
         if count is None and _HOW_MANY.search(question):
             count = total   # counted from the full filtered set, never the prompt's
         data_rows = fit_rows(expanded, now, self._max_chars)
@@ -163,13 +195,17 @@ class QueryPipeline:
             if data_rows and not trim_non_answer(text):
                 # the rows didn't answer it: say so, and no memory was used
                 return QueryAnswer(text=_EMPTY, shape="text", n_rows=0, total_rows=0,
-                                   source_record_ids=[], list_records=[], count=None)
+                                   source_record_ids=[], list_records=[], count=None,
+                                   time_stable=stable)
             text = trim_non_answer(text) or text
-        if len(data_rows) < total:
-            text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
-                     "the most relevant first.)")
         shown_ids = {r.record_id for r in _project(session, data_rows)}
         record_refs = _project(session, expanded)
+        if count is None:      # the card counts the rows the answer used, not the prompt's
+            shown_ids &= set(cited_ids(text, [(r.record_id, r.title) for r in record_refs
+                                              if r.record_id in shown_ids]))
+        if len(data_rows) < total and (shown_ids or count is not None):
+            text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
+                     "the most relevant first.)")
         return QueryAnswer(
             text=text,
             shape=plan.answer_shape,
@@ -178,4 +214,5 @@ class QueryPipeline:
             source_record_ids=[r.record_id for r in record_refs if r.record_id in shown_ids],
             list_records=record_refs,
             count=count,
+            time_stable=stable,
         )

@@ -59,7 +59,8 @@ def test_the_pasted_example_open_work_folder_the_second_one(world):
         assert b["kind"] == "gallery" and "Opening Work" in b["text"], b
         # no model call to understand the answer or re-plan the request
         assert len(be.calls) == calls_before
-        assert app.state.context.pending(cid) is None
+        left = app.state.context.pending(cid)      # only the opened folder, for "pull it up"
+        assert left is None or left.quiet
     # the choice is in the chat's summary state
     summ, *_ = app.state.context.state(cid)
     assert any("Work" in d for d in summ.decided)
