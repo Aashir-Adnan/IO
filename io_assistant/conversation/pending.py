@@ -29,7 +29,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-__all__ = ["Candidate", "PendingQuestion", "Answer", "match_answer",
+__all__ = ["Candidate", "PendingQuestion", "Answer", "match_answer", "points_at_it",
            "numbered_lines", "TTL_S", "MAX_TURNS"]
 
 TTL_S = 600          # ten minutes
@@ -54,6 +54,7 @@ class PendingQuestion:
     asked_at: float = field(default_factory=time.time)
     ttl_s: int = TTL_S
     turns: int = 0                   # unanswered re-asks so far
+    quiet: bool = False              # context only (IO just opened it): no question was asked
 
     def expired(self, now: float | None = None) -> bool:
         return (now or time.time()) - self.asked_at > self.ttl_s or self.turns > MAX_TURNS
@@ -105,6 +106,19 @@ _STOP = {"the", "one", "in", "on", "under", "inside", "within", "folder", "direc
          "who", "guy", "person", "bloke", "lady", "works", "lives"}
 
 
+# "that's the one, pull it up" / "open it" / "bring that up": points at the one
+# candidate with nothing else said
+_POINT_WORDS = {"that", "thats", "that's", "this", "the", "one", "it", "its", "it's", "is",
+                "open", "pull", "bring", "show", "up", "to", "me", "please", "now", "go",
+                "ahead", "and", "yes", "yep", "yeah", "sure", "ok", "okay", "there"}
+_POINT_CORE = {"one", "it", "that", "this", "open", "pull", "bring", "show"}
+
+
+def points_at_it(t: str) -> bool:
+    ws = re.findall(r"[a-z']+", t)
+    return bool(ws) and set(ws) <= _POINT_WORDS and bool(set(ws) & _POINT_CORE)
+
+
 def _norm(text: str) -> str:
     t = (text or "").strip().lower().replace("’", "'")
     t = re.sub(r"[?!]+$", "", t).strip()
@@ -144,6 +158,8 @@ def match_answer(pq: PendingQuestion, text: str) -> Answer | None:
         i = _ORD[m.group(1)]
         return Answer("choice", i - 1) if i <= n else None
     if n == 1 and _THAT.match(t):
+        return Answer("choice", 0)
+    if n == 1 and points_at_it(t):
         return Answer("choice", 0)
     # a name / path fragment: every content word must be found in exactly one
     words = [w for w in _tokens(t) if w not in _STOP and len(w) > 1]

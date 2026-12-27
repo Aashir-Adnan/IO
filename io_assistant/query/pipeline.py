@@ -14,6 +14,7 @@ from io_assistant.query.planner import Planner
 from io_assistant.query.rank import rank
 from io_assistant.query.repair import bind_list, relaxations
 from io_assistant.query.recur import expand_recurrences
+from io_assistant.query.cited import cited_ids
 from io_assistant.query.respond import _EMPTY, Responder, fit_rows, trim_non_answer
 from io_assistant.query.retrieve import pop_count, retrieve_subquery
 from io_assistant.progress import emit as _emit
@@ -22,7 +23,7 @@ from io_assistant.resolve.resolver import EntityResolver
 __all__ = ["QueryAnswer", "QueryPipeline", "RecordRef"]
 
 _CHARS_PER_TOKEN = 3       # conservative, same as agent/loop.py
-_HOW_MANY = re.compile(r"\bhow many\b|\bnumber of\b|\bcount\b", re.I)
+_HOW_MANY = re.compile(r"\bhow many\b|\bnumber of\b|\bcount\b(?!\s+(?:to|from|down|backwards?)\b)", re.I)  # "count to three" is no tally
 
 
 @dataclass
@@ -165,11 +166,14 @@ class QueryPipeline:
                 return QueryAnswer(text=_EMPTY, shape="text", n_rows=0, total_rows=0,
                                    source_record_ids=[], list_records=[], count=None)
             text = trim_non_answer(text) or text
-        if len(data_rows) < total:
-            text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
-                     "the most relevant first.)")
         shown_ids = {r.record_id for r in _project(session, data_rows)}
         record_refs = _project(session, expanded)
+        if count is None:      # the card counts the rows the answer used, not the prompt's
+            shown_ids &= set(cited_ids(text, [(r.record_id, r.title) for r in record_refs
+                                              if r.record_id in shown_ids]))
+        if len(data_rows) < total and (shown_ids or count is not None):
+            text += (f"\n\n(Showing {len(data_rows)} of {total} matches, "
+                     "the most relevant first.)")
         return QueryAnswer(
             text=text,
             shape=plan.answer_shape,

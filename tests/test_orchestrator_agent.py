@@ -112,12 +112,15 @@ def test_agent_steps_are_reported_as_progress(db, config, fake_backend, docs, mo
 
 
 @requires_db
-def test_folder_the_index_cant_find_falls_through_to_the_agent(
+def test_folder_the_index_cant_find_says_where_it_looked(
         db, config, fake_backend, docs, monkeypatch):
+    # 2026-12-25: a missed open used to go to the agent, which described folders in
+    # text ("only searched Documents"). Now: where IO looked, and how to add a folder.
     config.files.enabled = True
     o = _orch(db, config, fake_backend, monkeypatch)
     fake_backend.set_intent("file")
     fake_backend.set_agent_turns([AgentTurn("Your Zebra folder isn't anywhere I can reach.", [])])
     res = o.handle("open the folder called Zebra", captured_at=NOW)
-    assert res.intent == "agent"
-    assert "agent_step" in fake_backend.calls
+    assert res.intent == "file" and "couldn't find" in res.message
+    assert "remember <path>" in res.message
+    assert "agent_step" not in fake_backend.calls
