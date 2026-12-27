@@ -189,6 +189,7 @@ def _task_text(text: str, span: str) -> str:
     t = _NEED.sub("", t)
     t = re.sub(r"^(?:to\s+)", "", t).strip(" ,.;:!?")
     t = re.sub(r"\s+(?:and\s+)?(?:remind\s+me|please)$", "", t, flags=re.I).strip(" ,.;:!?")
+    t = re.sub(r"\s+(?:and|then|also)$", "", t, flags=re.I).strip(" ,.;:!?")
     return t
 
 
@@ -202,6 +203,17 @@ def _person_row(session, name: str):
 def _known(session, text):
     from io_assistant.query.memory_route import find_known_entities
     return find_known_entities(session, text)
+
+
+def _plain_task(r) -> bool:
+    return (r.kind in ("task", "groceries") and not (r.due_phrase or r.when_phrase or r.recurrence_phrase
+                                                       or r.people or r.places or r.collection))
+
+
+def _primary(records, what: str):
+    """The record that is the thing to do: best word overlap with ``what``, else the first."""
+    want = set(what.lower().split())
+    return max(records, key=lambda r: len(want & set(r.title.lower().split())), default=None)
 
 
 def shape_trigger(session, extraction, text: str):
@@ -220,7 +232,9 @@ def shape_trigger(session, extraction, text: str):
     if extraction is None:
         extraction = ExtractionResult()
     what = _task_text(text, trig.span)
-    rec = extraction.records[0] if extraction.records else None
+    rec = _primary(extraction.records, what)
+    if rec is not None:     # the model splits one sentence in two ("get toothpaste" / "pick up groceries")
+        extraction.records[:] = [r for r in extraction.records if r is rec or not _plain_task(r)]
     if rec is None:
         if not what:
             return extraction
@@ -231,14 +245,8 @@ def shape_trigger(session, extraction, text: str):
                      or re.search(r"\bnext\b|\bwhen\b|\bbefore\b", rec.title, re.I)):
             rec.title = what
         rec.title = _strip_span(rec.title, trig.span) or rec.title
-    # dates the model read out of the trigger words ("next grocery run") are not dates
-    low = trig.span.lower()
-    for f in ("due_phrase", "when_phrase"):
-        p = (getattr(rec, f) or "").lower()
-        if p and (p in low or low in p or "next" in p and "next" in low):
-            setattr(rec, f, None)
-    rec.recurrence_phrase = None if rec.recurrence_phrase and rec.recurrence_phrase.lower() in low \
-        else rec.recurrence_phrase
+    # a waiting task has no date: whatever the model read or invented ("next grocery run", "today") goes
+    rec.due_phrase = rec.when_phrase = rec.recurrence_phrase = None
     ctx = trig.context()
     rec.attributes = {**(rec.attributes or {}), "trigger": trig.span, "context": ctx}
     if rec.status is None or rec.collection is None:

@@ -371,3 +371,36 @@ def test_teaching_does_not_catch_ordinary_statements(config, fake_backend, db):
     for t in ("Dan is a doctor", "I shop at lunch", "my sister is where I get inspiration"):
         o.handle(t, captured_at=NOW)
     assert db.execute(select(m.Record).where(m.Record.kind == "context_alias")).first() is None
+
+
+# ---- the live exchange: the model split one sentence into two records, one dated "today"
+LIVE = [
+    "Remind me to get toothpaste and next time I go to Kroger's",
+    "Remind me to get toothpaste next time I go to Kroger",
+    "remind me to get toothpaste and next time I'm at Kroger's",
+    "remind me to get toothpaste when I go to Costco",
+]
+
+
+@requires_db
+@pytest.mark.parametrize("text", LIVE)
+def test_extra_model_records_fold_into_one_undated_task(config, fake_backend, db, text):
+    fake_backend.set_intent("query")
+    fake_backend.extract = lambda u, now, context=None: ExtractionResult(records=[
+        ExtractedRecord(kind="task", title="get toothpaste", due_phrase="today", status="open", confidence=0.9),
+        ExtractedRecord(kind="task", title="pick up groceries", status="open", confidence=0.8)])
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    o._embedder = StubEmbedder()
+    o.handle(text, captured_at=NOW)
+    (rec,) = _open(db)
+    assert rec.due_at is None and rec.occurred_at is None
+    assert "toothpaste" in rec.title.lower() and "groceries" not in rec.title.lower()
+    assert rec.attributes["trigger"] and rec.attributes["context"]
+
+
+@requires_db
+def test_stored_trigger_answers_the_earlier_question(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    o.handle("Remind me to get toothpaste and next time I go to Kroger's", captured_at=NOW)
+    res = o.handle("What do I need to get from the grocery store next time?", captured_at=WEEK)
+    assert "toothpaste" in res.message, res.message
