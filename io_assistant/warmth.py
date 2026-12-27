@@ -72,6 +72,8 @@ class Warmth:
         return next((c for c, p in _CATS if p.search(text)), "fallback")
 
     def warm(self, text: str, message: str) -> str:
+        if "I'll remind you" in message:     # the waiting-reminder sentence is already the warm line
+            return message
         if message.rstrip().endswith("?") or _BAD_REPLY.search(message) or _EMERGENCY.search(text):
             return message
         n, self.n = self.n, self.n + 1

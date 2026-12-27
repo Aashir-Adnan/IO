@@ -279,20 +279,31 @@ def shape_trigger(session, extraction, text: str):
     return extraction
 
 
+_YOU = [(r"\bI'm\b|\bim\b", "you're"), (r"\bI've\b", "you've"), (r"\bI'll\b", "you'll"), (r"\bI'd\b", "you'd"),
+        (r"\bI\b", "you"), (r"\b(?:my|our)\b", "your"), (r"\bme\b", "you"), (r"\bmyself\b", "yourself")]
+_OPENERS = ["Okay, I'll remind you to {t} {w}.", "Got it, I'll remind you to {t} {w}.",
+            "Sure, I'll remind you to {t} {w}."]
+
+
+def _second_person(span: str) -> str:
+    for pat, rep in _YOU:
+        span = re.sub(pat, rep, span, flags=re.I)
+    return span
+
+
 def waiting_clause(rec) -> str | None:
-    """The ack sentence for a stored waiting task, or None when it isn't one."""
-    ctx = (rec.attributes or {}).get("context")
+    """One natural sentence for a stored waiting task (no model, never a date), or None."""
+    attrs = rec.attributes or {}
+    ctx = attrs.get("context")
     if not ctx or rec.due_at is not None:
         return None
     title = rec.title.strip().rstrip(".")
-    lst = re.sub(r"\s+", " ", ctx.get("list") or ctx["label"]).strip()
-    where = {"list": f"on your {lst}" + ("" if lst.lower().endswith("list") else " list"), "person": f"for {ctx['label']}"}.get(
-        ctx["type"], f"for the {ctx['label'].lower()}")
-    when = {"list": f"when you ask about {ctx['label'].lower()}",
-            "person": f"when you mention seeing {ctx['label']}"}.get(
-        ctx["type"], f"when you're heading to the {ctx['label'].lower()}")
-    return (f"I'll keep “{title}” {where} with no date and show it {when}. "
-            f"To give it a date, say “move {title.split()[-1] if title else 'it'} to Friday”.")
+    if ctx.get("type") == "list" and not _ACTION.match(title):
+        title = f"get {title}"        # the list item "toothpaste" reads "get toothpaste"
+    when = _second_person(attrs.get("trigger") or ctx.get("at") or "").strip(" ,.")
+    if not when:
+        return None
+    return _OPENERS[(rec.id or 0) % len(_OPENERS)].format(t=title, w=when)
 
 
 # -------------------------------------------------------------- retrieving

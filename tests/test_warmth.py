@@ -211,3 +211,9 @@ def test_e2e_off_switch(db, config, fake_backend, monkeypatch):
 def test_e2e_smalltalk_untouched(db, config, fake_backend, monkeypatch):
     o = _warm_orch(db, config, fake_backend, monkeypatch, ExtractionResult())
     assert o.handle("hi", captured_at=NOW).message == "Hi. What do you need?"
+
+
+def test_waiting_reminder_sentence_gets_no_closer():
+    w = Warmth(start=0)
+    msg = "Okay, I'll remind you to get toothpaste next time you're at Kroger's."
+    assert w.warm("remind me to get toothpaste next time I'm at Kroger's", msg) == msg
