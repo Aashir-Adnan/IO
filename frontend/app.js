@@ -165,6 +165,8 @@ function handleTurn(frame, turn) {
   for (const c of frame.cards || []) {
     if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
   }
+  // "always" speaks typed replies too; a spoken command's reply is spoken by the wake path
+  if (store.get().autoSpeak === "always" && !ctx._voiceTurn && frame.kind !== "error") speakStream(frame.text);
   if (ctx.wake) ctx.wake.onReply(frame);     // a spoken command's reply is spoken back
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
@@ -338,6 +340,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       sttProvider: stt.provider || "whisper",
       silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 1.2,
       autoSend: stt.auto_send !== false,
+      autoSpeak: stt.auto_speak || "voice",       // [ui] auto_speak from the config
       voiceOk: store.get().voiceOk || !!stt.streaming,
     });
   } catch { /* keep defaults */ }

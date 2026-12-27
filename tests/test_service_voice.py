@@ -142,7 +142,7 @@ def test_stt_mode_defaults_to_whisper(config, fake_backend, db):
         voice=FakeVoice())
     with TestClient(app) as c:
         m = c.get("/voice/stt").json()
-    assert m == {"provider": "whisper", "streaming": False, "silence_stop_s": 1.2, "auto_send": True, "denoise": True}
+    assert m == {"provider": "whisper", "streaming": False, "silence_stop_s": 1.2, "auto_send": True, "denoise": True, "auto_speak": "voice"}
 
 
 @requires_db
@@ -155,7 +155,7 @@ def test_stt_mode_soniox_when_configured(config, fake_backend, db, monkeypatch):
         voice=FakeVoice())
     with TestClient(app) as c:
         m = c.get("/voice/stt").json()
-        assert m == {"provider": "soniox", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True}
+        assert m == {"provider": "soniox", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True, "auto_speak": "voice"}
 
         # token mint proxies the real key -> a temporary one, key never returned raw
         import io_assistant.transcribe.soniox as sx
@@ -182,7 +182,7 @@ def test_stt_mode_whisper_stream(config, fake_backend, db):
         engine=db.get_bind(), conversations=ConversationStore(lambda: db),
         voice=FakeVoice())
     with TestClient(app) as c:
-        assert c.get("/voice/stt").json() == {"provider": "whisper-stream", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True}
+        assert c.get("/voice/stt").json() == {"provider": "whisper-stream", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True, "auto_speak": "voice"}
 
 
 @requires_db
@@ -226,3 +226,15 @@ def test_voice_health(config, fake_backend, db):
     with TestClient(app) as c:
         h = c.get("/voice/health").json()
     assert h["whisper"] is True and "voice" in h
+
+
+@requires_db
+def test_stt_mode_tells_the_page_the_configured_auto_speak(config, fake_backend, db):
+    """The page used to hard-code "voice"; [ui] auto_speak = "always" never reached it."""
+    config.ui.auto_speak = "always"
+    app = create_app(config, orchestrator=Orchestrator(
+        config, session_factory=lambda: db, backend=fake_backend),
+        engine=db.get_bind(), conversations=ConversationStore(lambda: db),
+        voice=FakeVoice())
+    with TestClient(app) as c:
+        assert c.get("/voice/stt").json()["auto_speak"] == "always"

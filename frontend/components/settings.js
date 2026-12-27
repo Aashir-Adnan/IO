@@ -236,7 +236,8 @@ export function Settings(el, scrim, ctx) {
       <div class="settings-drive"></div>`,
     voice: (s) => `
       <label class="settings-row"><span>Speak replies aloud</span>
-        <input type="checkbox" id="set-speak" ${s.autoSpeak !== "never" ? "checked" : ""} /></label>
+        <select id="set-speak">${[["voice", "After voice input"], ["always", "Always (typed too)"], ["never", "Never"]]
+          .map(([v, t]) => `<option value="${v}"${s.autoSpeak === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       ${s.voiceOk ? "" : `<p class="settings-note">${esc(s.voiceReason || "Speech input isn't ready.")}</p>`}
       <div class="settings-voice-test"></div>
       <div class="settings-voice-studio"></div>
@@ -250,7 +251,7 @@ export function Settings(el, scrim, ctx) {
   const lazy = {
     voice: (b) => {
       b.querySelector("#set-speak").onchange = (e) => {
-        ctx.store.set({ autoSpeak: e.target.checked ? "always" : "never" });
+        ctx.store.set({ autoSpeak: e.target.value });
       };
       mountVoiceStudio(b.querySelector(".settings-voice-studio"), ctx);
       mountVoiceTest(b.querySelector(".settings-voice-test"), ctx);
