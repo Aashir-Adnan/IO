@@ -6,7 +6,7 @@ categories:
   trigger_recall: the context comes up later and the waiting items are shown
   trigger_not: look-alikes that must NOT become a waiting task
 cases:
-- {id: T-01, cat: trigger_store, say: "Can you remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["remind you", "[Gg]roceries"], reply_forbid: ["Before I store", "couldn.t ground", "Reply 'yes'"]}}
+- {id: T-01, cat: trigger_store, say: "Can you remind me to get toothpaste on my next grocery run", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["remind you", "grocery run"], reply_forbid: ["Before I store", "couldn.t ground", "Reply 'yes'"]}}
 - {id: T-02, cat: trigger_store, say: "remind me to buy eggs next time I go grocery shopping", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["remind you"]}}
 - {id: T-03, cat: trigger_store, say: "next time I go to the supermarket get oat milk", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["remind you"]}}
 - {id: T-04, cat: trigger_store, say: "remind me to get toothpaste next time i go for groceries", expect: {route: [store], new: {records: 1}, due_none: true, reply_must: ["remind you"]}}
