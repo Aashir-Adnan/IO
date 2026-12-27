@@ -281,8 +281,7 @@ def shape_trigger(session, extraction, text: str):
 
 _YOU = [(r"\bI'm\b|\bim\b", "you're"), (r"\bI've\b", "you've"), (r"\bI'll\b", "you'll"), (r"\bI'd\b", "you'd"),
         (r"\bI\b", "you"), (r"\b(?:my|our)\b", "your"), (r"\bme\b", "you"), (r"\bmyself\b", "yourself")]
-_OPENERS = ["Okay, I'll remind you to {t} {w}.", "Got it, I'll remind you to {t} {w}.",
-            "Sure, I'll remind you to {t} {w}."]
+OPENERS = ["Okay", "Got it", "Sure"]
 
 
 def _second_person(span: str) -> str:
@@ -291,8 +290,9 @@ def _second_person(span: str) -> str:
     return span
 
 
-def waiting_clause(rec) -> str | None:
-    """One natural sentence for a stored waiting task (no model, never a date), or None."""
+def waiting_body(rec) -> str | None:
+    """A stored waiting task as a clause ("I'll remind you to … next time you're at …"):
+    no model, never a date; None when it isn't a waiting task."""
     attrs = rec.attributes or {}
     ctx = attrs.get("context")
     if not ctx or rec.due_at is not None:
@@ -301,9 +301,12 @@ def waiting_clause(rec) -> str | None:
     if ctx.get("type") == "list" and not _ACTION.match(title):
         title = f"get {title}"        # the list item "toothpaste" reads "get toothpaste"
     when = _second_person(attrs.get("trigger") or ctx.get("at") or "").strip(" ,.")
-    if not when:
-        return None
-    return _OPENERS[(rec.id or 0) % len(_OPENERS)].format(t=title, w=when)
+    return f"I'll remind you to {title} {when}" if when else None
+
+
+def waiting_clause(rec) -> str | None:
+    body = waiting_body(rec)
+    return None if body is None else f"{OPENERS[(rec.id or 0) % len(OPENERS)]}, {body}."
 
 
 # -------------------------------------------------------------- retrieving

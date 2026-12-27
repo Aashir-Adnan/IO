@@ -39,7 +39,8 @@ _CATS: list[tuple[str, re.Pattern]] = [
     ("meal", _R(r"\b(dinner|lunch|breakfast|brunch|party|coffee with|drinks|movie|picnic|bbq|barbecue|wedding)\b")),
     ("reminder", _R(r"\b(remind\w*|reminder|task|to-?do|don'?t forget|need to|have to)\b")),
 ]
-_SHOP = _R(r"^added .* to your .*list|\b(shopping|grocery) list\b")
+_SHOP = _R(r"^added .* to your .*list|\b(?:to|on) your (?!to-do).*\blist\b|\b(shopping|grocery) list\b")
+_OPENERS = ("Okay, ", "Got it, ", "Sure, ", "Sounds good, ")
 _DONE_MSG = ("Marked done",)
 
 
@@ -72,7 +73,7 @@ class Warmth:
         return next((c for c, p in _CATS if p.search(text)), "fallback")
 
     def warm(self, text: str, message: str) -> str:
-        if "I'll remind you" in message:     # the waiting-reminder sentence is already the warm line
+        if "remind you" in message:          # "Okay, I'll remind you to …" is already the warm line
             return message
         if message.rstrip().endswith("?") or _BAD_REPLY.search(message) or _EMERGENCY.search(text):
             return message
@@ -80,7 +81,10 @@ class Warmth:
         if n % 4 == 3:                       # 3 in 4 get a closer
             return message
         sensitive = _SENSITIVE.search(text)
-        pool = GENTLE if sensitive else CLOSERS[self.category(text, message)]
+        cat = self.category(text, message)
+        if cat == "fallback" and message.startswith(_OPENERS) and not sensitive:
+            return message                   # "Got it, …" + "Got it." would say it twice
+        pool = GENTLE if sensitive else CLOSERS[cat]
         line = pool[n % len(pool)]
         if line == self._last:
             line = pool[(n + 1) % len(pool)]

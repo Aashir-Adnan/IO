@@ -32,7 +32,8 @@ def test_store_ack_is_templated_and_builds_cards(db, config, fake_backend, monke
                    history="you: hi\nio: hello", captured_at=NOW)
 
     # deterministic-first: the ack is a template, the model isn't called
-    assert res.message == "Noted: dinner with Nafay at Arcadian, today."
+    import re
+    assert re.fullmatch(r"(?:Okay|Got it|Sure), (?:I've got )?dinner with Nafay at Arcadian (?:is down for today|is today|down for today)\.", res.message), res.message
     assert res.intent_kind == "ack"
     assert "acknowledge" not in fake_backend.calls
     assert [c.type for c in res.cards] == ["record"]

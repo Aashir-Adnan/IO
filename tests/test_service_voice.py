@@ -1,5 +1,6 @@
 import pytest
 import base64
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -90,7 +91,7 @@ def test_voice_turn_transcribes_answers_and_speaks(config, fake_backend, db, mon
     body = r.json()
     assert r.status_code == 200
     assert body["transcript"] == "buy milk"
-    assert body["kind"] == "ack" and body["text"] == "Noted: buy milk."
+    assert body["kind"] == "ack" and re.fullmatch(r"(?:Okay|Got it|Sure), buy milk\.", body["text"])
     assert base64.b64decode(body["audio_b64"])[:4] == b"RIFF"
     assert db.query(m.Message).filter_by(source="voice").count() == 2
 
@@ -114,7 +115,7 @@ def test_voice_turn_stream_mode_defers_speech_and_never_errors(config, fake_back
     with TestClient(app) as c:
         r = c.post("/voice", files={"audio": ("a.wav", WAV.read_bytes(), "audio/wav")}, data={"speak": "stream"})
     body = r.json()
-    assert r.status_code == 200 and body["text"] == "Noted: buy milk."
+    assert r.status_code == 200 and re.fullmatch(r"(?:Okay|Got it|Sure), buy milk\.", body["text"])
     assert body["audio_b64"] is None and body["stream_audio"] is ready
 
 

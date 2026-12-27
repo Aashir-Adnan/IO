@@ -1,5 +1,6 @@
 """Warm closers: deterministic, rule-gated (io_assistant/warmth.py)."""
 import datetime as dt
+import re
 import pytest
 
 from io_assistant.warmth import Warmth, CLOSERS, GENTLE, eligible
@@ -154,8 +155,7 @@ def test_e2e_reminder(db, config, fake_backend, monkeypatch):
         ExtractedRecord(kind="task", title="pay rent", due_phrase="tomorrow",
                         status="open", confidence=0.9)]))
     msg = o.handle("Remind me to pay rent tomorrow", captured_at=NOW).message
-    assert msg.startswith("Got it: pay rent, due tomorrow. ")
-    assert any(msg.endswith(c[:-1] + ", Aashir" + c[-1]) for c in CLOSERS["reminder"])
+    assert re.match(r"(?:Okay|Got it|Sure), I'll remind you to pay rent tomorrow\.$", msg)  # no closer after it
 
 
 @requires_db
@@ -165,7 +165,7 @@ def test_e2e_list_add(db, config, fake_backend, monkeypatch):
                         collection=ExtractedCollection(name="shopping list", checkable=True),
                         confidence=0.9)]))
     msg = o.handle("Add milk to my shopping list", captured_at=NOW).message
-    assert msg.startswith("Added milk to your shopping list. ")
+    assert re.match(r"(?:Added milk to your shopping list|(?:Okay|Got it|Sure), (?:I've added milk to your shopping list|milk is on your shopping list now|I've put milk on your shopping list))\. ", msg)
     assert "happy shopping" in msg
 
 
@@ -203,8 +203,8 @@ def test_e2e_off_switch(db, config, fake_backend, monkeypatch):
     o = _orch(db, config, fake_backend, monkeypatch, ExtractionResult(records=[
         ExtractedRecord(kind="task", title="call the dentist", due_phrase="tomorrow",
                         status="open", confidence=0.9)]))
-    assert o.handle("Remind me to call the dentist tomorrow", captured_at=NOW).message == \
-        "Got it: call the dentist, due tomorrow."
+    assert re.fullmatch(r"(?:Okay|Got it|Sure), I'll remind you to call the dentist tomorrow\.",
+                        o.handle("Remind me to call the dentist tomorrow", captured_at=NOW).message)
 
 
 @requires_db

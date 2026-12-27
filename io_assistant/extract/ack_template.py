@@ -2,13 +2,17 @@
 
 Deterministic first (rules/llm-boundaries.md): every fact in the reply is
 already known in Python, so no model call. One clause per saved record (or
-occasion saved without a record):
+occasion saved without a record), in the second person, with a few wordings
+rotated by record id so replies don't all read alike. Never a fact the record
+lacks (no date unless it has one):
 
-- open task with a due date   -> "Got it: call the dentist, due tomorrow."
+- open task with a due date   -> "Okay, I'll remind you to call the dentist tomorrow."
+- open task, no date          -> "Got it, call the dentist is on your to-do list."
 - item on a learned list       -> "Added milk to your shopping list."
-- event / anything dated       -> "Noted: lunch with Ali at Monal, today."
-- occasion on its own          -> "Noted: Ali's birthday, Sun 20 Dec."
-- anything else                -> "Noted: <title>."
+- event / anything dated       -> "Sounds good, lunch with Ali at Monal is down for today."
+- occasion on its own          -> "Got it, Ali's birthday is on Sun 20 Dec."
+- anything else                -> "Got it, <title>."
+Several records read as one sentence: "Okay, <a>, and <b>."
 """
 from __future__ import annotations
 
@@ -46,23 +50,48 @@ def _names(session, link, link_eid, ent_id, ent_name, rid) -> list[str]:
     ).all()]
 
 
-def _record_clause(session, rec, now: datetime) -> str:
-    today = now.date()
-    title = rec.title.strip().rstrip(".")
-    from io_assistant.route.context import waiting_clause
-    if (waiting := waiting_clause(rec)) is not None:
+_OPEN = ["Okay", "Got it", "Sure"]
+_VERBS = frozenset(
+    "call text email message phone ring buy get pick grab order pay book send ask tell bring take drop return "
+    "finish submit renew clean fix check cancel schedule plan prepare pack water feed walk review read print "
+    "charge update make write file sign cook wash book remember follow talk speak visit see meet go do "
+    "register apply organise organize sort reply respond confirm collect post mail fill change set".split())
+
+
+def _on(day: str) -> str:
+    return day if day in ("today", "tomorrow", "yesterday") else f"on {day}"
+
+
+def _when_clause(subject: str, ts: datetime, now: datetime, k: int) -> str:
+    day = day_label(_local_date(ts, now), now.date())
+    if _local_date(ts, now) < now.date():
+        return f"{subject} was {_on(day)}"
+    return (f"{subject} is down for {day}", f"{subject} is {_on(day)}", f"I've got {subject} down for {day}")[k % 3]
+
+
+def _record_body(session, rec, now: datetime, k: int) -> str:
+    """One record as a clause with no capital, opener or full stop (joined by ack_text)."""
+    from io_assistant.route.context import waiting_body
+    if (waiting := waiting_body(rec)) is not None:
         return waiting
+    title = rec.title.strip().rstrip(".")
     if rec.status == "open" and rec.due_at is not None:
-        return f"Got it: {title}, due {day_label(_local_date(rec.due_at, now), today)}."
+        if _local_date(rec.due_at, now) < now.date():
+            return f"{title} is down as due {_on(day_label(_local_date(rec.due_at, now), now.date()))}"
+        if title.split(" ")[0].lower() in _VERBS:
+            return f"I'll remind you to {title} {_on(day_label(_local_date(rec.due_at, now), now.date()))}"
+        return _when_clause(title, rec.due_at, now, k)
     if rec.status == "open" and rec.kind == "task":
-        return f"Got it: {title}."
+        return (f"“{title}” is on your to-do list", f"I've added “{title}” to your to-do list",
+                f"“{title}” is down on your to-do list")[k % 3]
     coll = session.execute(
         select(m.Collection).where(m.Collection.kind_slug == rec.kind)).scalar_one_or_none()
     if coll is not None:
         name = re.sub(r"[_-]+", " ", coll.name).strip()
         if not name.lower().endswith(("list", "s")):
             name += " list"
-        return f"Added {title} to your {name}."
+        return (f"I've added {title} to your {name}", f"{title} is on your {name} now",
+                f"I've put {title} on your {name}")[k % 3]
     tail = ""
     low = title.lower()
     people = [n for n in _names(session, m.RecordPerson, m.RecordPerson.person_id,
@@ -75,21 +104,36 @@ def _record_clause(session, rec, now: datetime) -> str:
     places = [p for p in places if p.lower() not in low]
     if places:
         tail += " at " + ", ".join(places)
-    if rec.occurred_at is not None:
-        tail += ", " + day_label(_local_date(rec.occurred_at, now), today)
-    elif rec.due_at is not None:
-        tail += ", " + day_label(_local_date(rec.due_at, now), today)
-    return f"Noted: {title}{tail}."
+    when = rec.occurred_at or rec.due_at
+    if when is not None:
+        return _when_clause(title + tail, when, now, k)
+    return title + tail
+
+
+def _join(bodies: list[str]) -> str:
+    return bodies[0] if len(bodies) == 1 else ", ".join(bodies[:-1]) + (", and " if len(bodies) > 2 else " and ") + bodies[-1]
+
+
+def _sentence(bodies: list[str], k: int) -> str:
+    """The reply: an opener, then every record's clause as one flowing sentence."""
+    if not bodies:
+        return "Saved."
+    first = bodies[0]
+    if len(bodies) == 1 and k % 4 == 3 and first.startswith("I've added "):   # "Added milk to your list."
+        return "Added " + first[len("I've added "):] + "."
+    return f"{_OPEN[k % 3]}, {_join(bodies)}."
 
 
 def ack_text(session, result, extraction, now: datetime) -> str:
-    clauses: list[str] = []
+    bodies: list[str] = []
     linked_occasions: set[str] = set()
+    key = 0
     for rid in getattr(result, "record_ids", []) or []:
         rec = session.get(m.Record, rid)
         if rec is None:
             continue
-        clauses.append(_record_clause(session, rec, now))
+        key = key or rid
+        bodies.append(_record_body(session, rec, now, rid))
         linked_occasions |= {n.lower() for n in _names(
             session, m.RecordOccasion, m.RecordOccasion.occasion_id, m.Occasion.id,
             m.Occasion.name, rid)}
@@ -99,6 +143,9 @@ def ack_text(session, result, extraction, now: datetime) -> str:
         row = session.execute(
             select(m.Occasion).where(m.Occasion.name.ilike(occ.name))
         ).scalars().first()
-        when = (", " + day_label(row.date, now.date())) if row is not None and row.date else ""
-        clauses.append(f"Noted: {occ.name}{when}.")
-    return " ".join(clauses) or "Saved."
+        if row is not None and row.date:
+            bodies.append(f"{occ.name} is {_on(day_label(row.date, now.date()))}")
+        else:
+            bodies.append(f"I've noted {occ.name}")
+        key = key or (row.id if row is not None else 0)
+    return _sentence(bodies, key)
