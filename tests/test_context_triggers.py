@@ -3,6 +3,7 @@ run" is stored undated on the Groceries list, said back plainly (never a
 "couldn't ground the date" gate), and surfaced when the context comes up.
 Real DB; the model is only the (faked) extractor."""
 import datetime as dt
+import re
 
 import pytest
 from sqlalchemy import select
@@ -96,7 +97,7 @@ def test_stored_undated_on_its_context(config, fake_backend, db, text, key, word
     res = o.handle(text, captured_at=NOW)
     assert res.intent == "store" and res.intent_kind == "ack", res.message
     assert "couldn" not in res.message and "Reply" not in res.message
-    assert "no date" in res.message
+    assert "remind you" in res.message and "due" not in res.message and "no date" not in res.message
     (rec,) = _open(db)
     assert rec.due_at is None and rec.occurred_at is None
     assert rec.attributes["context"]["key"] == key
@@ -112,7 +113,7 @@ def test_model_dates_inside_the_trigger_are_dropped_not_gated(config, fake_backe
     o = _orch(config, fake_backend, db, rec)
     res = o.handle("Can you remind me to get toothpaste on my next grocery run", captured_at=NOW)
     assert res.intent_kind == "ack" and "Before I store" not in res.message
-    assert res.message.startswith("I'll keep “toothpaste” on your Groceries list with no date")
+    assert res.message.endswith("remind you to get toothpaste on your next grocery run.")
     (row,) = _open(db)
     assert row.title == "toothpaste" and row.kind == "groceries"
     assert row.due_at is None
@@ -371,3 +372,55 @@ def test_teaching_does_not_catch_ordinary_statements(config, fake_backend, db):
     for t in ("Dan is a doctor", "I shop at lunch", "my sister is where I get inspiration"):
         o.handle(t, captured_at=NOW)
     assert db.execute(select(m.Record).where(m.Record.kind == "context_alias")).first() is None
+
+
+# ---- the live exchange: the model split one sentence into two records, one dated "today"
+LIVE = [
+    "Remind me to get toothpaste and next time I go to Kroger's",
+    "Remind me to get toothpaste next time I go to Kroger",
+    "remind me to get toothpaste and next time I'm at Kroger's",
+    "remind me to get toothpaste when I go to Costco",
+]
+
+
+@requires_db
+@pytest.mark.parametrize("text", LIVE)
+def test_extra_model_records_fold_into_one_undated_task(config, fake_backend, db, text):
+    fake_backend.set_intent("query")
+    fake_backend.extract = lambda u, now, context=None: ExtractionResult(records=[
+        ExtractedRecord(kind="task", title="get toothpaste", due_phrase="today", status="open", confidence=0.9),
+        ExtractedRecord(kind="task", title="pick up groceries", status="open", confidence=0.8)])
+    o = Orchestrator(config, session_factory=lambda: db, backend=fake_backend)
+    o._embedder = StubEmbedder()
+    res = o.handle(text, captured_at=NOW)
+    (rec,) = _open(db)
+    assert rec.due_at is None and rec.occurred_at is None
+    assert "toothpaste" in rec.title.lower() and "groceries" not in rec.title.lower()
+    assert rec.attributes["trigger"] and rec.attributes["context"]
+    # one natural sentence, in the user's own words, no date, no "Got it: ..." list
+    assert res.message.count("remind you to get toothpaste") == 1, res.message
+    assert re.search(r"(next time|when) you(?:'re| go| are)", res.message), res.message
+    assert not re.search(r"today|due|no date|Got it:", res.message), res.message
+
+
+@requires_db
+def test_stored_trigger_answers_the_earlier_question(config, fake_backend, db):
+    o = _orch(config, fake_backend, db)
+    o.handle("Remind me to get toothpaste and next time I go to Kroger's", captured_at=NOW)
+    res = o.handle("What do I need to get from the grocery store next time?", captured_at=WEEK)
+    assert "toothpaste" in res.message, res.message
+
+
+@pytest.mark.parametrize("trigger,said", [
+    ("next time I go to Kroger's", "next time you go to Kroger's"),
+    ("when I'm at the post office", "when you're at the post office"),
+    ("on my next grocery run", "on your next grocery run"),
+    ("next time I see Maya", "next time you see Maya"),
+])
+def test_waiting_reply_is_second_person(trigger, said):
+    from types import SimpleNamespace
+    from io_assistant.route.context import waiting_clause
+    rec = SimpleNamespace(id=1, title="print the contract", due_at=None,
+                          attributes={"trigger": trigger, "context": {"type": "place"}})
+    assert waiting_clause(rec) == f"Got it, I'll remind you to print the contract {said}."
+    assert waiting_clause(SimpleNamespace(id=1, title="x", due_at=None, attributes={})) is None

@@ -71,7 +71,7 @@ def test_pasted_bug_stores_an_open_task_with_the_trigger(config, fake_backend, d
     o = _orch(config, fake_backend, db, monkeypatch)
     res = o.handle(text, captured_at=NOW)
     assert res.intent == "store" and res.intent_kind == "ack"
-    assert res.message.startswith("I'll keep “toothpaste” on your Groceries list with no date")
+    assert "remind you to get toothpaste" in res.message and "time you go for grocery" in res.message
     rec = db.execute(select(m.Record).where(m.Record.kind == "groceries")).scalars().one()
     assert rec.status == "open" and rec.due_at is None and rec.title == "toothpaste"
     assert "next time I go for grocery" in rec.attributes["trigger"]
@@ -87,7 +87,7 @@ def test_shopping_item_goes_on_an_existing_grocery_list(config, fake_backend, db
     o = _orch(config, fake_backend, db, monkeypatch)
     res = o.handle("Can you remind me to get toothpaste the next time I go for grocery?",
                    captured_at=NOW)
-    assert res.message.startswith("I'll keep “toothpaste” on your grocery list with no date")
+    assert "remind you to get toothpaste the next time you go for grocery" in res.message
     rec = db.execute(select(m.Record).where(m.Record.kind == "grocery_item")).scalars().one()
     assert rec.title == "toothpaste" and rec.status == "open"
     assert "next time I go for grocery" in (rec.body or "")

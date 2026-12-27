@@ -91,7 +91,7 @@ def test_a_note_to_self_about_texting_is_still_a_task(world):
     o, be, db = world
     be.set_extraction(ExtractionResult(records=[_task("text Dan", due="tomorrow")]))
     res = o.handle("Remind me to text Dan tomorrow", captured_at=NOW)
-    assert _n(db) == 1 and res.message.startswith("Got it")
+    assert _n(db) == 1 and res.message.startswith(("Okay", "Got it", "Sure"))
 
 
 @requires_db

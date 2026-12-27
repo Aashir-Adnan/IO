@@ -135,7 +135,7 @@ class UiConfig(BaseModel):
     name: str = ""            # greeting name; "" -> the OS user at read time
     warmth: bool = True       # short warm closer after saved/done replies (warmth.py)
     fullscreen: bool = True
-    auto_speak: Literal["voice", "always", "never"] = "voice"
+    auto_speak: Literal["voice", "always", "never"] = "always"   # typed, voice and wake replies
     typing_cps: int = 45
     min_think_ms: int = 600
     # per-planet looks for the galaxy map (overrides only; local, never synced)

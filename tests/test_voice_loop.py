@@ -21,7 +21,7 @@ def test_handle_wav_prints_reply(config, tmp_path, capsys):
     assert out == "Two tasks are open."
     printed = capsys.readouterr().out
     assert "what work do I have" in printed and "Two tasks are open." in printed
-    assert client.sent and client.sent[0][1] is True  # speak (auto_speak=voice)
+    assert client.sent and client.sent[0][1] is True  # speak (auto_speak=always (default))
 
 
 def test_handle_wav_swallows_failure(config, tmp_path):

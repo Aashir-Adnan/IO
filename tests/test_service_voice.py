@@ -1,5 +1,6 @@
 import pytest
 import base64
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -90,7 +91,7 @@ def test_voice_turn_transcribes_answers_and_speaks(config, fake_backend, db, mon
     body = r.json()
     assert r.status_code == 200
     assert body["transcript"] == "buy milk"
-    assert body["kind"] == "ack" and body["text"] == "Noted: buy milk."
+    assert body["kind"] == "ack" and re.fullmatch(r"(?:Okay|Got it|Sure), buy milk\.", body["text"])
     assert base64.b64decode(body["audio_b64"])[:4] == b"RIFF"
     assert db.query(m.Message).filter_by(source="voice").count() == 2
 
@@ -114,7 +115,7 @@ def test_voice_turn_stream_mode_defers_speech_and_never_errors(config, fake_back
     with TestClient(app) as c:
         r = c.post("/voice", files={"audio": ("a.wav", WAV.read_bytes(), "audio/wav")}, data={"speak": "stream"})
     body = r.json()
-    assert r.status_code == 200 and body["text"] == "Noted: buy milk."
+    assert r.status_code == 200 and re.fullmatch(r"(?:Okay|Got it|Sure), buy milk\.", body["text"])
     assert body["audio_b64"] is None and body["stream_audio"] is ready
 
 
@@ -142,7 +143,7 @@ def test_stt_mode_defaults_to_whisper(config, fake_backend, db):
         voice=FakeVoice())
     with TestClient(app) as c:
         m = c.get("/voice/stt").json()
-    assert m == {"provider": "whisper", "streaming": False, "silence_stop_s": 1.2, "auto_send": True, "denoise": True}
+    assert m == {"provider": "whisper", "streaming": False, "silence_stop_s": 1.2, "auto_send": True, "denoise": True, "auto_speak": "always"}
 
 
 @requires_db
@@ -155,7 +156,7 @@ def test_stt_mode_soniox_when_configured(config, fake_backend, db, monkeypatch):
         voice=FakeVoice())
     with TestClient(app) as c:
         m = c.get("/voice/stt").json()
-        assert m == {"provider": "soniox", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True}
+        assert m == {"provider": "soniox", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True, "auto_speak": "always"}
 
         # token mint proxies the real key -> a temporary one, key never returned raw
         import io_assistant.transcribe.soniox as sx
@@ -182,7 +183,7 @@ def test_stt_mode_whisper_stream(config, fake_backend, db):
         engine=db.get_bind(), conversations=ConversationStore(lambda: db),
         voice=FakeVoice())
     with TestClient(app) as c:
-        assert c.get("/voice/stt").json() == {"provider": "whisper-stream", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True}
+        assert c.get("/voice/stt").json() == {"provider": "whisper-stream", "streaming": True, "silence_stop_s": 1.2, "auto_send": True, "denoise": True, "auto_speak": "always"}
 
 
 @requires_db
@@ -226,3 +227,15 @@ def test_voice_health(config, fake_backend, db):
     with TestClient(app) as c:
         h = c.get("/voice/health").json()
     assert h["whisper"] is True and "voice" in h
+
+
+@requires_db
+def test_stt_mode_tells_the_page_the_configured_auto_speak(config, fake_backend, db):
+    """The page used to hard-code "voice"; [ui] auto_speak never reached it."""
+    config.ui.auto_speak = "voice"
+    app = create_app(config, orchestrator=Orchestrator(
+        config, session_factory=lambda: db, backend=fake_backend),
+        engine=db.get_bind(), conversations=ConversationStore(lambda: db),
+        voice=FakeVoice())
+    with TestClient(app) as c:
+        assert c.get("/voice/stt").json()["auto_speak"] == "voice"

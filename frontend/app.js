@@ -19,6 +19,7 @@ import { paintNav } from "./navbar.js";
 import { mountSidebar } from "./sidebar.js";
 import { startTour, shouldStart } from "./tour.js";
 import { createWake } from "./wake.js";
+import { shouldSpeakTyped, speakHint } from "./speak.js";
 
 const VIEWS = {
   standby: mountStandby,
@@ -39,7 +40,7 @@ const store = createStore({
   conversationTitle: null,
   transcript: [],
   busy: false,
-  autoSpeak: "voice",
+  autoSpeak: "always",
   voiceOk: false,
   voiceReason: null,
   sttStreaming: false,
@@ -76,7 +77,20 @@ function speak(audioB64) {
 // silent; Settings → Voice shows the download.
 function speakStream(text) {
   if (!text || store.get().autoSpeak === "never") return;
-  speech.play("/voice/speak", { text }).catch(() => {});
+  speech.play("/voice/speak", { text }).catch(speakFailed);
+}
+// Never silent: a missing voice or a failed stream shows one small hint per session.
+let hinted = false;
+function speakFailed(err) {
+  const msg = speakHint(err);
+  if (!msg || hinted) return;
+  hinted = true;
+  const el = document.createElement("div");
+  el.className = "speak-hint mo-fade-in";
+  el.setAttribute("role", "status");
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 9000);
 }
 function stopAudio() {
   speech.stop();
@@ -90,7 +104,7 @@ const turns = createTurns();
 const ctx = {
   store, api, turns,
   get ws() { return ws; },
-  speak, speakStream, stopAudio, speech,
+  speak, speakStream, speakFailed, stopAudio, speech,
   nav,
   // The one navigation model (nav.js): goto opens a view, back goes up exactly one
   // level (a drill-down first, then the view you came from), never past Home.
@@ -165,6 +179,8 @@ function handleTurn(frame, turn) {
   for (const c of frame.cards || []) {
     if (c.type === "galaxy_theme") window.dispatchEvent(new CustomEvent("io:galaxy-theme", { detail: c }));
   }
+  // "always" speaks typed replies too; a spoken command's reply is spoken by the wake path
+  if (shouldSpeakTyped(store.get().autoSpeak, frame, ctx._voiceTurn)) speakStream(frame.text);
   if (ctx.wake) ctx.wake.onReply(frame);     // a spoken command's reply is spoken back
   const gc = (frame.cards || []).find((c) => c.type === "gallery");
   if (gc) { store.set({ view: "library", gallery: gc }); return; }
@@ -338,6 +354,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       sttProvider: stt.provider || "whisper",
       silenceStopS: typeof stt.silence_stop_s === "number" ? stt.silence_stop_s : 1.2,
       autoSend: stt.auto_send !== false,
+      autoSpeak: stt.auto_speak || "always",       // [ui] auto_speak from the config
       voiceOk: store.get().voiceOk || !!stt.streaming,
     });
   } catch { /* keep defaults */ }

@@ -189,6 +189,7 @@ def _task_text(text: str, span: str) -> str:
     t = _NEED.sub("", t)
     t = re.sub(r"^(?:to\s+)", "", t).strip(" ,.;:!?")
     t = re.sub(r"\s+(?:and\s+)?(?:remind\s+me|please)$", "", t, flags=re.I).strip(" ,.;:!?")
+    t = re.sub(r"\s+(?:and|then|also)$", "", t, flags=re.I).strip(" ,.;:!?")
     return t
 
 
@@ -202,6 +203,17 @@ def _person_row(session, name: str):
 def _known(session, text):
     from io_assistant.query.memory_route import find_known_entities
     return find_known_entities(session, text)
+
+
+def _plain_task(r) -> bool:
+    return (r.kind in ("task", "groceries") and not (r.due_phrase or r.when_phrase or r.recurrence_phrase
+                                                       or r.people or r.places or r.collection))
+
+
+def _primary(records, what: str):
+    """The record that is the thing to do: best word overlap with ``what``, else the first."""
+    want = set(what.lower().split())
+    return max(records, key=lambda r: len(want & set(r.title.lower().split())), default=None)
 
 
 def shape_trigger(session, extraction, text: str):
@@ -220,7 +232,9 @@ def shape_trigger(session, extraction, text: str):
     if extraction is None:
         extraction = ExtractionResult()
     what = _task_text(text, trig.span)
-    rec = extraction.records[0] if extraction.records else None
+    rec = _primary(extraction.records, what)
+    if rec is not None:     # the model splits one sentence in two ("get toothpaste" / "pick up groceries")
+        extraction.records[:] = [r for r in extraction.records if r is rec or not _plain_task(r)]
     if rec is None:
         if not what:
             return extraction
@@ -231,14 +245,8 @@ def shape_trigger(session, extraction, text: str):
                      or re.search(r"\bnext\b|\bwhen\b|\bbefore\b", rec.title, re.I)):
             rec.title = what
         rec.title = _strip_span(rec.title, trig.span) or rec.title
-    # dates the model read out of the trigger words ("next grocery run") are not dates
-    low = trig.span.lower()
-    for f in ("due_phrase", "when_phrase"):
-        p = (getattr(rec, f) or "").lower()
-        if p and (p in low or low in p or "next" in p and "next" in low):
-            setattr(rec, f, None)
-    rec.recurrence_phrase = None if rec.recurrence_phrase and rec.recurrence_phrase.lower() in low \
-        else rec.recurrence_phrase
+    # a waiting task has no date: whatever the model read or invented ("next grocery run", "today") goes
+    rec.due_phrase = rec.when_phrase = rec.recurrence_phrase = None
     ctx = trig.context()
     rec.attributes = {**(rec.attributes or {}), "trigger": trig.span, "context": ctx}
     if rec.status is None or rec.collection is None:
@@ -271,20 +279,34 @@ def shape_trigger(session, extraction, text: str):
     return extraction
 
 
-def waiting_clause(rec) -> str | None:
-    """The ack sentence for a stored waiting task, or None when it isn't one."""
-    ctx = (rec.attributes or {}).get("context")
+_YOU = [(r"\bI'm\b|\bim\b", "you're"), (r"\bI've\b", "you've"), (r"\bI'll\b", "you'll"), (r"\bI'd\b", "you'd"),
+        (r"\bI\b", "you"), (r"\b(?:my|our)\b", "your"), (r"\bme\b", "you"), (r"\bmyself\b", "yourself")]
+OPENERS = ["Okay", "Got it", "Sure"]
+
+
+def _second_person(span: str) -> str:
+    for pat, rep in _YOU:
+        span = re.sub(pat, rep, span, flags=re.I)
+    return span
+
+
+def waiting_body(rec) -> str | None:
+    """A stored waiting task as a clause ("I'll remind you to … next time you're at …"):
+    no model, never a date; None when it isn't a waiting task."""
+    attrs = rec.attributes or {}
+    ctx = attrs.get("context")
     if not ctx or rec.due_at is not None:
         return None
     title = rec.title.strip().rstrip(".")
-    lst = re.sub(r"\s+", " ", ctx.get("list") or ctx["label"]).strip()
-    where = {"list": f"on your {lst}" + ("" if lst.lower().endswith("list") else " list"), "person": f"for {ctx['label']}"}.get(
-        ctx["type"], f"for the {ctx['label'].lower()}")
-    when = {"list": f"when you ask about {ctx['label'].lower()}",
-            "person": f"when you mention seeing {ctx['label']}"}.get(
-        ctx["type"], f"when you're heading to the {ctx['label'].lower()}")
-    return (f"I'll keep “{title}” {where} with no date and show it {when}. "
-            f"To give it a date, say “move {title.split()[-1] if title else 'it'} to Friday”.")
+    if ctx.get("type") == "list" and not _ACTION.match(title):
+        title = f"get {title}"        # the list item "toothpaste" reads "get toothpaste"
+    when = _second_person(attrs.get("trigger") or ctx.get("at") or "").strip(" ,.")
+    return f"I'll remind you to {title} {when}" if when else None
+
+
+def waiting_clause(rec) -> str | None:
+    body = waiting_body(rec)
+    return None if body is None else f"{OPENERS[(rec.id or 0) % len(OPENERS)]}, {body}."
 
 
 # -------------------------------------------------------------- retrieving
