@@ -313,7 +313,13 @@ def create_app(
             conversation_id=conv_id,
             conversation_title=store.title(conv_id),
             message_id=msg_id,
+            cached=result.cached,
         )
+
+    @app.get("/cache")
+    def cache_stats():
+        """Hit / miss counts of the response caches (diagnostics)."""
+        return orchestrator.cache.stats()
 
     @app.get("/")
     def root():

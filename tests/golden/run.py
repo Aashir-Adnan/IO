@@ -181,6 +181,7 @@ def main():
     ap.add_argument("--out-dir", default="", help="per-shard result files go here (large set: results/large)")
     ap.add_argument("--ids-file", default="", help="file with one case id per line (e.g. failed ids to re-run)")
     ap.add_argument("--tag", default="", help="result-file prefix, e.g. 'rerun'")
+    ap.add_argument("--no-cache", action="store_true", help="[cache] enabled = false (A/B against the response caches)")
     if len(sys.argv) > 1 and sys.argv[1] == "merge":
         return merge_main(sys.argv[2:])
     a = ap.parse_args()
@@ -212,7 +213,8 @@ def main():
     cfg = load_config()
     cfg = cfg.model_copy(update={
         "files": cfg.files.model_copy(update={"enabled": True, "allowlist_roots": [str(sandbox)]}),
-        "web": cfg.web.model_copy(update={"enabled": False})})
+        "web": cfg.web.model_copy(update={"enabled": False}),
+        "cache": cfg.cache.model_copy(update={"enabled": not a.no_cache})})
     eng = make_engine(a.db_url)
     conn = eng.connect()
     outer = conn.begin()

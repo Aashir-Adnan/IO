@@ -105,6 +105,13 @@ instant_ttl_min = 1440
 min_score = 0.45
 ctx_fraction = 0.5
 
+[cache]
+# Response caches (route decisions, question embeddings, read-only memory
+# answers). Any write to memory invalidates the answers; clock, weather, web,
+# mail and file questions and "again / refresh" are never cached. Hit/miss
+# counts: GET /cache. enabled = false turns all three off.
+enabled = true
+
 [resolver]
 fuzzy_threshold = 92
 vector_similarity_threshold = 0.85

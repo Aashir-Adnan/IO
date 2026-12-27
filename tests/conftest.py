@@ -9,7 +9,7 @@ from io_assistant.models_domain import AnswerShape, ExtractionResult, Intent
 
 from io_assistant.config import (
     Config, BackendConfig, ResolverConfig, ServiceConfig, VoiceConfig, CaptureConfig,
-    UiConfig, FilesConfig,
+    UiConfig, FilesConfig, CacheConfig,
 )
 from io_assistant.db.base import make_engine, make_session_factory, Base
 from io_assistant.db import models  # noqa: F401 — register mappers
@@ -40,6 +40,7 @@ def config() -> Config:
         capture=CaptureConfig(),
         ui=UiConfig(warmth=False),   # exact-string tests; tests/test_warmth.py turns it on
         files=FilesConfig(),
+        cache=CacheConfig(enabled=False),   # FakeBackend tests re-ask with new answers; tests/test_cache*.py turn it on
     )
 
 

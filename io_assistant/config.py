@@ -53,6 +53,14 @@ class QueryConfig(BaseModel):
     # the phrasing prompt; a safety ceiling only, applied after the threshold.
     ctx_fraction: float = 0.5
 
+class CacheConfig(BaseModel):
+    """Response caches (io_assistant/cache.py): route decisions, question
+    embeddings and read-only memory answers. `enabled = false` is the off switch."""
+    enabled: bool = True
+    route_size: int = 256
+    embed_size: int = 512
+    answer_size: int = 64
+
 class ServiceConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8765
@@ -322,6 +330,7 @@ class Config(BaseModel):
     backend: BackendConfig
     resolver: ResolverConfig
     query: QueryConfig = QueryConfig()
+    cache: CacheConfig = CacheConfig()
     service: ServiceConfig = ServiceConfig()
     voice: VoiceConfig = VoiceConfig()
     capture: CaptureConfig = CaptureConfig()
