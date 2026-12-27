@@ -182,7 +182,7 @@ export function createWake(ctx) {
     ctx._voiceTurn = false;
     const text = frame && frame.text;
     if (text && ctx.store.get().autoSpeak !== "never") {
-      const say = ctx.speech.play("/voice/speak", { text: text.replace(/^\s*\d+\.\s.*$/gm, "").trim() || text }).catch(() => {});
+      const say = ctx.speech.play("/voice/speak", { text: text.replace(/^\s*\d+\.\s.*$/gm, "").trim() || text }).catch((e) => ctx.speakFailed && ctx.speakFailed(e));
       await Promise.race([say, new Promise((r) => setTimeout(r, 25000))]);   // never wait on a stuck player
     }
     if (frame && frame.ask_open) listenForAnswer();
